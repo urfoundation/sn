@@ -558,6 +558,10 @@ func TestProviderFleetLeave(t *testing.T) {
 	if !strings.Contains(out.String(), "back in the pool from epoch 8") {
 		t.Fatalf("said %q", out.String())
 	}
+	// the easy flows' funds disclaimer, its last sentence: no key of the fleet is here
+	if !strings.HasSuffix(out.String(), "\nURnetwork does not touch and is not responsible for any user funds.\n") {
+		t.Fatalf("said %q", out.String())
+	}
 	leaves := server.leaves[fleetAutoClientA]
 	if len(leaves) != 1 || leaves[0]["generation"] != float64(3) || leaves[0]["effective_epoch"] != float64(8) {
 		t.Fatalf("leaves %+v", leaves)

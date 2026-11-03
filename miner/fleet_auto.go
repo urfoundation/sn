@@ -236,6 +236,10 @@ func readProviderFleetClientKey() ([]byte, error) {
 
 const providerFleetLeaveTimeout = 2 * time.Minute
 
+// The last sentence of the easy flows' funds disclaimer (sdk sn_fleet_disclaimer.go):
+// Leave signs with the client key, and the fleet's keys are never on this host.
+const providerFleetFundsDisclaimer = "URnetwork does not touch and is not responsible for any user funds."
+
 // fleetLeave implements `provider fleet leave`: every slot of this host signs a
 // revocation with the client key and the relay sends it. No manifest, no RPC
 // endpoint, no relayer key. Each slot is back in the pool from the next epoch.
@@ -259,6 +263,9 @@ func fleetLeave(opts docopt.Opts, stdout io.Writer) error {
 		if err := fleetLeaveSlot(ctx, apiUrl, seed, slot, stdout); err != nil {
 			failures = append(failures, fmt.Errorf("client %s: %w", slot.clientId, err))
 		}
+	}
+	if len(failures) < len(slots) {
+		fmt.Fprintln(stdout, providerFleetFundsDisclaimer)
 	}
 	return errors.Join(failures...)
 }

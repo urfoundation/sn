@@ -145,7 +145,7 @@ An operator pays a provider by precedence: the provider's own wallet consent
 
 A network can claim a Top 200 spot from the URnetwork app with one tap. This is not
 open yet: until binding opens on mainnet, a provider only reads its network's
-payout consent, once, and asks about once a day whether it has anything to do. The
+payout consent, once, and asks about once a week whether it has anything to do. The
 rest of this section applies from then on.
 
 The server chooses the devices that add score, one per IP prefix, up to 7 for a
@@ -169,7 +169,8 @@ provider fleet reset                  # accept a changed coldkey or hotkey, or r
 ```
 
 `provider fleet leave` signs a revocation with the client key and sends it through
-URnetwork's relay, for every slot on the host. It needs no manifest, RPC endpoint or
+URnetwork's relay, for every slot on the host. URnetwork does not touch and is not
+responsible for any user funds. It needs no manifest, RPC endpoint or
 relayer key. A provider that left signs nothing more until `provider fleet reset`.
 
 Proxy slots on one host share a client key under separate client ids. Each signs only

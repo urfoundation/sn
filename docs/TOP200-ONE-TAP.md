@@ -6,6 +6,13 @@ Binding isn't open on mainnet yet. The commands and routes below stay closed unt
 The whole flow is in the sdk (`sn_fleet_claim.go`, `sn_fleet_device.go`). Apps supply their
 secret store, wallet transports and screens, and `provider` runs the same device code.
 
+Every screen of the flow, from the claim through Leave, says what the owner wrote for the
+easy flows. Where a key of the claim is on the device, which on the wallet path too means the
+fleet hotkey that device made: "This key is stored locally in the app secure storage. It is
+never shared with URnetwork. URnetwork does not touch and is not responsible for any user
+funds." Where only an outside wallet's coldkey is involved, its last sentence. The sdk's states
+carry which (`FundsDisclaimer`), and `provider fleet leave` prints the last sentence.
+
 ## Who signs what
 
 | Step | Who signs | Who pays |
@@ -83,7 +90,7 @@ wallet approvals, once:
    ```
 
    The burn floor is 0.0005 TAO, and it rises with registrations and falls again within hours. The
-   limit makes the chain refuse a higher burn.
+   limit makes the chain refuse a higher burn. This route hasn't been rehearsed on testnet yet.
 
 A new UID is immune from replacement for 3 days and a binding can be up to 7 days away, so the app
 asks to register within about 3 days of the next epoch's start. Registering earlier leaves the new
