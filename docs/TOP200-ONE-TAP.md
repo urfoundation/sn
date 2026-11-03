@@ -27,6 +27,11 @@ carry which (`FundsDisclaimer`), and `provider fleet leave` prints the last sent
 | Sign the binding on each device | That device's client key | Nothing |
 | Submit each binding (`bindFleetMember`) | URnetwork's relay | URnetwork, for fleets of up to 7 devices |
 
+A sale of SN25α has to pay at least 0.002 TAO, so a key holding less than about 0.66 SN25α
+can't convert; it gets the network's one top-up instead. Every transaction the flow signs is
+checked first against what the chain would refuse, since the chain keeps the fee of one that
+fails.
+
 A binding starts at the next settlement epoch and lasts at most 12 epochs. Renewing takes
 no tap, but it isn't only the last three rows: the coordinator requires each client's
 generation to go up, a generation is a new manifest, and a manifest is a new commitment and
