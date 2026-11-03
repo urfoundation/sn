@@ -37,6 +37,8 @@ type providerRunSettings struct {
 	contractCapturePath      string
 	contractCaptureSha256    string
 	requireContractCapture   bool
+	// --no-fleet-auto-sign: this host never asks for or signs a fleet binding
+	noFleetAutoSign bool
 }
 
 // This owner starts exactly one Serve goroutine after listener admission. Its

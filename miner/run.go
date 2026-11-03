@@ -91,6 +91,7 @@ Usage:
     provider provide --all-operators [--operators-url=<url>] [--operators-refresh=<duration>]
         [--auto-register --hotkey_seed_file=<path> | --hotkey_seed_file=<path>]
         [--port=<port>] [--max-memory=<mem>] [--allow-client-registration]
+        [--no-fleet-auto-sign]
         [-v...]
     provider operators [--operators-url=<url>] [-v...]
     provider provide [--port=<port>]
@@ -101,6 +102,7 @@ Usage:
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
 		[--quarantine-rejected-sign-in]
+		[--no-fleet-auto-sign]
         [--api_url=<api_url>]
         [--connect_url=<connect_url>]
         [--wallet=<coldkey_ss58> [--provider-jwt=<path>] [--wallet-from-epoch=<epoch> --wallet-through-epoch=<epoch>] [--coldkey_seed_file=<path> | --message=<text> --signature=<hex>]]
@@ -115,6 +117,7 @@ Usage:
 		[--original-contract-capture=<path> --original-contract-capture-sha256=<hash>]
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
+		[--no-fleet-auto-sign]
     	[--port=<port>]
         [--api_url=<api_url>]
         [--connect_url=<connect_url>]
@@ -182,6 +185,10 @@ Usage:
     provider fleet storage plan --request=<path> --request-sha256=<hash>
         [-v...]
     provider fleet storage apply --plan=<path> --plan-sha256=<hash>
+        [-v...]
+    provider fleet leave [--api_url=<api_url>]
+        [-v...]
+    provider fleet reset
         [-v...]
     provider proxy auth add [<key>] <proxy_user> <proxy_password> [-f]
     provider proxy auth remove [<key>] [--all]
@@ -279,6 +286,10 @@ Options:
                                      payment_queryInfo before broadcast [default: 10000000].
     --apply                          fleet register: sign, journal and broadcast. Without it the command is a dry
                                      run that reads the live burn economics and quotes the signed extrinsic.
+	--no-fleet-auto-sign                 provide: this device never signs a Top 200 fleet binding by itself, and
+	                                     never asks for one. It stays in the pool. Without it, a device signs only
+	                                     a binding of its own client id and key, under a hotkey its network's
+	                                     coldkey authorized. provider fleet leave ends one it signed.
 	--quarantine-rejected-sign-in        When the network rejects the saved sign-in, set it aside and exit 75 so
 	                                     the --all-operators supervisor signs in again and restarts this provider.
 	--test-egress-source-ip=<source_ip>  Integration-harness-only IPv4 loopback source bound to both
@@ -760,7 +771,8 @@ func provideWith(opts docopt.Opts, start bool) {
 	if domainErr != nil {
 		fmt.Fprintf(os.Stderr, "signed close evidence unavailable: %v\n", domainErr)
 	}
-	settings := providerRunSettings{apiUrl: apiUrl, connectUrl: connectUrl, port: port, proxySettings: allProxySettings, memoryPlan: memoryPlan, testEgressDialer: testEgressDialer, allowClientRegistration: allowClientRegistration, adoptLegacyProviderKey: adoptLegacyProviderKey, quarantineRejectedSignIn: quarantineRejectedSignIn}
+	noFleetAutoSign, _ := opts.Bool("--no-fleet-auto-sign")
+	settings := providerRunSettings{apiUrl: apiUrl, connectUrl: connectUrl, port: port, proxySettings: allProxySettings, memoryPlan: memoryPlan, testEgressDialer: testEgressDialer, allowClientRegistration: allowClientRegistration, adoptLegacyProviderKey: adoptLegacyProviderKey, quarantineRejectedSignIn: quarantineRejectedSignIn, noFleetAutoSign: noFleetAutoSign}
 	settings.wallet, _ = opts.String("--wallet")
 	if settings.wallet != "" {
 		settings.walletProof, err = snWalletProofFromOpts(opts)
@@ -1043,6 +1055,10 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		}
 		persistProviderAuxiliaryKeyMaterial(output, index, keyMaterial)
 		observeProviderExtenderIdentity(output, index, keyMaterial.GetExtenderKeySeed())
+		if self.fleetAutoSign(workProfile != nil || contractProfile != nil) {
+			stopFleetAutoSign := startProviderFleetAutoSign(proxyCtx, device.GetApi(), clientId, seed, index, os.Stderr)
+			defer stopFleetAutoSign()
+		}
 		// one line per change, so the activation prints once it settles and
 		// nothing repeats while it holds (connect/EXTENDER.md F3, G3)
 		extenderStatusSub := device.AddExtenderProvideStatusChangeListener(
