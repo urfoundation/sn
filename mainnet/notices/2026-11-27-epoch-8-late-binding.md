@@ -5,6 +5,12 @@ November 27, 2026. All times are UTC. Times for future blocks are estimates at
 the binding timing rule of the
 [Top 200 binding notice](2026-11-17-top200-binding-open.md), for epoch 8 only.
 
+**Update, November 29:** the releases that carry this exception are later than
+we planned. A device bound in the window now keeps its epoch 8 pool share for
+the work measured before the validator release went live, and its fleet's head
+score counts from then on. The "Provider pool" item and the section "When it
+takes effect" say it.
+
 ## Why
 
 A binding normally starts no earlier than the epoch after the one it lands in:
@@ -32,9 +38,14 @@ through 9,615,060 counts for epoch 8 as well, from the block it lands in.
 - **Head score.** The validator counts the device in its fleet for the rest of
   epoch 8, from the block the binding lands in, and its fleet's head score
   includes the work the validator measures on it from then on.
-- **Provider pool.** A device earns in one tier at a time. A device bound in
-  the window is bound at epoch 8's last boundary, so it leaves the provider pool
-  for all of epoch 8 and earns no epoch 8 pool share, as for any bound device.
+- **Provider pool.** A device earns in one tier at a time, and a bound device
+  normally leaves the provider pool for the whole epoch. But the releases that
+  carry this exception are later than we planned, and the validator counts a
+  device's work toward its fleet's head score only once its release is live. So
+  a device bound in the window keeps its epoch 8 pool share for the work
+  measured before the validator release went live: the traffic of its contracts
+  that closed before the block at which the release went live. Its fleet's head
+  score counts from then on, and its work from then on earns no pool share.
   Weigh that before binding a device that earns well in the pool.
 - **Revoking.** A revocation takes effect at the next epoch, as for every
   binding, so a window binding revoked during epoch 8 still counts for all of
@@ -59,12 +70,16 @@ through 9,615,060 counts for epoch 8 as well, from the block it lands in.
 ## When it takes effect
 
 The exception is in the SN25 validator and the network operator's server
-release that carry it. The validator scores the work it measures once its
-release is live; work measured before then was scored under the normal rule and
-keeps that score. The epoch 8 pool, capture the flag and extender pool payouts
-are computed after epoch 8 closes, at block 9,650,428 (around December 4,
-18:35), with the exception applied. We will update this notice when the
-releases are live.
+release that carry it. Both releases are later than we planned; the delay is on
+our side. The validator scores the work it measures once its release is live;
+work measured before then was scored under the normal rule and keeps that
+score. So a device bound in the window keeps its epoch 8 pool share for the work
+measured before the validator release went live, and its fleet's head score
+counts from then on. We will add the block at which the validator release went
+live to this notice once it is live. The epoch 8 pool, capture the flag and
+extender pool payouts are computed after epoch 8 closes, at block 9,650,428
+(around December 4, 18:35), with the exception applied. We will update this
+notice when the releases are live.
 
 ## What to do
 
