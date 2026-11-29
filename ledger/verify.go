@@ -218,6 +218,20 @@ type HeadOracle interface {
 	HeadBindings(ctx context.Context, epoch uint64) (map[[16]byte]bool, error)
 }
 
+// ProviderHeadOracle is a HeadOracle that answers check 6 of an epoch's
+// provider rows apart from the extender census's head flags. A Heads that
+// implements it decides provider rows' head_excluded by ProviderHeadBindings,
+// with the same candidates and meaning, and the extender census's by
+// HeadBindings. The validator's oracle does, for the epoch 8 late-binding
+// window's provider pool credit (protocol.Epoch8LateBindingPoolCredit): epoch
+// 8's provider rows keep a device bound only through the window, so its
+// ProviderHeadBindings are the coordinator's own bindingAt answers, and for
+// every other epoch they are HeadBindings.
+type ProviderHeadOracle interface {
+	HeadOracle
+	ProviderHeadBindings(ctx context.Context, epoch uint64) (map[[16]byte]bool, error)
+}
+
 // VerifyInput is what a validator read from chain at a pinned block, and
 // its sources.
 type VerifyInput struct {
@@ -856,7 +870,8 @@ func (v *verifier) recovery(epoch *HeaderEpoch, w *walk, f *uint256.Int, held []
 
 // providerRows reads a pool epoch's provider chunks (check 4) and checks
 // its rows (check 5) and its head flags against the epoch's bindings (check
-// 6). label names them in errors.
+// 6): ProviderHeadBindings when Heads is a ProviderHeadOracle, else
+// HeadBindings. label names them in errors.
 func (v *verifier) providerRows(epoch uint64, providers []Ref, label string) ([]protocol.LedgerUsageRow, error) {
 	var rows []protocol.LedgerUsageRow
 	for j, ref := range providers {
@@ -877,7 +892,13 @@ func (v *verifier) providerRows(epoch uint64, providers []Ref, label string) ([]
 	if v.in.Heads == nil || len(rows) == 0 {
 		return rows, nil
 	}
-	bound, err := v.in.Heads.HeadBindings(v.ctx, epoch)
+	var bound map[[16]byte]bool
+	var err error
+	if heads, ok := v.in.Heads.(ProviderHeadOracle); ok {
+		bound, err = heads.ProviderHeadBindings(v.ctx, epoch)
+	} else {
+		bound, err = v.in.Heads.HeadBindings(v.ctx, epoch)
+	}
 	if err != nil {
 		return nil, err
 	}

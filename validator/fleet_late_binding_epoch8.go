@@ -6,7 +6,11 @@ package validator
 // the validator's coordinator reads. Every reader that asks whether a client
 // is bound for a settlement epoch at a block applies it through
 // stabi.Epoch8BindingsAt: the attempt boundary, the head census, the decision
-// chain observer and the settlement audit's head oracle.
+// chain observer and the settlement audit's head oracle. The audit holds epoch
+// 8's provider rows alone to the coordinator's own answers
+// (settlementV2HeadOracle.ProviderHeadBindings): a device bound only through
+// the window keeps its provider pool share for its work from before this
+// release went live (protocol.Epoch8LateBindingPoolCredit).
 
 import (
 	"context"

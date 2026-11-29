@@ -63,6 +63,27 @@ func TestFleetBindingCoversEpochWithTheWindow(t *testing.T) {
 	}
 }
 
+// The provider pool credit (owner 2026-11-29) is epoch 8's on the mainnet
+// coordinator alone: every other epoch and deployment holds provider rows to
+// the window's bindings, which there are the coordinator's own.
+func TestEpoch8LateBindingPoolCreditOnlyForEpoch8OnMainnet(t *testing.T) {
+	mainnet, coordinator := Epoch8LateBindingChainID, Epoch8LateBindingCoordinator
+	if !Epoch8LateBindingPoolCredit(mainnet, coordinator, 8) {
+		t.Fatal("epoch 8 of the mainnet coordinator has no pool credit")
+	}
+	other := coordinator
+	other[0] ^= 1
+	for _, c := range []struct {
+		chainID     uint64
+		coordinator [20]byte
+		epoch       uint64
+	}{{mainnet, coordinator, 7}, {mainnet, coordinator, 9}, {945, coordinator, 8}, {mainnet, other, 8}, {0, [20]byte{}, 8}} {
+		if Epoch8LateBindingPoolCredit(c.chainID, c.coordinator, c.epoch) {
+			t.Fatalf("chain %d coordinator %x epoch %d has the pool credit", c.chainID, c.coordinator, c.epoch)
+		}
+	}
+}
+
 // The window applies only to reads of epoch 8 at blocks in or after epoch 8.
 func TestEpoch8LateBindingAppliesAt(t *testing.T) {
 	mainnet, coordinator := Epoch8LateBindingChainID, Epoch8LateBindingCoordinator

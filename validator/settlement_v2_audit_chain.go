@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -132,31 +133,81 @@ func (self *settlementV2AuditChain) headOracle(state *settlementV2PoolState) led
 }
 
 // settlementV2HeadOracle answers check 6 for the epochs closed at a pinned
-// finalized block.
+// finalized block. It is a ledger.ProviderHeadOracle. Each epoch's bindings
+// are read once, for all of its answers.
 type settlementV2HeadOracle struct {
 	reader    *settlementV2AuditChain
 	block     uint64
 	blockHash [32]byte
+
+	lock   sync.Mutex
+	epochs map[uint64]*settlementV2EpochHeads
+}
+
+// An epoch's candidates mapped to whether bindingAt is active at either of
+// its boundaries: with the epoch 8 late-binding window applied, and as the
+// coordinator itself answered.
+type settlementV2EpochHeads struct {
+	windowed    map[[16]byte]bool
+	coordinator map[[16]byte]bool
 }
 
 // HeadBindings maps the epoch's candidates, the clients with a FleetBound
 // event whose validity covers it, to whether bindingAt(client, epoch) is
 // active at the epoch's start or end block. bindingAt reads live getUid, so
 // both are archive reads at those blocks, pinned by their hashes. Coverage
-// and the answers have the epoch 8 late-binding window applied.
+// and the answers have the epoch 8 late-binding window applied. They decide
+// the extender census's head flags, and capture the flag's census and draw.
 func (self *settlementV2HeadOracle) HeadBindings(ctx context.Context, epoch uint64) (map[[16]byte]bool, error) {
+	heads, err := self.epochHeads(ctx, epoch)
+	if err != nil {
+		return nil, err
+	}
+	return heads.windowed, nil
+}
+
+// ProviderHeadBindings decides the head flags of the epoch's provider rows.
+// For epoch 8 of the mainnet coordinator they are the coordinator's own
+// bindingAt answers, without the late-binding window: a device bound for
+// epoch 8 only through the window keeps its provider row, which holds its
+// work from before the validator release that carries the window went live,
+// not head excluded (protocol.Epoch8LateBindingPoolCredit). For every other
+// epoch they are HeadBindings.
+func (self *settlementV2HeadOracle) ProviderHeadBindings(ctx context.Context, epoch uint64) (map[[16]byte]bool, error) {
+	heads, err := self.epochHeads(ctx, epoch)
+	if err != nil {
+		return nil, err
+	}
+	chain := self.reader.chain
+	if protocol.Epoch8LateBindingPoolCredit(settlementV2ChainID(chain), chain.contractAddr, epoch) {
+		return heads.coordinator, nil
+	}
+	return heads.windowed, nil
+}
+
+// The release client's chain id, 0 when it has none.
+func settlementV2ChainID(chain *ChainClient) uint64 {
+	if chain.chainId != nil && chain.chainId.IsUint64() {
+		return chain.chainId.Uint64()
+	}
+	return 0
+}
+
+// epochHeads reads the epoch's head bindings once, at both boundaries.
+func (self *settlementV2HeadOracle) epochHeads(ctx context.Context, epoch uint64) (*settlementV2EpochHeads, error) {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if heads := self.epochs[epoch]; heads != nil {
+		return heads, nil
+	}
 	chain := self.reader.chain
 	if err := self.reader.fleet.extend(ctx, chain, self.reader.deployBlock, self.block, self.blockHash); err != nil {
 		return nil, err
 	}
-	var chainID uint64
-	if chain.chainId != nil && chain.chainId.IsUint64() {
-		chainID = chain.chainId.Uint64()
-	}
-	candidates := self.reader.fleet.candidates(chainID, chain.contractAddr, epoch)
-	bound := make(map[[16]byte]bool, len(candidates))
+	candidates := self.reader.fleet.candidates(settlementV2ChainID(chain), chain.contractAddr, epoch)
+	heads := &settlementV2EpochHeads{windowed: make(map[[16]byte]bool, len(candidates)), coordinator: make(map[[16]byte]bool, len(candidates))}
 	if len(candidates) == 0 {
-		return bound, nil
+		return heads, nil
 	}
 	e := new(big.Int).SetUint64(epoch)
 	start, err := chain.ReleaseEpochStartBlockAtHashContext(ctx, self.block, self.blockHash, e)
@@ -175,18 +226,24 @@ func (self *settlementV2HeadOracle) HeadBindings(ctx context.Context, epoch uint
 		if err != nil {
 			return nil, err
 		}
-		bindings, err := chain.ReleaseBindingsAtHashContext(ctx, boundary, hash, candidates, e)
+		answers, err := chain.ReleaseBindingsAtHashContext(ctx, boundary, hash, candidates, e)
 		if err != nil {
 			return nil, err
 		}
-		if bindings, err = chain.releaseEpoch8Bindings(ctx, boundary, hash, candidates, epoch, bindings); err != nil {
+		windowed, err := chain.releaseEpoch8Bindings(ctx, boundary, hash, candidates, epoch, answers)
+		if err != nil {
 			return nil, err
 		}
-		for i := range bindings {
-			bound[candidates[i]] = bound[candidates[i]] || bindings[i].Active
+		for i := range candidates {
+			heads.coordinator[candidates[i]] = heads.coordinator[candidates[i]] || answers[i].Active
+			heads.windowed[candidates[i]] = heads.windowed[candidates[i]] || windowed[i].Active
 		}
 	}
-	return bound, nil
+	if self.epochs == nil {
+		self.epochs = map[uint64]*settlementV2EpochHeads{}
+	}
+	self.epochs[epoch] = heads
+	return heads, nil
 }
 
 // settlementV2FleetIndex holds the client and validity of every FleetBound
