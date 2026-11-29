@@ -174,6 +174,7 @@ require (
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/urnetwork/goidenticons v0.0.0 // indirect
 	github.com/urnetwork/proxy v0.0.0 // indirect
+	github.com/urnetwork/quic-go v0.0.0 // indirect
 	github.com/urnetwork/userwireguard v0.0.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
@@ -240,3 +241,5 @@ replace github.com/centrifuge/go-substrate-rpc-client/v4 => ./third_party/go-sub
 replace gopkg.in/natefinch/npipe.v2 => ./third_party/npipe
 
 replace gvisor.dev/gvisor => ../gvisor
+
+replace github.com/urnetwork/quic-go => ../quic-go
