@@ -1,18 +1,18 @@
 sn: 25
 # the alpha must be deposited as demand deposits per block (7 days)
 #
-# From epoch 7, an operator deposits 0.010437 alpha per GiB and 0.005218 alpha per
-# active user of the epoch before, signed below. When it was set that was $0.01 per
-# GiB and $0.005 per user, at $0.958 per alpha. Every tier pays the same (an
-# operator pays the best tier whose staked-alpha threshold it meets; the 0 tier
-# applies to everyone).
+# Demand deposits are paused. The newest entry below sets every rate to zero, the
+# zero-price mode: no operator owes a deposit or is audited for one. It applies until a
+# later signed entry sets a price again. The entry from epoch 7 priced 0.010437 alpha
+# per GiB and 0.005218 alpha per active user of the epoch before ($0.01 per GiB and
+# $0.005 per user at $0.958 per alpha when it was set).
 tiered_per_block_demand_deposits:
   0:
-    alpha_per_gib: 0.010437
-    alpha_per_user: 0.005218
+    alpha_per_gib: 0
+    alpha_per_user: 0
   1000:
-    alpha_per_gib: 0.010437
-    alpha_per_user: 0.005218
+    alpha_per_gib: 0
+    alpha_per_user: 0
 signed_schedule:
   7:
     epoch_cap_alpha: 3000
