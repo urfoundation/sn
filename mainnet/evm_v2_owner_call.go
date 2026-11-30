@@ -121,7 +121,7 @@ type settlement2OwnerCallReview struct {
 }
 
 func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]]"
+	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--retry-window 60s..15m]"
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -131,6 +131,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	var call settlement2OwnerCall
 	var settlement, safe, amount, artifactHash string
 	rpcUrl := flags.String("rpc", "", "explicit owned HTTP(S) EVM JSON-RPC URL")
+	retryWindow := flags.Duration("retry-window", 60*time.Second, "each read's total retry deadline, 60s through 15m; an attempt is cut at 60s and retried within it")
 	flags.StringVar(&settlement, "settlement2", "", "the STSettlement2 proxy")
 	flags.StringVar(&safe, "safe", "", "the governance Safe, which owns STSettlement2 or proposes to the timelock that does")
 	flags.StringVar(&call.function, "function", "", "assignSurplus or recordV1Sweep")
@@ -160,12 +161,12 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	default:
 		complete = false
 	}
-	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 {
-		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute")
+	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 || *retryWindow < 60*time.Second || *retryWindow > 15*time.Minute {
+		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --retry-window 60s through 15m")
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	client, err := newRpcClient(*rpcUrl, 60*time.Second)
+	client, err := newRpcClient(*rpcUrl, *retryWindow)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

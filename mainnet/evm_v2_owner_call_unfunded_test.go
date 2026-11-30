@@ -110,13 +110,20 @@ func TestOwnerCallSettlement2AllowUnfunded(t *testing.T) {
 		}
 	}
 
+	// --retry-window takes 60s through 15m, as the other read commands do.
+	for _, window := range []string{"59s", "16m", "0s", "-1m"} {
+		if _, code, _ := f.ownerCall(args(surplus, "--retry-window", window)...); code != 2 {
+			t.Fatalf("--retry-window %s: exit %d, want 2", window, code)
+		}
+	}
+
 	// While the surplus covers the amount, the flag changes nothing: the
-	// review is the same, byte for byte.
+	// review is the same, byte for byte, with any retry window.
 	plain, code, stderr := f.ownerCallStdout(args(surplus)...)
 	if code != 0 {
 		t.Fatalf("a funded review: exit %d\n%s", code, stderr)
 	}
-	flagged, code, stderr := f.ownerCallStdout(args(surplus, "--allow-unfunded")...)
+	flagged, code, stderr := f.ownerCallStdout(args(surplus, "--allow-unfunded", "--retry-window", "15m")...)
 	if code != 0 || flagged != plain {
 		t.Fatalf("a funded review with the flag: exit %d\n%s\nwant\n%s\n%s", code, flagged, plain, stderr)
 	}
