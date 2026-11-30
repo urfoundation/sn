@@ -1,11 +1,12 @@
 sn: 25
 # the alpha must be deposited as demand deposits per block (7 days)
 #
-# Demand deposits are paused. The newest entry below sets every rate to zero, the
-# zero-price mode: no operator owes a deposit or is audited for one. It applies until a
-# later signed entry sets a price again. The entry from epoch 7 priced 0.010437 alpha
-# per GiB and 0.005218 alpha per active user of the epoch before ($0.01 per GiB and
-# $0.005 per user at $0.958 per alpha when it was set).
+# From epoch 9, an operator deposits 0.010437 alpha per GiB and 0.005218 alpha per
+# active user of the epoch before, signed below, the same price as from epoch 7. Epoch 8
+# alone is at zero price, signed below as a bridge: with no usage statement for epoch 7,
+# epoch 8's deposit could not be priced. When the price was set it was $0.01 per GiB and
+# $0.005 per user, at $0.958 per alpha. Every tier pays the same (an operator pays the
+# best tier whose staked-alpha threshold it meets; the 0 tier applies to everyone).
 tiered_per_block_demand_deposits:
   0:
     alpha_per_gib: 0
