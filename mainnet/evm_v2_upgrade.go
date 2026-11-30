@@ -511,6 +511,13 @@ func (self *upgradeChain) word(ctx context.Context, address common.Address, slot
 // value when it is nonzero: the node then checks that the sender holds it. A
 // call the chain ran and failed is a refusal, never a failed read.
 func (self *upgradeChain) call(ctx context.Context, from *common.Address, value *big.Int, to common.Address, data []byte) ([]byte, error) {
+	output, _, err := self.callReverting(ctx, from, value, to, data)
+	return output, err
+}
+
+// callReverting is call, and also returns the revert data of a call the chain
+// ran and failed, when the node answered it as hex; otherwise that is nil.
+func (self *upgradeChain) callReverting(ctx context.Context, from *common.Address, value *big.Int, to common.Address, data []byte) ([]byte, []byte, error) {
 	message := map[string]any{"to": to.Hex(), "data": hexutil.Encode(data)}
 	if from != nil {
 		message["from"] = from.Hex()
@@ -527,10 +534,14 @@ func (self *upgradeChain) call(ctx context.Context, from *common.Address, value 
 		_ = json.Unmarshal(failure.data, &encoded)
 		revert, decodeErr := hexutil.Decode(encoded)
 		if failure.code == 3 || decodeErr == nil || strings.Contains(failure.message, "revert") || strings.Contains(failure.message, "evm error") {
-			return nil, upgradeRefusal(fmt.Sprintf("call 0x%x to %s%s failed with %q and data 0x%x%s", data[:4], to.Hex(), valued, failure.message, revert, upgradeRevertReason(revert)))
+			refusal := upgradeRefusal(fmt.Sprintf("call 0x%x to %s%s failed with %q and data 0x%x%s", data[:4], to.Hex(), valued, failure.message, revert, upgradeRevertReason(revert)))
+			if decodeErr != nil {
+				return nil, nil, refusal
+			}
+			return nil, revert, refusal
 		}
 	}
-	return output, err
+	return output, nil, err
 }
 
 // upgradeRevertReason names an Error(string) revert, such as a Safe's GS013.
@@ -798,7 +809,7 @@ func reviewSettlement2Upgrade(ctx context.Context, client *rpcClient, upgrade se
 	// for the implementation, except the execute step's, which then refuse.
 	if upgrade.governance.timelocked() {
 		call := settlement2TimelockCall{Target: upgrade.settlement.Hex(), ValueWei: value.String(), Data: hexutil.Encode(upgradeData), Function: function, Args: args}
-		timelocked, err := reviewSettlement2Timelock(ctx, chain, upgrade.governance, upgrade.settlement, call, upgradeData, value, len(created) != 0 || upgrade.governance.execute, schedulable)
+		timelocked, err := reviewSettlement2Timelock(ctx, chain, upgrade.governance, upgrade.settlement, call, upgradeData, value, len(created) != 0 || upgrade.governance.execute, schedulable, nil)
 		if err != nil {
 			return result, err
 		}
