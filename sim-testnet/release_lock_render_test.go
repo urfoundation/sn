@@ -49,6 +49,9 @@ func testReleaseLockFixture(t *testing.T) *ReleaseLock {
 	lock.EVMBuild["fleet_batcher_storage_layout_hash"] = FleetBatcherStorageLayoutHash
 	lock.EVMBuild["validator_evidence_storage_layout_hash"] = ValidatorEvidenceStorageLayoutHash
 	lock.EVMBuild["abi_hash"] = generatedABIHash()
+	// A lock rendered since URnetwork's quic-go joined the observation pins its
+	// source; the checked-in lock was attested before then.
+	lock.Repositories["quic_go_go_source_hash"] = "sha256:" + strings.Repeat("5", 64)
 	if err := validateReleaseLockStatic(lock); err != nil {
 		t.Fatalf("complete generated release fixture: %v", err)
 	}
@@ -252,6 +255,80 @@ func TestReleaseLockRenderingDropsRetiredOperatorProxyPins(t *testing.T) {
 	}
 }
 
+// Every fresh observation pins URnetwork's quic-go source beside the other
+// sibling modules; an observation without it is incomplete.
+func TestReleaseLockObservationRequiresUrnetworkQuicGo(t *testing.T) {
+	observation := testReleaseLockObservation(t, testReleaseLockFixture(t))
+	if err := validateReleaseLockObservation(observation); err != nil {
+		t.Fatalf("complete release observation was refused: %v", err)
+	}
+	delete(observation.Repositories, "quic_go_go_source_hash")
+	if err := validateReleaseLockObservation(observation); err == nil || !strings.Contains(err.Error(), "quic_go_go_source_hash is missing") {
+		t.Fatalf("release observation without quic-go's source pin was accepted: %v", err)
+	}
+}
+
+// A lock attested before URnetwork's quic-go was its own repository, as the
+// checked-in lock was, stays admissible without the pin. It cannot pass a gate
+// against a workspace that has quic-go, and a fresh rendering adds the pin.
+func TestReleaseLockAttestedBeforeQuicGoIsAdmittedUntilRerendered(t *testing.T) {
+	fresh := testReleaseLockFixture(t)
+	observation := testReleaseLockObservation(t, fresh)
+	attested := testReleaseLockFixture(t)
+	delete(attested.Repositories, "quic_go_go_source_hash")
+	if err := validateReleaseLockStatic(attested); err != nil {
+		t.Fatalf("lock attested before quic-go was refused: %v", err)
+	}
+	ignored := releaseKeySet(releaseRepositoryAnnotationKeys, releaseRepositoryRetiredKeys)
+	if err := compareLockSection("repositories", fresh.Repositories, observation.Repositories, ignored); err != nil {
+		t.Fatalf("lock that pins quic-go differs from its own observation: %v", err)
+	}
+	if err := compareLockSection("repositories", attested.Repositories, observation.Repositories, ignored); err == nil || !strings.Contains(err.Error(), "quic_go_go_source_hash") {
+		t.Fatalf("lock without quic-go's pin passed against a workspace that has quic-go: %v", err)
+	}
+	candidate, err := releaseLockWithObservation(attested, observation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate.Repositories["quic_go_go_source_hash"] != observation.Repositories["quic_go_go_source_hash"] {
+		t.Fatalf("fresh rendering did not pin quic-go: %v", candidate.Repositories["quic_go_go_source_hash"])
+	}
+	if err := validateReleaseLockStatic(candidate); err != nil {
+		t.Fatalf("fresh rendering with quic-go's pin was refused: %v", err)
+	}
+	attested.Repositories["quic_go_go_source_hash"] = "sha256:unresolved"
+	if err := validateReleaseLockStatic(attested); err == nil {
+		t.Fatal("lock with a malformed quic-go pin was admitted")
+	}
+}
+
+// Observation hashes the Go source of every sibling module that a release lock
+// pins, URnetwork's quic-go among them, each under the schema's observed key.
+func TestReleaseLockHashesUrnetworkQuicGoSource(t *testing.T) {
+	workspace, cfg := releaseObservationWorkspaceTest(t)
+	hashes, modules, err := observeReleaseGoSources(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if modules["quic-go"] != filepath.Join(workspace, "quic-go") || !releaseSHA256.MatchString(hashes["quic_go_go_source_hash"]) {
+		t.Fatalf("observation did not hash quic-go's source: %q %q", modules["quic-go"], hashes["quic_go_go_source_hash"])
+	}
+	observed := map[string]bool{}
+	for _, key := range releaseRepositoryObservedKeys {
+		if strings.HasSuffix(key, "_go_source_hash") {
+			observed[key] = true
+		}
+	}
+	if len(hashes) != len(observed) {
+		t.Fatalf("observed Go source pins %v, want exactly %v", hashes, observed)
+	}
+	for key := range hashes {
+		if !observed[key] {
+			t.Errorf("observation hashed %s, which the release schema does not observe", key)
+		}
+	}
+}
+
 func TestCleanReleaseRepositorySnapshotRejectsDirtyAndMissingWorktrees(t *testing.T) {
 	root := t.TempDir()
 	runTestGit(t, root, "init", "-q")
@@ -293,7 +370,7 @@ func releaseObservationWorkspaceTest(t *testing.T) (string, *ResolvedConfig) {
 	t.Helper()
 	workspace := t.TempDir()
 	for _, relative := range []string{
-		"sn", "server", "vault", "config", "connect", "sdk", "glog",
+		"sn", "server", "vault", "config", "connect", "sdk", "glog", "quic-go",
 		"goidenticons", "proxy", "userwireguard", "sidecar", "warp", "xops", "sn/evm/lib/forge-std",
 		"sn/evm/lib/openzeppelin-contracts", "sn/evm/lib/openzeppelin-contracts-upgradeable",
 	} {
@@ -334,7 +411,7 @@ func TestReleaseLockObservationDoesNotRequireOperatorProxy(t *testing.T) {
 		names[repository.Name] = true
 	}
 	expected := []string{
-		"sn", "server", "vault", "platform-config", "connect", "sdk", "glog", "goidenticons", "proxy",
+		"sn", "server", "vault", "platform-config", "connect", "sdk", "glog", "quic-go", "goidenticons", "proxy",
 		"userwireguard", "sidecar", "warp", "xops", "forge-std", "openzeppelin-contracts", "openzeppelin-contracts-upgradeable",
 	}
 	for _, name := range expected {
@@ -415,23 +492,26 @@ func TestReleaseLockObservationFencesAdmissionOnlyWarp(t *testing.T) {
 // names a hashed module, so the sidecar's field is observed from its checkout
 // and is never only demanded of the lock.
 func TestReleaseLockHashesEveryObservedGoModule(t *testing.T) {
-	hashed := slices.Concat([]string{"sn", "server"}, releaseHashedSiblingModules)
+	hashed := []string{}
+	for _, name := range slices.Concat([]string{"sn", "server"}, releaseGoSourceModules) {
+		hashed = append(hashed, releaseGoSourceHashKey(name))
+	}
 	observed := []string{}
 	for _, key := range releaseRepositoryObservedKeys {
-		if name, found := strings.CutSuffix(key, "_go_source_hash"); found {
-			observed = append(observed, name)
+		if strings.HasSuffix(key, "_go_source_hash") {
+			observed = append(observed, key)
 		}
 	}
 	slices.Sort(hashed)
 	slices.Sort(observed)
 	if !slices.Equal(hashed, observed) {
-		t.Fatalf("the lock hashes %q and observes Go source fields for %q", hashed, observed)
+		t.Fatalf("the lock hashes %q and observes Go source fields %q", hashed, observed)
 	}
-	if !slices.Contains(releaseHashedSiblingModules, "sidecar") {
+	if !slices.Contains(releaseGoSourceModules, "sidecar") {
 		t.Fatal("the release lock does not hash the sidecar module")
 	}
 	for _, name := range releaseAdmissionOnlySiblingModules {
-		if slices.Contains(observed, name) {
+		if slices.Contains(observed, releaseGoSourceHashKey(name)) {
 			t.Errorf("admission-only module %s has an observed field", name)
 		}
 	}

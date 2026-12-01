@@ -39,6 +39,8 @@ type releaseMeasurementV2TestFixture struct {
 	legacy    *ReleaseMeasurementArtifact
 	want      *VerifiedReleaseMeasurement
 	operators map[uint64]*releaseMeasurementV2TestOperator
+	// EMA state the fold starts from, as earlier tempos would have left it.
+	headEMAPriorKVs map[FleetScoreKey]*big.Rat
 }
 
 // No fixture raises the original 128-record/16-trail durable bounds. The
@@ -238,6 +240,9 @@ func (self *releaseMeasurementV2TestFixture) rebuildLegacy(t testing.TB) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for key, prior := range self.headEMAPriorKVs {
+		store.values[key.String()] = headEMAEntry{Key: key, Numerator: prior.Num().String(), Denominator: prior.Denom().String()}
+	}
 	_, head, err := store.PreviewForEpoch(legacy.SubnetEpoch, releaseRawHeadScores(fleets), legacy.Policy.Steering.HeadScoreEMA)
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +267,9 @@ func (self *releaseMeasurementV2TestFixture) options(t testing.TB) ReleaseMeasur
 		Expected: releaseMeasurementV2Decision(artifact), Policy: artifact.Policy,
 		ControlledNOIDs: slices.Clone(artifact.ControlledNOIDs), Bindings: slices.Clone(artifact.Bindings),
 		Pools: slices.Clone(artifact.Pools), DepositAudits: slices.Clone(artifact.DepositAudits),
-		Operators: map[uint64]ReleaseMeasurementV2OperatorOptions{}, MaxOperators: 2,
+		// A configuration without a ctf setting supports capture the flag.
+		CtfSupport: true,
+		Operators:  map[uint64]ReleaseMeasurementV2OperatorOptions{}, MaxOperators: 2,
 		MaxHeadEntries: 32, MaxArtifactBytes: 1024 * 1024, MaxControlBytes: 1024 * 1024,
 	}
 	for _, input := range artifact.Inputs {

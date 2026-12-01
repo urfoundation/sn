@@ -31,7 +31,7 @@ See [community-provider-warp-example/anyhost](community-provider-warp-example/an
 
 ## Pre-built binaries
 
-Currently we do not sign the provider binaries on the [releases page](https://github.com/urnetwork/build/releases). You will need to add a signing exemption for various platforms, to allow the binary to be run.
+Currently we do not sign the provider binaries on the [releases page](https://github.com/urfoundation/sn/releases). You will need to add a signing exemption for various platforms, to allow the binary to be run.
 
 **macOS**
 
@@ -39,6 +39,25 @@ Currently we do not sign the provider binaries on the [releases page](https://gi
 xattr -d com.apple.quarantine provider
 ```
 
+
+## Package-manager installs
+
+The release packages install this binary as `urnetwork-provider` (the
+command is the same as `provider` below): a Homebrew formula, `.deb` and
+`.rpm` packages for the apt and dnf repositories, and winget and Chocolatey
+packages for Windows. A package manager that installed the binary also
+updates it, so `provider update` and the background service's automatic
+update never replace it. They print the package manager's command instead,
+`status`, `doctor` and the release check name it, and `update --on/--off`
+change nothing.
+
+A package marks its binary with `<prefix>/share/urnetwork-provider/managed-by`,
+where `<prefix>` is the parent of the binary's directory (`/usr` for
+`/usr/bin/urnetwork-provider`, the Homebrew keg, Chocolatey's package
+folder); its first non-empty line is the update command, which is printed and
+never run. A winget install is recognized by its folder,
+`...\WinGet\Packages\URnetwork.Provider_...`. A binary with neither updates
+itself as before.
 
 ## Mining every listed operator
 
@@ -98,11 +117,21 @@ checks again every five minutes.
 - `--port` serves the status of every operator. The providers themselves run
   without a status port.
 - With `--all-operators`, the first provider process to take TCP 443 serves the
-  extender for the host.
-- A provider with a proxy file runs one extender for the host, in one of its
-  slots, with or without `--all-operators`. The extender runs from the host, not
-  through a proxy, so the host's own address needs TCP 443 reachable, and its
-  relayed traffic doesn't use the proxy's bandwidth. All the slots provide as usual.
+  extender for the host. Only a provider without a proxy file runs one.
+- Each proxy slot sends everything through its proxy: its connections to the
+  platform, its exit traffic and its gossip. The platform sees the proxy's
+  address, so the slot is placed at the proxy's location. A SOCKS proxy carries
+  TCP only, so a proxy slot's exit refuses UDP and ping, and the slot opens no
+  peer-to-peer connections. It fails the quality probe's HTTP/3 checks.
+- A provider with a proxy file runs no extender. The extender binds and forwards
+  on the host, outside the slots' proxies, so no proxy slot runs it. A provider
+  without a proxy file runs it in its direct slot.
+- A provider process runs one extender network client for all its slots: the
+  directory of known extenders, the sampler that fills it and the gossip node. They
+  run in the extender slot, through that slot's proxy, and the other slots read the
+  directory. The gossip node keeps its key in `.provider.extender.<client id>.key`.
+  An older install's `.provider.extender.key` becomes the extender slot's key on the
+  first run, so its identity doesn't change.
 
 
 ## Hotkey payout across operators

@@ -168,6 +168,9 @@ func newOperatorSupervisorSettings(opts docopt.Opts) (operatorSupervisorSettings
 	if settings.port, err = opts.Int("--port"); err != nil {
 		return operatorSupervisorSettings{}, operatorlist.RefreshSettings{}, fmt.Errorf("--port: %w", err)
 	}
+	if settings.shareFlags, err = parseProvideShareFlags(opts); err != nil {
+		return operatorSupervisorSettings{}, operatorlist.RefreshSettings{}, err
+	}
 	settings.verbosity, _ = opts["-v"].(int)
 	settings.allowClientRegistration, _ = opts.Bool("--allow-client-registration")
 	settings.autoRegister, _ = opts.Bool("--auto-register")
@@ -212,7 +215,10 @@ func provideAllOperatorsCmd(opts docopt.Opts) {
 		fmt.Fprintf(os.Stderr, "provide --all-operators: %v\n", err)
 		os.Exit(1)
 	}
+	// the checks the children leave to the supervisor (miner_findings.go)
+	stopChecks := startOperatorSupervisorChecks(ctx, minerHostRoot, defaultMinerReleaseCheckSettings(), defaultMinerExitDnsCheckSettings(), os.Stderr)
 	supervisor.Run(ctx, refresher, signals)
+	stopChecks()
 	signal.Stop(signals)
 	refresher.Close()
 	if status != nil {

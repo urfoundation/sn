@@ -306,6 +306,64 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // metadata interfaces, signed extensions included; its only API change adds the
 // unrelated GammaRuntimeApi, and selective-metagraph indices are now sorted and
 // deduplicated with unchanged results. Pinned in runtime488_metadata_test.go.
+// Runtime490 (subtensor v490, d967d135; Finney went 488 -> 490, 489 never ran)
+// declares every runtime API at 488's version, and its SubnetInfoRuntimeApi
+// signatures, SelectiveMetagraph layout and stake-weight sources are unchanged;
+// gamma emission only adds storage, events, errors and calls. Its consumed
+// metadata interfaces are unchanged. Pinned in runtime490_metadata_test.go.
+// Runtime491 (subtensor v491, be3a11b1; Finney from block 9520960, 2026-11-16)
+// declares every runtime API at 490's version, and v490..v491 leaves the
+// runtime API crate, rpc_info, epoch, weights, registration and serving
+// sources untouched; it folds the removed OwnerLock and DecayingOwnerLock
+// storage into the hotkey lock buckets, which nothing here reads. Its consumed
+// metadata interfaces are unchanged. Pinned in runtime491_metadata_test.go.
+// Runtime492 (subtensor v492, 541a50d3; Finney from block 9542321, 2026-11-19)
+// declares every runtime API at 491's version, and its metadata differs from
+// 491's only in one call's documentation and the System Version constant;
+// v491..v492 reworks coldkey-swap policy snapshots and lock accounting and
+// reserves the Operational priority for the sudo key, none of which is read
+// here. Its consumed metadata interfaces are unchanged. Pinned in
+// runtime492_metadata_test.go.
+// Runtime493 (subtensor v493, 8b407e40; Finney from block 9549412, 2026-11-20)
+// declares every runtime API at 492's version except the unrelated
+// GammaRuntimeApi, now version2 because gamma deposits lose their spender;
+// v492..v493 retires the gamma spender model (spend_gamma, mint_gamma,
+// set_service and their events and storage change shape) and makes the Yuma
+// timelocked commit cap per hotkey sudo-configurable, defaulting to the former
+// fixed 10. None of it is read here. Its consumed metadata interfaces are
+// unchanged. Pinned in runtime493_metadata_test.go.
+// Runtime494 (subtensor v494, a68c6e8c; Finney from block 9570596, 2026-11-23)
+// declares every runtime API at 493's version except the unrelated
+// SubnetRegistrationRuntimeApi, now version2 with three added read methods
+// (channel commit burns, channel commitments, mechanism weight delegates). It
+// raises the transaction version from 1 to 2 for appended calls only: the
+// delegated-weight *_for calls and set_mech_weight_delegate, Commitments.
+// set_commitment_to and the AdminUtils commit-burn, basket-trade and
+// emission-weights-rate-limit setters; LastRateLimitedBlock's hyperparameter
+// key enum gains CommitBurn after its last variant. None of it is read here.
+// Its consumed metadata interfaces and signed extensions are unchanged, so it
+// is admitted as node-subtensor/494/2/1 (runtime_transaction_version.go).
+// Pinned in runtime494_metadata_test.go.
+// Runtime495 (subtensor v495, e536e6bf; Finney from block 9578500, 2026-11-24)
+// declares every runtime API at 494's version and keeps transaction version 2.
+// Its metadata only adds the TooManyWeightsForNullMechanism error after the
+// last SubtensorModule error and the BasketRowsOpenedAt and BasketRowsCountedAt
+// storage, apart from the System Version constant and two doc strings.
+// v494..v495 lets a Null-consensus subnet run up to 16 mechanisms with a
+// weight-row cap of 2500 divided by its mechanism count (Yuma subnets keep
+// their checks), opens gamma emission deposits without a spend cap and sizes
+// claim_root_with_hotkey's weight to its fund. None of it is read here. Its
+// consumed metadata interfaces and signed extensions are unchanged, so it is
+// admitted as node-subtensor/495/2/1 (runtime_transaction_version.go). Pinned
+// in runtime495_metadata_test.go.
+// Runtime497 (subtensor v497, 24e1fc7b; Finney from block 9587045, 2026-11-25)
+// follows 495 directly: the proposed 496 was never enacted. Its source differs
+// from v495 only in the runtime's spec version, so it declares every runtime
+// API at 495's version, keeps transaction version 2, and its metadata differs
+// from 495's in one byte, the spec version inside the System Version constant.
+// Its consumed metadata interfaces and signed extensions are unchanged, so it
+// is admitted as node-subtensor/497/2/1 (runtime_transaction_version.go).
+// Pinned in runtime497_metadata_test.go.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
@@ -330,12 +388,12 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		value, err := decodeRuntimeVersionUint("SubnetInfoRuntimeApi", pair[1], 32)
 		if found || err != nil || value != 2 && value != 3 {
-			return errors.New("consumed SubnetInfoRuntimeApi is not version2 or reviewed runtime481/482/483/484/486/488 version3")
+			return errors.New("consumed SubnetInfoRuntimeApi is not version2 or reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3")
 		}
 		if value == 3 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
-			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 481, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 482, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 483, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 484, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 486, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 488, TransactionVersion: 1, StateVersion: 1}) {
-				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version3 requires the reviewed node-subtensor/481/1/1 or node-subtensor/482/1/1 or node-subtensor/483/1/1 or node-subtensor/484/1/1 or node-subtensor/486/1/1 or node-subtensor/488/1/1 tuple"), err)
+			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 481, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 482, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 483, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 484, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 486, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 488, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 490, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 491, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 492, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 493, TransactionVersion: 1, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 494, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 495, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 2, StateVersion: 1}) {
+				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version3 requires the reviewed node-subtensor/481/1/1 or node-subtensor/482/1/1 or node-subtensor/483/1/1 or node-subtensor/484/1/1 or node-subtensor/486/1/1 or node-subtensor/488/1/1 or node-subtensor/490/1/1 or node-subtensor/491/1/1 or node-subtensor/492/1/1 or node-subtensor/493/1/1 or node-subtensor/494/2/1 or node-subtensor/495/2/1 or node-subtensor/497/2/1 tuple"), err)
 			}
 		}
 		found = true

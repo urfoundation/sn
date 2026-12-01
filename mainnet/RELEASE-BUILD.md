@@ -46,13 +46,22 @@ The config schema is `urnetwork-mainnet-release-build-v1`. Required fields are
 the `go`, `forge`, `solc` and `git` tool objects (`path`, `sha256`), and
 `repositories`. Each repository object supplies `name`, workspace-relative
 `path`, full Git `commit` and `tree`. The exact repository census is SN, server,
-proxy, glog, goidenticons, sidecar, userwireguard, warp, and the three Solidity
-libraries forge-std, openzeppelin-contracts and openzeppelin-contracts-upgradeable.
-Sidecar is there because SN and server replace `github.com/urnetwork/sidecar` and
-its `smtpproof` module with that sibling in both modes. Local dependency mode adds
-connect, sdk and gvisor. The code repositories use their
-repository name as path; libraries use
+proxy, glog, quic-go, goidenticons, sidecar, operator-core, userwireguard, warp,
+and the three Solidity libraries forge-std, openzeppelin-contracts and
+openzeppelin-contracts-upgradeable. quic-go is URnetwork's fork,
+`github.com/urnetwork/quic-go`, which SN and server replace with `../quic-go`
+in both modes, as they replace glog. Sidecar is there because SN and server
+replace `github.com/urnetwork/sidecar` and its `smtpproof` module with that
+sibling in both modes, and operator-core because they replace
+`github.com/urnetwork/operator-core` and its `coretest` module with that
+sibling. Local dependency mode adds connect, sdk and gvisor. The code
+repositories use their repository name as path; libraries use
 `sn/evm/lib/<name>`. Tool paths must identify real executable files, not symlinks.
+No module graph or binary may contain a module that the release-1.0 source
+freeze excludes from release qualification (`non_release_modules` in
+`scripts/check-release-source-freeze.sh`, which `releaseExcludedModules` in
+`scripts/mainnet-release-build/excluded.go` repeats). The builder refuses one
+found by its declared path, its effective path or its directory.
 The caller must provision reviewed module/compiler dependencies before the
 offline build. The manifest retains the complete config, input hashes, tool
 version logs, compiler commands and exits.
@@ -68,14 +77,15 @@ SCTP fork and the gVisor fork from. `local` builds from the working checkouts:
 both main modules must replace `github.com/urnetwork/sdk`,
 `github.com/urnetwork/connect`, `github.com/pion/sctp` and `gvisor.dev/gvisor`
 with exactly `../sdk`, `../connect`, `../connect/sctp` and `../gvisor`, and the
-census adds those three repositories. The builder binds each of them as it
-binds every other repository: a physical clean checkout at the recorded commit
+census adds those three repositories. A local build also takes
+`github.com/urnetwork/quic-go` from exactly the quic-go checkout. The builder
+binds each of them as it binds every other repository: a physical clean checkout at the recorded commit
 and tree, its module files retained, and its name and commit recorded for every
 module a binary links. No module archive is retained. `pinned`, which is also
 the meaning of an omitted field, so that an existing config keeps its meaning,
 admits only the checksum-bound versions in `validateReleaseModule`'s table
 (`scripts/mainnet-release-build/sources.go`), retains their three module
-archives and keeps the ten-repository census, so the gVisor fork must be a
+archives and keeps the thirteen-repository census, so the gVisor fork must be a
 published module. Any other value fails closed, and the manifest records the
 mode explicitly. Main keeps the local substitutions and builds in local mode. A
 build version first pins a copy of SN and server and then builds that copy in
@@ -98,6 +108,31 @@ Each contract entry records `retained_*`, `selected_*` and `rebuilt_*` hashes.
 with compiled bytes. Fresh mode refuses any nonexact contract; retained mode
 refuses any selected identity that differs from the historical catalogue. The
 manifest's `contract_catalog` is always explicit, including when config omits it.
+
+In retained mode on current main, ReserveSink, SettlementVault and
+ERC1967Proxy are byte-exact, and Coordinator and ValidatorEvidence are not
+(found 2026-11-21). For those two contracts, the compiled creation and runtime
+bytes equal the catalogue's except for the 32-byte IPFS digest in Solidity's
+CBOR metadata trailer, so their executable code is identical. That rules out
+the optimizer, via-IR and the compiler build, and compiling with or without
+tests and scripts gives the same digests. The cause is that a metadata digest
+commits to every source in a contract's import closure, and each of these two
+contracts imports a contract whose source changed after its catalogue bytes
+were generated, without changing the importer's code:
+
+- Coordinator imports `STSettlementVault.sol`, which changed in `3b39de98`,
+  after Coordinator's bytes were generated at `73ad8558`.
+- ValidatorEvidence imports `STCoordinator.sol`, which changed in `1f46fd18`,
+  and `STSettlementVault.sol`, which changed in `3b39de98`. Both changes came
+  after its bytes were generated at `91572dfa`.
+
+Restoring only those imported files to their versions at `73ad8558` and
+`91572dfa`, and compiling with the pinned toolchain, reproduces both catalogue
+entries byte for byte, creation and runtime. The retained bytes are therefore
+reproducible from the sources as they stood when they were generated, but not
+from main. A fresh catalogue would select today's digests. Any change to
+`STSettlementVault.sol` or `STCoordinator.sol` moves the metadata digest of
+every contract that imports it, even when that contract's code is unchanged.
 
 The September 30 server API mismatch was reproduced before repair: four of
 thirteen server commands compiled and nine failed. SN's four commands compiled.

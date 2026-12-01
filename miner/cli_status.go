@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/docopt/docopt-go"
@@ -46,12 +48,45 @@ type minerStatusReport struct {
 	// connection (an older version, or one just starting).
 	Unreported bool              `json:"connection_unreported,omitempty"`
 	Update     minerUpdateReport `json:"update"`
-	StateDir   string            `json:"state_dir"`
-	Problems   []string          `json:"problems"`
-	Next       string            `json:"next,omitempty"`
+	// Extender: the running miner's extender role, absent while it doesn't
+	// run or doesn't report it. It never changes the state or the exit code:
+	// the role is optional.
+	Extender *minerExtenderReport `json:"extender,omitempty"`
+	// the extender's router port mapping, while a miner that reports it runs
+	// (connect/EXTENDER.md S10); it never changes the state or the exit code
+	// either
+	PortMapping *minerPortMappingStatus `json:"port_mapping,omitempty"`
+	StateDir    string                  `json:"state_dir"`
+	// the application container the miner runs in (state_persistence.go),
+	// absent outside one
+	Container string `json:"container,omitempty"`
+	// what is wrong with how the miner runs here, each with its fix: the
+	// state directory's persistence, read now, and the running miner's own
+	// findings (miner_findings.go). They never change the state or the exit
+	// code: the miner provides with them.
+	Findings []minerFinding `json:"findings,omitempty"`
+	Problems []string       `json:"problems"`
+	Next     string         `json:"next,omitempty"`
+}
+
+// minerExtenderReport is the extender's standing with the fix, when one
+// command is it.
+type minerExtenderReport struct {
+	minerExtenderStanding
+	Fix string `json:"fix,omitempty"`
 }
 
 const minerInstallerUpdateUnknown = "can't tell whether it checks for updates here"
+
+// Why a container's miner doesn't update itself.
+const minerContainerUpdateWhy = "only a new image updates a container's miner"
+
+// The status row label of a finding's code.
+var minerFindingLabels = map[string]string{
+	minerFindingStateNotPersistent: "Identity",
+	minerFindingUpdateAvailable:    "Version",
+	minerFindingExitDnsBlocked:     "Exit DNS",
+}
 
 type minerUpdateReport struct {
 	Auto      bool   `json:"auto"`
@@ -61,11 +96,17 @@ type minerUpdateReport struct {
 	Result    string `json:"last_result,omitempty"`
 	// By names the official installer's tool when it handles updates.
 	By string `json:"by,omitempty"`
+	// PackageManager is the command that updates a package-managed binary
+	// (cli_package_manager.go), which nothing here replaces.
+	PackageManager string `json:"package_manager,omitempty"`
 }
 
 func buildMinerStatusReport(now time.Time) (minerStatusReport, int) {
 	dir, _ := providerStateDir()
 	report := minerStatusReport{Version: cliBareVersion(), StateDir: dir, Problems: []string{}}
+	facts := readMinerHostFacts(minerHostRoot, os.Getenv)
+	report.Container = facts.container
+	findings := newMinerFindings()
 	signIn := readMinerSignIn()
 	device := readMinerDevice()
 	if !signIn.signedIn && !device.hasHistory {
@@ -84,12 +125,33 @@ func buildMinerStatusReport(now time.Time) (minerStatusReport, int) {
 		report.Connected = local.connected()
 		report.Members = len(local.Members)
 		report.MembersUp = local.connectedCount()
+		report.PortMapping = local.PortMapping
 		for _, member := range local.Members {
 			if report.ClientId == "" && member.ClientId != "" {
 				report.ClientId = member.ClientId
 			}
 		}
+		if local.Extender != nil {
+			report.Extender = &minerExtenderReport{minerExtenderStanding: *local.Extender}
+			if local.Extender.Reason == minerExtenderReasonTcpPermission {
+				report.Extender.Fix = minerExtenderBindFix()
+			}
+		}
+		for _, finding := range local.Findings {
+			findings.set(finding)
+		}
 	}
+	// the state directory as it is kept now, in place of what the miner found
+	// at its start
+	if dir != "" {
+		executable, _ := cliExecutable()
+		if finding := minerStatePersistenceFinding(assessMinerStatePersistence(facts, dir), readMinerStateSubstitution(os.Getenv, dir), false, minerContainerImage(executable), now); finding != nil {
+			findings.set(*finding)
+		} else {
+			findings.clear(minerFindingStateNotPersistent)
+		}
+	}
+	report.Findings = findings.current()
 	report.Service = readMinerServiceState()
 	if !report.Running && report.Service.Active {
 		report.Running, report.Unreported = true, true
@@ -107,7 +169,9 @@ func buildMinerStatusReport(now time.Time) (minerStatusReport, int) {
 		report.Update.LastCheck = updateState.LastCheck.Format(time.RFC3339)
 	}
 	if executable, err := cliExecutable(); err == nil {
-		if installer := findMinerInstaller(executable); installer != nil {
+		if manager := findMinerPackageManager(executable, runtime.GOOS); manager != nil {
+			report.Update = minerUpdateReport{Auto: false, Why: "its package manager updates it", PackageManager: manager.command, Latest: report.Update.Latest}
+		} else if installer := findMinerInstaller(executable); installer != nil {
 			on, known := installer.autoUpdate()
 			report.Update = minerUpdateReport{Auto: on, By: installer.display()}
 			if !known {
@@ -116,6 +180,10 @@ func buildMinerStatusReport(now time.Time) (minerStatusReport, int) {
 				report.Update.Why = "turned off in " + installer.display()
 			}
 		}
+	}
+	if report.Container != "" {
+		// a container's miner is its image's: nothing here replaces it
+		report.Update = minerUpdateReport{Auto: false, Why: minerContainerUpdateWhy, Latest: report.Update.Latest}
 	}
 
 	code := 0
@@ -212,9 +280,16 @@ func statusCmd(opts docopt.Opts, stdout io.Writer) int {
 	default:
 		w.row(nil, "Connected", cliDim(stdout, "not running"))
 	}
+	if report.Extender != nil && report.Extender.Bind != minerExtenderBindOff {
+		mark, detail := minerExtenderRow(&report.Extender.minerExtenderStanding, report.Extender.Fix, os.Geteuid(), now)
+		w.mark(mark, "Extender", detail)
+	}
+	w.portMapping(report.PortMapping)
 	_, release := parseMinerReleaseVersion(report.Version)
 	_, testFeed := minerUpdateSource()
-	if by := report.Update.By; by != "" {
+	if report.Container != "" {
+		w.row(nil, "Updates", cliDim(stdout, "by a new image: this container's miner never updates itself"))
+	} else if by := report.Update.By; by != "" {
 		switch {
 		case report.Update.Auto:
 			w.row(true, "Updates", "automatic, by "+by)
@@ -241,8 +316,17 @@ func statusCmd(opts docopt.Opts, stdout io.Writer) int {
 	} else {
 		w.row(true, "Updates", "automatic")
 	}
-	if report.Next != "" {
-		fmt.Fprintf(stdout, "\n  %s %s\n", cliColorArrow(stdout), report.Next)
+	for _, finding := range report.Findings {
+		w.warn(minerFindingLabels[finding.Code], finding.Title)
+	}
+	next := report.Next
+	if next == "" && 0 < len(report.Findings) {
+		// doctor says each finding's fix
+		executable, _ := cliExecutable()
+		next = minerDoctorCommand(executable)
+	}
+	if next != "" {
+		fmt.Fprintf(stdout, "\n  %s %s\n", cliColorArrow(stdout), next)
 	}
 	return code
 }
@@ -285,9 +369,50 @@ func (self statusWriter) warn(label string, detail string) {
 	fmt.Fprintf(self.out, "  %s %-12s %s\n", cliYellow(self.out, "!"), label, detail)
 }
 
+// The extender's router port mapping line, while a running miner reports it
+// (connect/EXTENDER.md S10). A router that did not open the ports is a warning:
+// the miner provides without it.
+func (self statusWriter) portMapping(status *minerPortMappingStatus) {
+	if status == nil {
+		return
+	}
+	ok, warn, detail := minerPortMappingRow(status)
+	if warn {
+		self.warn("Port mapping", detail)
+	} else {
+		self.row(ok, "Port mapping", detail)
+	}
+}
+
+// mark writes a row whose mark may also be "!", a warning.
+func (self statusWriter) mark(mark any, label string, detail string) {
+	if mark == "!" {
+		self.warn(label, detail)
+		return
+	}
+	self.row(mark, label, detail)
+}
+
+// explain writes a finding's summary and fix under the row before it,
+// indented past the label, each fix line on its own.
+func (self statusWriter) explain(summary string, fix string) {
+	indent := strings.Repeat(" ", 17)
+	if summary != "" {
+		fmt.Fprintf(self.out, "%s%s\n", indent, summary)
+	}
+	if fix == "" {
+		return
+	}
+	fmt.Fprintf(self.out, "%s%s\n", indent, cliBold(self.out, "Fix:"))
+	for _, line := range strings.Split(fix, "\n") {
+		fmt.Fprintf(self.out, "%s  %s\n", indent, line)
+	}
+}
+
 // doctor
 
 func doctorCmd(opts docopt.Opts, stdout io.Writer) int {
+	settings := defaultDoctorSettings()
 	w := statusWriter{out: stdout}
 	problems := 0
 	fail := func(label string, detail string) {
@@ -308,6 +433,22 @@ func doctorCmd(opts docopt.Opts, stdout io.Writer) int {
 		fail("State folder", detail)
 	} else {
 		w.row(true, "State folder", displayStateDir()+" is private")
+	}
+
+	// whether the state folder, the device's identity, outlives this
+	// container and a reboot (state_persistence.go)
+	facts := readMinerHostFacts(minerHostRoot, os.Getenv)
+	executable, _ := cliExecutable()
+	if dir != "" {
+		persistence := assessMinerStatePersistence(facts, dir)
+		if finding := minerStatePersistenceFinding(persistence, readMinerStateSubstitution(os.Getenv, dir), false, minerContainerImage(executable), time.Now()); finding != nil {
+			fail("Identity", finding.Title)
+			w.explain(finding.Summary, finding.Fix)
+		} else if persistence.container != "" && persistence.mounted {
+			w.row(true, "Identity", "kept: "+dir+" is on its own mount, "+persistence.mount.mountPoint+", which outlives this container")
+		} else {
+			w.row(true, "Identity", "kept in "+displayStateDir())
+		}
 	}
 
 	report, _ := buildMinerStatusReport(time.Now())
@@ -345,20 +486,73 @@ func doctorCmd(opts docopt.Opts, stdout io.Writer) int {
 		w.row(nil, "Miner", "not running ("+minerStartHint()+")")
 	}
 
+	// inbound: the extender's tcp 443 bind and its last activation, which the
+	// operator's probe answers. A warning, not a problem: the role is optional
+	if report.Running {
+		var standing *minerExtenderStanding
+		fix := ""
+		if report.Extender != nil {
+			standing, fix = &report.Extender.minerExtenderStanding, report.Extender.Fix
+		}
+		mark, detail := minerExtenderRow(standing, fix, os.Geteuid(), time.Now())
+		w.mark(mark, "Inbound 443", detail)
+	} else {
+		w.row(nil, "Inbound 443", "the miner isn't running, so there is no extender to check")
+	}
+	// the extender's router port mapping, which is what can open 443 behind a
+	// home router (connect/EXTENDER.md S10); a warning at worst, as above
+	w.portMapping(report.PortMapping)
+
 	// updates: can this binary replace itself?
-	if by := report.Update.By; by != "" {
+	if facts.container != "" {
+		w.row(nil, "Updates", "by a new image: this container's miner never updates itself")
+	} else if command := report.Update.PackageManager; command != "" {
+		w.row(true, "Updates", "by its package manager: "+command)
+	} else if by := report.Update.By; by != "" {
 		if report.Update.Auto {
 			w.row(true, "Updates", "automatic, by "+by)
 		} else {
 			w.row(nil, "Updates", report.Update.Why+" (provider update --on)")
 		}
-	} else if executable, err := cliExecutable(); err == nil {
+	} else if executable != "" {
 		if _, release := parseMinerReleaseVersion(cliBareVersion()); release && report.Update.Auto {
 			if problem := writableDirProblem(filepath.Dir(executable)); problem != "" {
 				fail("Updates", "can't install updates: "+problem)
 			} else {
 				w.row(true, "Updates", "automatic, and "+filepath.Dir(executable)+" is writable")
 			}
+		}
+	}
+
+	// the exit's DNS: do the encrypted DNS servers that clients, and the
+	// network's quality check, resolve names with through this device answer
+	// from here (exit_dns.go)
+	exitDns := checkMinerExitDns(context.Background(), settings.ExitDnsTimeout, connect.DefaultDnsResolverSettings().RemoteDohUrlsIpv4)
+	if exitDns.ok() {
+		w.row(true, "Exit DNS", exitDns.detail())
+	} else {
+		fail("Exit DNS", exitDns.detail())
+		w.explain(exitDns.summary(), exitDns.fix(0 < len(readProxySettings())))
+	}
+
+	// the version: is a newer release out that nothing here installs
+	// (release_check.go)
+	current := cliBareVersion()
+	if running, release := parseMinerReleaseVersion(current); !release {
+		w.row(nil, "Version", current+": a development build, so no release replaces it")
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), settings.ReleaseTimeout)
+		latest, err := doctorRelease(ctx)
+		cancel()
+		if err != nil {
+			w.row(nil, "Version", current+"; can't read the latest release: "+firstLine(err.Error()))
+		} else if finding := minerUpdateFinding(current, latest, readMinerUpdater(facts.container), minerContainerImage(executable), time.Now(), defaultMinerReleaseCheckSettings()); finding != nil {
+			fail("Version", finding.Title)
+			w.explain(finding.Summary, finding.Fix)
+		} else if newer, _ := parseMinerReleaseVersion(latest.TagName); newer.newerThan(running) {
+			w.row(true, "Version", latest.version()+" is out, and this miner's automatic update installs it")
+		} else {
+			w.row(true, "Version", current+" is the latest release")
 		}
 	}
 
@@ -402,10 +596,34 @@ type doctorCheck struct {
 	detail string
 }
 
+// The waits of doctor's checks of the release feed and the exit's DNS.
+type doctorSettings struct {
+	// ReleaseTimeout bounds the read of the release feed: 15 seconds, a
+	// GitHub answer with room for a slow link.
+	ReleaseTimeout time.Duration
+	// ExitDnsTimeout bounds each encrypted DNS server's answer: 5 seconds,
+	// the network quality check's DNS budget through a provider (dial_dns).
+	ExitDnsTimeout time.Duration
+}
+
+func defaultDoctorSettings() *doctorSettings {
+	return &doctorSettings{
+		ReleaseTimeout: 15 * time.Second,
+		ExitDnsTimeout: 5 * time.Second,
+	}
+}
+
+// doctorRelease reads the latest release for doctor's Version row, as
+// provider update does. A variable so tests stay off the network.
+var doctorRelease = func(ctx context.Context) (*minerRelease, error) {
+	return fetchMinerRelease(ctx)
+}
+
 // doctorNetwork resolves the API host, connects to it and looks at the TLS
 // certificate. The miner trusts only its own certificate roots, so a proxy
-// that inspects TLS breaks it even when a browser works.
-func doctorNetwork(apiUrl string) []doctorCheck {
+// that inspects TLS breaks it even when a browser works. A variable so tests
+// of the other checks stay off the network.
+var doctorNetwork = func(apiUrl string) []doctorCheck {
 	parsed, err := url.Parse(apiUrl)
 	if err != nil || parsed.Hostname() == "" {
 		return []doctorCheck{{false, "Network", "the API URL " + apiUrl + " isn't valid"}}

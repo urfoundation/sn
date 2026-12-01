@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +36,35 @@ func phase2State(t *testing.T) string {
 	t.Setenv("URNETWORK_AUTO_UPDATE", "")
 	t.Setenv("URNETWORK_SERVICE_NAME", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	// a host with no container and no mount table, whatever runs the test
+	setMinerHostRoot(t, t.TempDir())
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv(minerStateSubstitutedDirEnv, "")
+	t.Setenv(minerStateSubstitutedProblemEnv, "")
 	return dir
+}
+
+// setMinerHostRoot makes root the host whose container and mount facts
+// status, doctor and provide read (state_persistence.go).
+func setMinerHostRoot(t *testing.T, root string) {
+	t.Helper()
+	previous := minerHostRoot
+	minerHostRoot = root
+	t.Cleanup(func() { minerHostRoot = previous })
+}
+
+// Provides the executable marker and system unit directory that the real
+// discovery reads. The caller's cliRun fixture handles service commands.
+func fakeSystemdDiscovery(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	previousSystemUnitDir := systemdSystemUnitDir
+	systemdSystemUnitDir = filepath.Join(dir, "units")
+	t.Cleanup(func() { systemdSystemUnitDir = previousSystemUnitDir })
 }
 
 func fakeJwt(claims map[string]any) string {
@@ -117,7 +147,7 @@ func TestMinerStatusFileFollowsProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer progress.close()
-	stop := startMinerStatusFile(t.Context(), progress)
+	stop := startMinerStatusFile(t.Context(), progress, nil, nil, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	var status *minerLocalStatus
 	for time.Now().Before(deadline) {
@@ -440,6 +470,10 @@ func TestServiceInstallWithSystemd(t *testing.T) {
 	}
 	defer func() { cliRun = defaultCliRun }()
 	manager := newSystemdService(false)
+	const username = "miner-fixture"
+	manager.currentUser = func() (*user.User, error) {
+		return &user.User{Username: username}, nil
+	}
 	var out bytes.Buffer
 	stateDir, _ := providerStateDir()
 	if err := manager.install("/bin/provider", stateDir, &out); err != nil {
@@ -448,10 +482,13 @@ func TestServiceInstallWithSystemd(t *testing.T) {
 	if !manager.installed() {
 		t.Fatal("unit not written")
 	}
-	joined := strings.Join(calls, "\n")
-	for _, want := range []string{"systemctl --user daemon-reload", "systemctl --user enable --now urnetwork-provider.service urnetwork-provider-update.timer", "loginctl enable-linger"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("missing %q in\n%s", want, joined)
+	for _, want := range []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user enable --now urnetwork-provider.service urnetwork-provider-update.timer",
+		"loginctl enable-linger " + username,
+	} {
+		if !slices.Contains(calls, want) {
+			t.Fatalf("missing %q in\n%s", want, strings.Join(calls, "\n"))
 		}
 	}
 	if err := manager.uninstall(&out); err != nil || manager.installed() {
@@ -524,13 +561,13 @@ func TestServiceFilesRoundTrip(t *testing.T) {
 
 func TestUpdateDownloadsOnlyFromGitHub(t *testing.T) {
 	for location, want := range map[string]bool{
-		"https://github.com/urnetwork/build/releases/download/v1/a.tar.gz": true,
+		"https://github.com/urfoundation/sn/releases/download/v1/a.tar.gz": true,
 		"https://objects.githubusercontent.com/x":                          true,
-		"http://github.com/x":                                              false,
-		"https://example.com/a.tar.gz":                                     false,
-		"https://github.com.evil.example/a":                                false,
-		"a.tar.gz":                                                         false,
-		"file:///tmp/a.tar.gz":                                             false,
+		"http://github.com/x":               false,
+		"https://example.com/a.tar.gz":      false,
+		"https://github.com.evil.example/a": false,
+		"a.tar.gz":                          false,
+		"file:///tmp/a.tar.gz":              false,
 	} {
 		if minerTrustedDownload(location) != want {
 			t.Errorf("%s: want %v", location, want)
@@ -580,6 +617,7 @@ func TestTheOfficialInstallerKeepsItsUpdates(t *testing.T) {
 		t.Skip("the Linux installer")
 	}
 	phase2State(t)
+	fakeSystemdDiscovery(t)
 	// the installer's unit mines ~/.urnetwork
 	home := t.TempDir()
 	t.Setenv("HOME", home)

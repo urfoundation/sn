@@ -23,6 +23,8 @@ import (
 type ProviderClientKeyOwner struct {
 	store *registrationStore
 	seed  []byte
+	// this open generated the seed: the directory held no provider identity
+	created bool
 }
 
 // These are separate operator decisions. Legacy adoption asserts that the
@@ -87,6 +89,7 @@ func openProviderClientKey(ctx context.Context, keyPath string, options Provider
 		if err := store.write(".provider.key", seed); err != nil {
 			return nil, err
 		}
+		self.created = true
 		if hooks.afterSeed != nil {
 			if err := hooks.afterSeed(); err != nil {
 				return nil, err
@@ -138,7 +141,7 @@ func admitProviderKeyMarker(store *registrationStore, adoptLegacy bool) error {
 		if !adoptLegacy {
 			return &RegistrationRefusedError{Code: "provider_key_identity_missing_with_retained_history"}
 		}
-		if name == ".provider.cert" || name == ".provider.extender.key" {
+		if name == ".provider.cert" || providerExtenderKeyName(name) {
 			continue
 		}
 		if !providerClientCredentialName(name) {
@@ -158,6 +161,28 @@ func admitProviderKeyMarker(store *registrationStore, adoptLegacy bool) error {
 		return &RegistrationRefusedError{Code: "provider_key_legacy_adoption_lacks_credential"}
 	}
 	return nil
+}
+
+// Whether a provider state file is an extender identity seed, the side file a
+// legacy adoption keeps: the one file every slot of a run once shared, or the
+// file of one gossip node's own key, named by its client id, which a node
+// renames the shared one to when it adopts it (sn miner
+// providerExtenderKeyFileName). Any other `.provider.extender.` name, such as
+// the measurement key, is not one.
+func providerExtenderKeyName(name string) bool {
+	if name == ".provider.extender.key" {
+		return true
+	}
+	value, ok := strings.CutPrefix(name, ".provider.extender.")
+	if !ok {
+		return false
+	}
+	value, ok = strings.CutSuffix(value, ".key")
+	if !ok {
+		return false
+	}
+	_, err := connect.ParseId(value)
+	return err == nil
 }
 
 // Only the direct credential or the established proxy credential name can be
@@ -219,6 +244,11 @@ func (self *ProviderClientKeyOwner) RejectClientJwt(clientPath string) (returnEr
 
 // Independent device settings receive their own immutable seed copy.
 func (self *ProviderClientKeyOwner) Seed() []byte { return slices.Clone(self.seed) }
+
+// Whether this open generated the key, so the device registers as a new
+// provider. A seed retained from an earlier open, including one an interrupted
+// first start published, is not created again.
+func (self *ProviderClientKeyOwner) Created() bool { return self.created }
 
 // Closing belongs to the enclosing service after every user has joined.
 func (self *ProviderClientKeyOwner) Close() error {

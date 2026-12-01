@@ -76,7 +76,7 @@ Usage:
     provider setup [--auth-code-file=<path>] [--yes] [--no-service] [--system] [-v...]
     provider status [--json] [-v...]
     provider doctor [-v...]
-    provider service install [--system] [-v...]
+    provider service install [--system [--as=<user>]] [-v...]
     provider service uninstall [--system] [-v...]
     provider service (start | stop | restart | status) [--system] [-v...]
     provider service logs [--follow] [--system] [-v...]
@@ -91,6 +91,8 @@ Usage:
     provider provide --all-operators [--operators-url=<url>] [--operators-refresh=<duration>]
         [--auto-register --hotkey_seed_file=<path> | --hotkey_seed_file=<path>]
         [--port=<port>] [--max-memory=<mem>] [--allow-client-registration]
+        [--no-port-mapping]
+        [--max-share-speed=<mbps>] [--monthly-share-limit=<size>]
         [-v...]
     provider operators [--operators-url=<url>] [-v...]
     provider provide [--port=<port>]
@@ -101,11 +103,13 @@ Usage:
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
 		[--quarantine-rejected-sign-in]
+        [--no-port-mapping]
         [--api_url=<api_url>]
         [--connect_url=<connect_url>]
         [--wallet=<coldkey_ss58> [--provider-jwt=<path>] [--wallet-from-epoch=<epoch> --wallet-through-epoch=<epoch>] [--coldkey_seed_file=<path> | --message=<text> --signature=<hex>]]
 		[--test-egress-source-ip=<source_ip>]
         [--max-memory=<mem>]
+        [--max-share-speed=<mbps>] [--monthly-share-limit=<size>]
         [--pprof=<addr>]
         [-v...]
     provider auth-provide ([<auth_code>] | --user_auth=<user_auth> [--password=<password>]) [-f]
@@ -116,11 +120,13 @@ Usage:
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
     	[--port=<port>]
+        [--no-port-mapping]
         [--api_url=<api_url>]
         [--connect_url=<connect_url>]
         [--wallet=<coldkey_ss58> [--provider-jwt=<path>] [--wallet-from-epoch=<epoch> --wallet-through-epoch=<epoch>] [--coldkey_seed_file=<path> | --message=<text> --signature=<hex>]]
 		[--test-egress-source-ip=<source_ip>]
         [--max-memory=<mem>]
+        [--max-share-speed=<mbps>] [--monthly-share-limit=<size>]
         [--pprof=<addr>]
         [-v...]
     provider wallet set <coldkey_ss58> [--provider-jwt=<path> | --legacy-network-wallet] [--wallet-from-epoch=<epoch> --wallet-through-epoch=<epoch>] [--coldkey_seed_file=<path> | (--message=<text> | --message-file=<path>) --signature=<hex>]
@@ -207,6 +213,9 @@ Options:
     --no-service                     With setup, don't install the background service.
     --system                         With setup and service, a system-wide service run as root, with its
                                      state in /var/lib/urnetwork. Needs sudo.
+    --as=<user>                      With service install --system (Linux), run the system service as this
+                                     user, with their state folder and binary and only the right to bind
+                                     ports below 1024, such as the extender's TCP 443. Needs sudo.
     --json                           With status, print JSON for scripts and monitoring.
     --follow                         With service logs, keep printing new lines.
     --check                          With update, only say whether a newer release is out.
@@ -240,6 +249,15 @@ Options:
     				                 password anyways, if you don't specify it using this option.
     -p --port=<port>                 Status server port [default: 0].
     --max-memory=<mem>               Set the maximum amount of memory in bytes, or the suffixes b, kib, mib, gib may be used [This is a soft limit].
+    --max-share-speed=<mbps>         The fastest this host shares, in megabits per second, split evenly over the
+                                     run's provider slots (and over the operators with --all-operators); 0 removes
+                                     the cap. Kept in the state folder, so later runs and the service keep it.
+                                     A cap lowers how much this host shares, which can lower its reliability
+                                     ranking and its earnings.
+    --monthly-share-limit=<size>     The most data this host shares in a calendar month (UTC), in bytes or with
+                                     the suffixes b, kib, mib, gib, tib, split and kept as --max-share-speed is;
+                                     0 removes it. Providing to others pauses when the month's data reaches it
+                                     and resumes when the next month starts. The same cost as a speed cap.
     --pprof=<addr>                   Serve Go profiles at http://<addr>/debug/pprof/ (CPU profile, goroutine,
                                      heap and more) to diagnose CPU and memory use. Off by default. A bare port
                                      such as 6060 listens on 127.0.0.1 only; another host, such as 0.0.0.0:6060,
@@ -284,6 +302,9 @@ Options:
                                      run that reads the live burn economics and quotes the signed extrinsic.
 	--quarantine-rejected-sign-in        When the network rejects the saved sign-in, set it aside and exit 75 so
 	                                     the --all-operators supervisor signs in again and restarts this provider.
+	--no-port-mapping                    Don't ask the router (UPnP, NAT-PMP or PCP) to forward the extender's
+	                                     TCP 443, UDP 443 and UDP 4053 to this device, which the miner does by
+	                                     default behind a router. The same as URNETWORK_PORT_MAPPING=0.
 	--test-egress-source-ip=<source_ip>  Integration-harness-only IPv4 loopback source bound to both
 	                                     platform control and provider exit sockets.
     <coldkey_ss58>                   Subnet claim wallet: an ss58 coldkey address (prefix 42).
@@ -306,8 +327,9 @@ Options:
 	--member=<client_id>:<client_key>  fleet init: one member, the client id as 16-byte hex or uuid and the
 	                                   client key as a 0x 32-byte Ed25519 public key; repeatable. Also
 	                                   with --client_seed_file and --client_id it adds this device.
-	                                   fleet init reads only local files, sends nothing and prints the
-	                                   manifest as fleet manifest does; save it as the --manifest file.
+	                                   fleet init reads only local files and sends nothing. Its stdout is the
+	                                   manifest alone, to save as the --manifest file (fleet init ... > fleet.json);
+	                                   the commitment_sha256 and members lines go to stderr.
 	--client_id=<hex>                  Stable 16-byte UR client identity from the fleet manifest. fleet sign:
 	                                   optional with --client_seed_file (the member holding that key).
 	--client_seed_file=<path>          Raw or hex 32-byte Ed25519 client key seed (a provider's is
@@ -484,8 +506,11 @@ func Run(args []string) {
 			panic(err)
 		}
 	} else if fleet_, _ := opts.Bool("fleet"); fleet_ {
+		// a refusal is an answer, not a crash: its message and exit 1, whatever
+		// stderr is. As a panic it became a stack trace off a terminal
 		if err := fleetCommand(opts); err != nil {
-			panic(err)
+			writeCliError(os.Stderr, err.Error())
+			os.Exit(1)
 		}
 	} else if auth_, _ := opts.Bool("auth"); auth_ {
 		if _, err := opts.String("--operator"); err == nil {
@@ -754,6 +779,12 @@ func provideWith(opts docopt.Opts, start bool) {
 	)
 	applyProviderProcessMemory(memoryPlan)
 
+	// the extender's router port mapping is on unless this run or its
+	// environment turns it off (connect/EXTENDER.md S10); the environment is
+	// what every slot and every operator child reads
+	if noPortMapping, _ := opts.Bool("--no-port-mapping"); noPortMapping {
+		os.Setenv(minerPortMappingEnv, "0")
+	}
 	allowClientRegistration, _ := opts.Bool("--allow-client-registration")
 	adoptLegacyProviderKey, _ := opts.Bool("--adopt-legacy-provider-key")
 	// internal: an operator child of provide --all-operators --auto-register
@@ -764,6 +795,11 @@ func provideWith(opts docopt.Opts, start bool) {
 		fmt.Fprintf(os.Stderr, "signed close evidence unavailable: %v\n", domainErr)
 	}
 	settings := providerRunSettings{apiUrl: apiUrl, connectUrl: connectUrl, port: port, proxySettings: allProxySettings, memoryPlan: memoryPlan, testEgressDialer: testEgressDialer, allowClientRegistration: allowClientRegistration, adoptLegacyProviderKey: adoptLegacyProviderKey, quarantineRejectedSignIn: quarantineRejectedSignIn}
+	settings.shareFlags, err = parseProvideShareFlags(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	settings.wallet, _ = opts.String("--wallet")
 	if settings.wallet != "" {
 		settings.walletProof, err = snWalletProofFromOpts(opts)
@@ -775,6 +811,20 @@ func provideWith(opts docopt.Opts, start bool) {
 		fmt.Fprintln(os.Stderr, misuse)
 	}
 	settings.closeReportDomainHash = domainHash
+	// the checks of how this miner runs here (miner_findings.go); an operator
+	// child leaves the release check to its supervisor
+	settings.hostRoot = minerHostRoot
+	settings.findingLog = os.Stderr
+	if ui != nil && cliTerminal != nil {
+		// provider start in a terminal sent stderr to its log: tell the person
+		// too
+		settings.findingLog = io.MultiWriter(os.Stderr, cliTerminal)
+	}
+	settings.operatorChild = os.Getenv(operatorChildMarkerEnv) != ""
+	if !settings.operatorChild {
+		settings.releaseCheck = defaultMinerReleaseCheckSettings()
+		settings.exitDnsCheck = defaultMinerExitDnsCheckSettings()
+	}
 	settings.workCapturePath, _ = opts.String("--whole-work-capture")
 	settings.workCaptureSha256, _ = opts.String("--whole-work-capture-sha256")
 	settings.requireWorkCapture, _ = opts.Bool("--require-whole-work-capture")
@@ -878,7 +928,26 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 	}
 	defer progress.close()
 	// provider status reads this; it stops before progress closes
-	defer startMinerStatusFile(ctx, progress)()
+	extenderStandings := newMinerExtenderStandings()
+	extenderBindFix := minerExtenderBindFix()
+	// what the extender slot's router port mapping comes to (S10)
+	portMapping := newMinerPortMappingHolder(minerPortMappingEnabled())
+	findings := newMinerFindings()
+	defer startMinerStatusFile(ctx, progress, extenderStandings, portMapping, findings)()
+	facts := minerHostFacts{}
+	if self.hostRoot != "" {
+		facts = readMinerHostFacts(self.hostRoot, os.Getenv)
+	}
+	if self.releaseCheck != nil {
+		defer self.newReleaseCheck(output, findings, facts.container).start(ctx)()
+	}
+	if self.exitDnsCheck != nil && len(self.proxySettings) == 0 {
+		exitDns := &minerExitDnsCheck{settings: self.exitDnsCheck, dohUrls: connect.DefaultDnsResolverSettings().RemoteDohUrlsIpv4, findings: findings, report: func(finding minerFinding) {
+			output.observeGuided(providerExitDnsBlocked, 0, false, nil, 0, nil, "", finding.guidance())
+			writeMinerFindingBlock(self.findingLog, finding)
+		}}
+		defer exitDns.start(ctx)()
+	}
 	status, err := newProviderStatusServer(self.port, output, cancel, progress)
 	if err != nil {
 		output.observe(providerStatusFailed, 0, false, err, 0, nil)
@@ -898,6 +967,11 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		return err
 	}
 	defer func() { returnErr = errors.Join(returnErr, keyOwner.Close()) }()
+	// a state directory lost with its container makes the next start a new
+	// device again (state_persistence.go)
+	if self.hostRoot != "" {
+		self.checkStatePersistence(facts, output, findings, keyOwner.Created())
+	}
 	networkJwtPath, err := providerStatePath("jwt")
 	if err != nil {
 		output.observe(providerStartupRecoveryRequired, 0, false, err, 0, nil)
@@ -912,6 +986,33 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 	defer func() { returnErr = errors.Join(returnErr, stopRenewal()) }()
 
 	extenderSlot := providerExtenderSlot(providers)
+	// The client strategy settings of one slot: its proxy, and a test's egress
+	// dialer in place of every dial.
+	slotStrategySettings := func(proxySettings *connect.ProxySettings) *connect.ClientStrategySettings {
+		clientStrategySettings := connect.DefaultClientStrategySettings()
+		clientStrategySettings.ProxySettings = proxySettings
+		clientStrategySettings.DialContextSettings = self.testEgressDialer
+		return clientStrategySettings
+	}
+	// The run's one extender stack (connect#227): the extender slot's space
+	// runs it -- the directory, the network client that samples it, the gossip
+	// node and the reports -- through that slot's proxy, and every other
+	// slot's space reads it (sdk.NewNetworkSpaceWithUrlsOnExtenderHost) rather
+	// than running a stack of its own. The run owns the space, so the stack
+	// serves every slot until all of them have joined, even past an extender
+	// slot that ends early.
+	var extenderHost *sdk.NetworkSpace
+	for _, proxySettings := range providers {
+		if providerRegistrationSlot(proxySettings) == extenderSlot {
+			extenderHost = sdk.NewNetworkSpaceWithUrls(ctx, self.apiUrl, self.connectUrl, slotStrategySettings(proxySettings))
+			break
+		}
+	}
+	defer func() {
+		if extenderHost != nil {
+			extenderHost.Close()
+		}
+	}()
 	provideWithProxy := func(index uint64, proxySettings *connect.ProxySettings) (returnErr error) {
 		defer func() {
 			// Registered first, this runs after every real cleanup below.
@@ -927,11 +1028,13 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		proxyCtx, proxyCancel := context.WithCancel(ctx)
 		defer proxyCancel()
 
-		clientStrategySettings := connect.DefaultClientStrategySettings()
-		clientStrategySettings.ProxySettings = proxySettings
-		clientStrategySettings.DialContextSettings = self.testEgressDialer
-		networkSpace := sdk.NewNetworkSpaceWithUrls(proxyCtx, self.apiUrl, self.connectUrl, clientStrategySettings)
-		defer networkSpace.Close()
+		clientStrategySettings := slotStrategySettings(proxySettings)
+		extenderNode := providerRegistrationSlot(proxySettings) == extenderSlot
+		networkSpace := extenderHost
+		if !extenderNode {
+			networkSpace = sdk.NewNetworkSpaceWithUrlsOnExtenderHost(proxyCtx, self.apiUrl, self.connectUrl, clientStrategySettings, extenderHost)
+			defer networkSpace.Close()
+		}
 		api := networkSpace.GetApi()
 		// Authentication refusal also joins the API before the shared key owner
 		// is released; later callback cleanup may join this same owner again.
@@ -999,11 +1102,30 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		}()
 
 		certPem, keyPem, _ := readProviderTlsCertAndKey()
-		extenderKeySeed, _ := readProviderExtenderKeySeed()
-		settings := providerSlotDeviceSettings(self.closeReportDomainHash, providerRegistrationSlot(proxySettings) == extenderSlot)
-		settings.KeyMaterial = providerDeviceKeyMaterial(seed, certPem, keyPem, extenderKeySeed)
+		// only the run's one gossip node has an extender identity: the
+		// extender slot's, kept under its own client id
+		var extenderKeySeed []byte
+		var extenderKeyClientId connect.Id
+		if extenderNode {
+			extenderKeySeed, _ = readProviderExtenderKeySeed(clientId)
+			extenderKeyClientId = clientId
+		}
+		// the provider extender role is asked for on the direct slot alone: it
+		// binds and forwards on this host, outside a proxy slot's proxy, so a
+		// run of proxy slots runs none (connect#227, owner 2026-11-18). The sdk
+		// holds it off in a proxied space whatever is asked.
+		extenderRole := extenderNode && proxySettings == nil
+		settings := providerSlotDeviceSettings(self.closeReportDomainHash, extenderRole)
+		settings.KeyMaterial = providerDeviceKeyMaterial(seed, certPem, keyPem, extenderKeySeed, extenderNode)
 		applyProviderMemoryTarget(settings, self.memoryPlan.DeviceMemoryTargetByteCount)
 		settings.ProviderDialContextSettings = self.testEgressDialer
+		// the slot's share limits and month's data outlive this run
+		// (provide_share.go); without the folder they last the run
+		if shareDir, err := providerShareStorageDir(proxySettings); err == nil {
+			settings.ProvideShareStorageDir = shareDir
+		} else {
+			fmt.Fprintf(os.Stderr, "provider %d share limits kept for this run only: %v\n", index, err)
+		}
 		if hooks, ok := proxyCtx.Value(providerRegistrationHooksKey{}).(providerRegistrationHooks); ok && hooks.beforeDevice != nil {
 			if err := hooks.beforeDevice(providerRegistrationSlot(proxySettings), settings); err != nil {
 				return err
@@ -1031,10 +1153,17 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 			returnErr = errors.Join(returnErr, device.CloseAndWait(context.Background()))
 		}()
 
+		// the host's share limits, split over the slots, over what the slot
+		// keeps; a run without the flags keeps those (provide_share.go)
+		if self.shareFlags.set() {
+			device.SetProvideShareLimits(self.shareFlags.slotLimits(device.GetProvideShareLimits(), len(providers)))
+		}
 		// Always-on public mode includes network and friends/family service,
 		// matching the SDK's hierarchical provide contract.
 		device.SetProvideControlMode(sdk.ProvideControlModeAlways)
-		progressGeneration, err := progress.attach(proxyCtx, providerRegistrationSlot(proxySettings), device)
+		// the device's own registration requirement, which a capture profile
+		// turned on above (newProviderDeviceLocal) and a plain launch leaves off
+		progressGeneration, err := progress.attachWithKeyRegistration(proxyCtx, providerRegistrationSlot(proxySettings), device, settings.ClientKeyRegistrationRequired)
 		if err != nil {
 			return err
 		}
@@ -1044,12 +1173,15 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		if !bytes.Equal(keyMaterial.GetClientKeySeed(), seed) {
 			return errors.New("provider device changed its retained registration key")
 		}
-		persistProviderAuxiliaryKeyMaterial(output, index, keyMaterial)
+		persistProviderAuxiliaryKeyMaterial(output, index, keyMaterial, extenderKeyClientId)
 		observeProviderExtenderIdentity(output, index, keyMaterial.GetExtenderKeySeed())
 		// one line per change, so the activation prints once it settles and
 		// nothing repeats while it holds (connect/EXTENDER.md F3, G3)
-		extenderStatusSub := device.AddExtenderProvideStatusChangeListener(
-			newProviderExtenderStatusListener(output, index))
+		extenderStatusListener := newProviderExtenderStatusListener(output, index).withStanding(extenderStandings, extenderBindFix)
+		if extenderRole {
+			extenderStatusListener.portMapping = portMapping
+		}
+		extenderStatusSub := device.AddExtenderProvideStatusChangeListener(extenderStatusListener)
 		defer extenderStatusSub.Close()
 
 		select {
@@ -1155,12 +1287,18 @@ func providerStatePath(name string) (string, error) {
 // filename. The direct (non-proxy) provider keeps the simple legacy-adjacent
 // name.
 func providerClientJwtPath(proxySettings *connect.ProxySettings) (string, error) {
+	return providerStatePath(providerClientJwtName(proxySettings))
+}
+
+// providerClientJwtName is the file name of a slot's client credential in its
+// state directory.
+func providerClientJwtName(proxySettings *connect.ProxySettings) string {
 	if proxySettings == nil {
-		return providerStatePath(".provider.jwt")
+		return ".provider.jwt"
 	}
 	key := proxySettings.Network + "\x00" + proxySettings.Address
 	sum := sha256.Sum256([]byte(key))
-	return providerStatePath(fmt.Sprintf(".provider-%x.jwt", sum[:8]))
+	return fmt.Sprintf(".provider-%x.jwt", sum[:8])
 }
 
 // readProviderClientKeySeed loads the Ed25519 seed for the provider
@@ -1196,7 +1334,9 @@ func writeProviderClientKeySeed(seed []byte) error {
 
 // providerDeviceKeyMaterial is the identity material the provider device is
 // built with. The space keeps no local state, so the extender's keys live in
-// the provider state directory and ride the key material:
+// the provider state directory and ride the key material of the one slot whose
+// space runs the run's gossip node, and the provider extender role when that
+// slot is the direct one (`extenderNode`, the extender slot):
 //   - the extender identity seed (connect/EXTENDER.md B1, G2): without it the
 //     role would activate under a new key every launch and the operator would
 //     revoke the old one as fast as it publishes it.
@@ -1204,8 +1344,14 @@ func writeProviderClientKeySeed(seed []byte) error {
 //     which the role creates at its first start and asks the operator to
 //     certify. Without it the role serves no measurement name, which left
 //     lag.dev with no extender to offer.
-func providerDeviceKeyMaterial(clientKeySeed []byte, certPem []byte, keyPem []byte, extenderKeySeed []byte) *sdk.DeviceLocalKeyMaterial {
+//
+// Every other slot's space reads the extender slot's stack and runs no node,
+// so its material carries neither (connect#227).
+func providerDeviceKeyMaterial(clientKeySeed []byte, certPem []byte, keyPem []byte, extenderKeySeed []byte, extenderNode bool) *sdk.DeviceLocalKeyMaterial {
 	keyMaterial := sdk.NewDeviceLocalKeyMaterial(clientKeySeed, certPem, keyPem)
+	if !extenderNode {
+		return keyMaterial
+	}
 	keyMaterial.SetExtenderKeySeed(extenderKeySeed)
 	if measurementKeyFile, err := providerStatePath(providerExtenderMeasurementKeyFileName); err == nil {
 		keyMaterial.SetExtenderMeasurementKeyFile(measurementKeyFile)
@@ -1217,29 +1363,61 @@ func providerDeviceKeyMaterial(clientKeySeed []byte, certPem []byte, keyPem []by
 // private key the sdk role writes 0600 when it is absent.
 const providerExtenderMeasurementKeyFileName = ".provider.extender.measurement.key"
 
-// readProviderExtenderKeySeed loads the ed25519 seed of this provider's
-// extender identity from `~/.urnetwork/.provider.extender.key`
-// (connect/EXTENDER.md B1). Returns (nil, nil) when the file does not exist --
-// a provider that has not been an extender yet. The file is the raw 32-byte
+// The provider state file every slot of a run read and wrote its extender
+// identity seed through, before each gossip node kept its own
+// (providerExtenderKeyFileName). readProviderExtenderKeySeed hands it to the
+// first node that needs a key.
+const providerLegacyExtenderKeyFileName = ".provider.extender.key"
+
+// The provider state file of the extender identity seed of the gossip node
+// that provider client `clientId` runs (connect/EXTENDER.md B1): one file per
+// node, so no two nodes present one key and one peer id (connect#227). The
+// seed is also the identity the node's provider extender role activates.
+func providerExtenderKeyFileName(clientId connect.Id) string {
+	return fmt.Sprintf(".provider.extender.%s.key", clientId)
+}
+
+// readProviderExtenderKeySeed loads the extender identity seed of the gossip
+// node that provider client `clientId` runs. Returns (nil, nil) when it has
+// none -- a node that has not run before -- and its space makes one, which the
+// run writes back (writeProviderExtenderKeySeed). The file is the raw 32-byte
 // seed; no encoding, exactly as the client key seed beside it.
-func readProviderExtenderKeySeed() ([]byte, error) {
-	p, err := providerStatePath(".provider.extender.key")
+//
+// An install from before nodes kept their own keys has one
+// `.provider.extender.key`, which every slot of a run read and wrote. The first
+// node to find its own file missing adopts that one, renamed to its own name,
+// so an install that ran one node keeps its peer id and its extender record.
+// The rename is the claim: once it is done no other node, of this process or
+// another on the same state directory, can find the file, and a node that
+// finds neither file starts on a new key rather than reuse one.
+func readProviderExtenderKeySeed(clientId connect.Id) ([]byte, error) {
+	p, err := providerStatePath(providerExtenderKeyFileName(clientId))
 	if err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	if !errors.Is(err, os.ErrNotExist) {
+		return b, err
 	}
-	return b, err
+	legacyPath, err := providerStatePath(providerLegacyExtenderKeyFileName)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(legacyPath, p); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return os.ReadFile(p)
 }
 
-// writeProviderExtenderKeySeed persists the extender identity seed to
-// `~/.urnetwork/.provider.extender.key` with 0600 permissions (sensitive
-// material -- anyone with this file can present this host's extender identity
-// to the mesh and to the operator).
-func writeProviderExtenderKeySeed(extenderKeySeed []byte) error {
-	p, err := providerStatePath(".provider.extender.key")
+// writeProviderExtenderKeySeed persists the extender identity seed of the
+// gossip node that provider client `clientId` runs, with 0600 permissions
+// (sensitive material -- anyone with this file can present the node's
+// extender identity to the mesh and to the operator).
+func writeProviderExtenderKeySeed(clientId connect.Id, extenderKeySeed []byte) error {
+	p, err := providerStatePath(providerExtenderKeyFileName(clientId))
 	if err != nil {
 		return err
 	}
@@ -1547,8 +1725,12 @@ type ProxyAuth struct {
 }
 
 func readProxySettings() []*connect.ProxySettings {
-	proxyConfig := readProxyConfig()
+	return proxySettingsOf(readProxyConfig())
+}
 
+// proxySettingsOf is one slot's settings for each proxy server of a proxy
+// configuration.
+func proxySettingsOf(proxyConfig *ProxyConfig) []*connect.ProxySettings {
 	if proxyConfig.Servers == nil {
 		return nil
 	}

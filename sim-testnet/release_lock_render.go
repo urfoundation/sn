@@ -52,6 +52,7 @@ var releaseRepositoryObservedKeys = []string{
 	"connect_go_source_hash",
 	"sdk_go_source_hash",
 	"glog_go_source_hash",
+	"quic_go_go_source_hash",
 	"goidenticons_go_source_hash",
 	"proxy_go_source_hash",
 	"userwireguard_go_source_hash",
@@ -94,19 +95,34 @@ var releaseRepositoryRetiredKeys = []string{
 	"operator_proxy_commit",
 }
 
-// Observed fields of repositories that joined the release after archived
-// approvals were made. Those approvals bind lock bytes rendered without them,
-// so historical admission accepts their absence and holds a present value to
-// its canonical form, as for a retired field. Current authority, an
-// observation and a fresh rendering require them.
+// URnetwork's quic-go became its own repository in November 2026; until then
+// the server built it from its own copy. Every fresh observation and rendering
+// pins its source, while a lock attested before then lacks the pin and stays
+// admissible until a rendering adds it.
 var releaseRepositoryIntroducedKeys = []string{
+	"quic_go_go_source_hash",
+}
+
+// Observed fields of repositories that joined the release after archived
+// approvals were made, and which current authority requires. Those approvals
+// bind lock bytes rendered without them, so historical admission accepts their
+// absence and holds a present value to its canonical form, as for a retired
+// field. Current authority, an observation and a fresh rendering require them.
+var releaseRepositoryArchiveOptionalKeys = []string{
 	"sidecar_go_source_hash",
 }
 
-// The Go modules beside SN that the lock hashes, each as <name>_go_source_hash.
-// SN and the server are hashed from their configured roots. The sidecar's
-// field covers its nested modules too, smtpproof among them.
-var releaseHashedSiblingModules = []string{"connect", "sdk", "glog", "goidenticons", "proxy", "userwireguard", "sidecar"}
+// A lock requires every observed repository pin except an introduced one,
+// which it may lack, and admits the retired and introduced pins, checking each
+// one it carries.
+func releaseRepositoryLockSchema() (required, optional []string) {
+	for _, key := range releaseRepositoryObservedKeys {
+		if !slices.Contains(releaseRepositoryIntroducedKeys, key) {
+			required = append(required, key)
+		}
+	}
+	return required, slices.Concat(releaseRepositoryRetiredKeys, releaseRepositoryIntroducedKeys)
+}
 
 // Local modules that the observation fences in its clean snapshot without a
 // hashed field, so retained lock bytes need no field for them.
@@ -206,7 +222,7 @@ func releaseObservationRepositories(cfg *ResolvedConfig) ([]releaseRepository, e
 		{Name: "vault", Root: cfg.Repos.Vault},
 		{Name: "platform-config", Root: cfg.Repos.PlatformConfig},
 	}
-	for _, name := range slices.Concat(releaseHashedSiblingModules, releaseAdmissionOnlySiblingModules) {
+	for _, name := range slices.Concat(releaseGoSourceModules, releaseAdmissionOnlySiblingModules) {
 		root, err := moduleRoot(parent, name)
 		if err != nil {
 			return nil, err
@@ -359,18 +375,21 @@ func validateReleaseLockStatic(lock *ReleaseLock) error {
 	return validateReleaseLockStaticFields(lock)
 }
 
-// Current approvals and fresh renderings require every observed field.
+// Current approvals and fresh renderings require every observed field but an
+// introduced one.
 func validateReleaseLockStaticFields(lock *ReleaseLock) error {
-	return validateReleaseLockStaticFieldsForRepositories(lock, releaseRepositoryObservedKeys, releaseRepositoryRetiredKeys)
+	required, optional := releaseRepositoryLockSchema()
+	return validateReleaseLockStaticFieldsForRepositories(lock, required, optional)
 }
 
-// Archived approvals may predate an introduced field. Everything else is
-// checked as for a current approval.
+// Archived approvals may also predate a field that current authority requires.
+// Everything else is checked as for a current approval.
 func validateArchivedReleaseLockStaticFields(lock *ReleaseLock) error {
-	required := slices.DeleteFunc(slices.Clone(releaseRepositoryObservedKeys), func(key string) bool {
-		return slices.Contains(releaseRepositoryIntroducedKeys, key)
+	required, optional := releaseRepositoryLockSchema()
+	required = slices.DeleteFunc(required, func(key string) bool {
+		return slices.Contains(releaseRepositoryArchiveOptionalKeys, key)
 	})
-	return validateReleaseLockStaticFieldsForRepositories(lock, required, slices.Concat(releaseRepositoryRetiredKeys, releaseRepositoryIntroducedKeys))
+	return validateReleaseLockStaticFieldsForRepositories(lock, required, slices.Concat(optional, releaseRepositoryArchiveOptionalKeys))
 }
 
 // Current and archived approvals retain identical image, schema and build

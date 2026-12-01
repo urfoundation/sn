@@ -12,9 +12,21 @@
 // Since 2026-11-06 a timelock owns the proxy; with --timelock, review
 // schedules the call through it, or reviews its execute step
 // (evm_v2_timelock.go).
+//
+// --allow-unfunded schedules an assignment before vault2's surplus covers it,
+// so the timelock's delay runs while the surplus is still being funded. It is
+// for assignSurplus with --timelock at the schedule step only. The amount
+// above the surplus is then recorded as the chain fact unfunded_shortfall
+// instead of refused, and the call's preflight from the timelock accepts
+// exactly one failure: the revert data InvalidSurplus(), which vault2 answers
+// for that shortfall. Every other check is unchanged, and any other failure
+// still refuses. The operation's execute reverts the same way until the
+// surplus covers the amount; its execute step is reviewed without the flag,
+// so review refuses it while the surplus is short.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,13 +68,40 @@ var settlement2PhaseCAbi = func() abi.ABI {
 // One owner call request: assignSurplus takes an amount, recordV1Sweep an
 // artifact hash.
 type settlement2OwnerCall struct {
-	settlement   common.Address
-	governance   settlement2Governance
-	function     string
-	noId         uint64
-	epoch        uint64
-	amount       *big.Int
-	artifactHash common.Hash
+	settlement    common.Address
+	governance    settlement2Governance
+	function      string
+	noId          uint64
+	epoch         uint64
+	amount        *big.Int
+	artifactHash  common.Hash
+	allowUnfunded bool
+}
+
+// settlement2InvalidSurplus is the revert data of vault2's InvalidSurplus(),
+// which its assignSurplus answers while the surplus does not cover the
+// amount; STSettlement2 and its proxy pass it up unchanged.
+var settlement2InvalidSurplus = func() []byte {
+	parsed, err := stabi.STSettlementVault2MetaData.ParseABI()
+	if err != nil {
+		panic(err)
+	}
+	failure, ok := parsed.Errors["InvalidSurplus"]
+	if !ok || len(failure.Inputs) != 0 {
+		panic("vault2's ABI has no InvalidSurplus()")
+	}
+	return bytes.Clone(failure.ID[:4])
+}()
+
+// settlement2UnfundedCall is an assignment reviewed with --allow-unfunded
+// while vault2's surplus is short of its amount. Its schedule step's call
+// preflight accepts only the revert data InvalidSurplus(), and records result.
+type settlement2UnfundedCall struct {
+	result string
+}
+
+func (self *settlement2UnfundedCall) accepts(revert []byte) bool {
+	return bytes.Equal(revert, settlement2InvalidSurplus)
 }
 
 // The review's result. chain names the facts the call was checked against.
@@ -82,7 +121,7 @@ type settlement2OwnerCallReview struct {
 }
 
 func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute]]"
+	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--retry-window 60s..15m]"
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -92,6 +131,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	var call settlement2OwnerCall
 	var settlement, safe, amount, artifactHash string
 	rpcUrl := flags.String("rpc", "", "explicit owned HTTP(S) EVM JSON-RPC URL")
+	retryWindow := flags.Duration("retry-window", 60*time.Second, "each read's total retry deadline, 60s through 15m; an attempt is cut at 60s and retried within it")
 	flags.StringVar(&settlement, "settlement2", "", "the STSettlement2 proxy")
 	flags.StringVar(&safe, "safe", "", "the governance Safe, which owns STSettlement2 or proposes to the timelock that does")
 	flags.StringVar(&call.function, "function", "", "assignSurplus or recordV1Sweep")
@@ -99,6 +139,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	flags.Uint64Var(&call.epoch, "epoch", 0, "assignSurplus: the pool's next unfunded epoch; recordV1Sweep: the v1 sweep epoch")
 	flags.StringVar(&amount, "amount", "", "assignSurplus: the surplus to assign, in rao")
 	flags.StringVar(&artifactHash, "artifact-hash", "", "recordV1Sweep: the committed artifact hash, 0x and 32 bytes of hex")
+	flags.BoolVar(&call.allowUnfunded, "allow-unfunded", false, "assignSurplus with --timelock, schedule step only: schedule while vault2's surplus is short of the amount; the shortfall is recorded, and the call's preflight accepts only the revert InvalidSurplus()")
 	timelocked := settlement2TimelockFlags(flags)
 	parsed := flags.Parse(args[1:]) == nil && flags.NArg() == 0
 	set := map[string]bool{}
@@ -108,6 +149,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	call.settlement, settlementOk = poolAddress(settlement)
 	call.governance.safe, safeOk = poolAddress(safe)
 	complete = complete && timelocked(set, &call.governance)
+	complete = complete && (!call.allowUnfunded || call.function == "assignSurplus" && set["timelock"] && !call.governance.execute)
 	switch call.function {
 	case "assignSurplus":
 		var ok bool
@@ -119,12 +161,12 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	default:
 		complete = false
 	}
-	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 {
-		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address")
+	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 || *retryWindow < 60*time.Second || *retryWindow > 15*time.Minute {
+		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --retry-window 60s through 15m")
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	client, err := newRpcClient(*rpcUrl, 60*time.Second)
+	client, err := newRpcClient(*rpcUrl, *retryWindow)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -217,7 +259,7 @@ var settlement2SurplusAssignedTopic = func() common.Hash {
 // ownerCallView is upgradeView for a contract binding's packed call.
 func ownerCallView[T any](ctx context.Context, chain *upgradeChain, to common.Address, data []byte, unpack func([]byte) (T, error)) (T, error) {
 	var value T
-	output, err := chain.call(ctx, nil, to, data)
+	output, err := chain.call(ctx, nil, nil, to, data)
 	if err != nil {
 		return value, fmt.Errorf("view 0x%x of %s: %w", data[:4], to.Hex(), err)
 	}
@@ -260,6 +302,7 @@ func reviewSettlement2OwnerCall(ctx context.Context, client *rpcClient, call set
 	var data []byte
 	var args map[string]string
 	var function string
+	var unfunded *settlement2UnfundedCall
 	switch call.function {
 	case "assignSurplus":
 		last, err := ownerCallView(ctx, chain, vault2, vaultAbi.PackLastFundedEpoch(noId), vaultAbi.UnpackLastFundedEpoch)
@@ -289,7 +332,12 @@ func reviewSettlement2OwnerCall(ctx context.Context, client *rpcClient, call set
 			return result, upgradeRefusal(fmt.Sprintf("the pool's next unfunded epoch is %s, not %d", next, call.epoch))
 		}
 		if call.amount.Cmp(surplus) > 0 {
-			return result, upgradeRefusal(fmt.Sprintf("the amount %s exceeds vault2's surplus %s", call.amount, surplus))
+			if !call.allowUnfunded || !call.governance.timelocked() || call.governance.execute {
+				return result, upgradeRefusal(fmt.Sprintf("the amount %s exceeds vault2's surplus %s", call.amount, surplus))
+			}
+			short := new(big.Int).Sub(call.amount, surplus)
+			facts["unfunded_shortfall"] = short.String()
+			unfunded = &settlement2UnfundedCall{result: fmt.Sprintf("the call from the timelock reverts InvalidSurplus() at the head, as the amount exceeds vault2's surplus by %s rao: accepted with --allow-unfunded; the operation's execute reverts the same way until the surplus covers the amount", short)}
 		}
 		if err := reviewSettlement2Recovery(ctx, chain, head, vault2, call, pool.FirstEpoch, facts); err != nil {
 			return result, err
@@ -353,7 +401,7 @@ func reviewSettlement2OwnerCall(ctx context.Context, client *rpcClient, call set
 	// execute step is reviewed.
 	if call.governance.timelocked() {
 		timelocked, err := reviewSettlement2Timelock(ctx, chain, call.governance, call.settlement,
-			settlement2TimelockCall{Target: call.settlement.Hex(), ValueWei: "0", Data: hexutil.Encode(data), Function: function, Args: args}, data, true)
+			settlement2TimelockCall{Target: call.settlement.Hex(), ValueWei: "0", Data: hexutil.Encode(data), Function: function, Args: args}, data, new(big.Int), true, nil, unfunded)
 		if err != nil {
 			return result, err
 		}

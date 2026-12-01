@@ -24,26 +24,36 @@ case "$dependency_mode" in
 esac
 workspace="${1:-$(dirname "$sn_repo")}"
 
-release_repos=(sn server connect sdk glog goidenticons proxy userwireguard warp gvisor sidecar operator-core vault xops config)
+release_repos=(sn server connect sdk glog quic-go goidenticons proxy userwireguard warp gvisor sidecar operator-core vault xops config)
 # A module is live when a released binary or library builds from it: a release
 # build's main module, or a module whose packages one links. connect/sctp backs
-# every github.com/pion/sctp replacement, and SN's substrate RPC fork backs
-# SN's and the server's replacement of the centrifuge client. The server links
-# the sidecar module, and sidecar/smtpproof backs SN's and the server's
+# every github.com/pion/sctp replacement, SN's substrate RPC fork backs SN's
+# and the server's replacement of the centrifuge client, the server's pgx and
+# go-redis copies back SN's and the server's replacements of those modules, and
+# quic-go is URnetwork's fork, which connect and the server import. The server
+# links the sidecar module, and sidecar/smtpproof backs SN's and the server's
 # replacements of the sidecar's mail prover, go-smtp fork and mox subset.
 # operator-core supplies the host contract linked by sidecar and the server.
+# The server requires operator-core/coretest, whose conformance suites only its
+# tests import, so that module takes part in the server's version selection and
+# is in every module graph the release builder captures from it: it is live,
+# not excluded.
 live_modules=(
   connect
   connect/sctp
   glog
   goidenticons
   operator-core
+  operator-core/coretest
   proxy
+  quic-go
   sdk
   sdk/build
   sdk/cgo
   sdk/js
   server
+  server/third_party/go-redis
+  server/third_party/pgx
   sidecar
   sidecar/smtpproof
   sidecar/third_party/go-smtp
@@ -63,34 +73,43 @@ live_modules=(
 # - connect/vlessinterop tests the VLESS client against Xray-core.
 # - sdk/cgo/build holds native build output and no package.
 # - sdk/packaging builds and publishes the language packages around sdk/cgo.
-# - operator-core/coretest supplies test fixtures only.
 # - server/connect/sim-latency/baseline is a separate dataset. Its module
-#   and its nested reproduction module keep preserved analysis inputs out of
-#   executable server packages.
+#   boundary keeps preserved analysis inputs out of executable server packages.
+#   Its prelaunch-cold-r9-2026-10-25/principal-reproduction module is part of
+#   that dataset.
+# - server/tools/competition-* are standalone competition tools.
 # - sidecar/cli builds the ur binary, which the sidecar's own release publishes.
 # - sidecar/mlsinterop holds the differential MLS and git test peers.
+# The mainnet release builder refuses any module graph or binary that contains
+# one of them (scripts/mainnet-release-build/excluded.go).
 non_release_modules=(
   connect/tools/flightgate-devices
   connect/vlessinterop
-  operator-core/coretest
   sdk/cgo/build
   sdk/packaging
   server/connect/sim-latency/baseline
   server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction
+  server/tools/competition-census-memory-projector
+  server/tools/competition-qa-capacity-guard
+  server/tools/competition-qualification-index
+  server/tools/competition-worker-image-archive
   sidecar/cli
   sidecar/mlsinterop
 )
 
-# gVisor, pgx and quic-go are used as replacements. Their upstream module
-# files are inventoried, and each consuming module's tidy check covers its
-# selected dependency graph.
-fork_modules=(gvisor server/third_party/pgx server/third_party/quic-go)
+# Release builds compile the gVisor fork through the gvisor.dev/gvisor
+# replacements of SN and the server, so its repository provenance is checked
+# like every other. Its go.mod is the fork's and is not kept tidy. No gate job
+# or release build uses it as a main module, and the tidy checks of SN, the
+# server and Connect cover the module graphs that consume it, so it is
+# inventoried and not tidied.
+fork_modules=(gvisor)
 
 expected_upstream() {
   case "$1" in
     glog | userwireguard) printf 'origin/master\n' ;;
     gvisor) printf 'origin/go\n' ;;
-    sn | server | connect | sdk | goidenticons | proxy | warp | sidecar | operator-core | vault | xops | config) printf 'origin/main\n' ;;
+    sn | server | connect | sdk | quic-go | goidenticons | proxy | warp | sidecar | operator-core | vault | xops | config) printf 'origin/main\n' ;;
     *) return 1 ;;
   esac
 }
@@ -102,6 +121,7 @@ expected_origin() {
     connect) printf 'github.com/urnetwork/connect\n' ;;
     sdk) printf 'github.com/urnetwork/sdk\n' ;;
     glog) printf 'github.com/urnetwork/glog\n' ;;
+    quic-go) printf 'github.com/urnetwork/quic-go\n' ;;
     goidenticons) printf 'github.com/urnetwork/goidenticons\n' ;;
     proxy) printf 'github.com/urnetwork/proxy\n' ;;
     userwireguard) printf 'github.com/urnetwork/userwireguard\n' ;;

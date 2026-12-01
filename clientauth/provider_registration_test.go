@@ -202,6 +202,48 @@ func TestProviderClientKeyCreationAndLifetimeAreExplicit(t *testing.T) {
 	}
 }
 
+// The owner says when its open generated the key, which is when the miner
+// warns that a state directory lost with its container makes the next start a
+// new device again. A retained key, including one a crashed first start
+// published, is never reported as created.
+func TestProviderClientKeyReportsCreation(t *testing.T) {
+	path := filepath.Join(providerRegistrationPrivateDir(t), ".provider.key")
+	owner, err := OpenProviderClientKey(t.Context(), path, ProviderClientKeyOptions{AllowCreate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !owner.Created() {
+		t.Fatal("a generated provider key was not reported as created")
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenProviderClientKey(t.Context(), path, ProviderClientKeyOptions{AllowCreate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Created() {
+		t.Fatal("a retained provider key was reported as created")
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	crashed := filepath.Join(providerRegistrationPrivateDir(t), ".provider.key")
+	stop := errors.New("synthetic crash after provider seed fsync")
+	if owner, err := openProviderClientKey(t.Context(), crashed, ProviderClientKeyOptions{AllowCreate: true}, providerClientKeyHooks{afterSeed: func() error { return stop }}); !errors.Is(err, stop) || owner != nil {
+		t.Fatal("provider seed crash did not stop after durable publication", err)
+	}
+	recovered, err := OpenProviderClientKey(t.Context(), crashed, ProviderClientKeyOptions{AllowCreate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recovered.Close()
+	if recovered.Created() {
+		t.Fatal("a seed published before a crash was reported as created again")
+	}
+}
+
 // A crash after key publication but before marker publication retains that key;
 // marker-only or other retained history must never imply a fresh installation.
 func TestProviderClientKeyRecoversPublishedSeedAndRejectsMissingHistory(t *testing.T) {
@@ -281,6 +323,38 @@ func TestProviderClientKeyMissingMarkerDoesNotBlessRetainedHistory(t *testing.T)
 	}
 	if owner, err := OpenProviderClientKey(t.Context(), filepath.Join(providerRegistrationPrivateDir(t), ".provider.key"), ProviderClientKeyOptions{AllowCreate: true, AdoptLegacyKey: true}); err == nil || owner != nil {
 		t.Fatal("provider legacy key adoption also granted new creation")
+	}
+}
+
+// A legacy install keeps its extender identity as a side file, whichever name
+// it has: the one every slot shared, or a node's own, which the node renamed
+// the shared one to when it adopted it. Either leaves the install adoptable,
+// and no other extender name does.
+func TestProviderClientKeyLegacyAdoptionKeepsExtenderKeySideFiles(t *testing.T) {
+	for _, name := range []string{".provider.extender.key", ".provider.extender.00000000-0000-0000-0000-000000000101.key"} {
+		path := filepath.Join(providerRegistrationPrivateDir(t), ".provider.key")
+		seed := bytes.Repeat([]byte{23}, ed25519.SeedSize)
+		if err := os.WriteFile(path, seed, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteToken(filepath.Join(filepath.Dir(path), ".provider.jwt"), registrationTestToken(t, "00000000-0000-0000-0000-000000000101", "legacy")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), name), bytes.Repeat([]byte{29}, ed25519.SeedSize), 0600); err != nil {
+			t.Fatal(err)
+		}
+		owner, err := OpenProviderClientKey(t.Context(), path, ProviderClientKeyOptions{AdoptLegacyKey: true})
+		if err != nil || !bytes.Equal(owner.Seed(), seed) {
+			t.Fatal("a legacy install with its extender key was refused adoption", name, err)
+		}
+		if err := owner.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".provider.extender.measurement.key", ".provider.extender.unknown.key", ".provider.extender.00000000-0000-0000-0000-000000000101"} {
+		if providerExtenderKeyName(name) {
+			t.Fatal("an extender name that is no identity seed counts as one", name)
+		}
 	}
 }
 

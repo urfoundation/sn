@@ -42,7 +42,7 @@ func NewHTTPClientKeyHistoryReader(apiURL string, byJwt func() string) (*HTTPCli
 	if err != nil {
 		return nil, err
 	}
-	return &HTTPClientKeyHistoryReader{endpoint: base.ResolveReference(&url.URL{Path: "/sn/client-key/observation"}).String(), batchEndpoint: base.ResolveReference(&url.URL{Path: "/sn/client-key/observations"}).String(), byJwt: byJwt, client: &http.Client{Timeout: clientKeyHistoryHTTPTimeout, Transport: releaseAPIHTTPTransport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &HTTPClientKeyHistoryReader{endpoint: base.ResolveReference(&url.URL{Path: "/sn/client-key/observation"}).String(), batchEndpoint: base.ResolveReference(&url.URL{Path: "/sn/client-key/observations"}).String(), byJwt: byJwt, client: &http.Client{Timeout: clientKeyHistoryHTTPTimeout, Transport: validatorAPITransport(releaseAPIHTTPTransport), CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // A fresh nonce comes from the validator caller before this method. It is
@@ -104,7 +104,7 @@ func (self *HTTPClientKeyHistoryReader) readAttempt(ctx context.Context, observa
 		}
 	}()
 	if response.StatusCode != http.StatusOK {
-		return nil, &clientKeyObservationHttpStatusError{status: response.StatusCode, operation: "history"}
+		return nil, &clientKeyObservationHttpStatusError{status: response.StatusCode, operation: "history", retryAfter: attemptStreamHttpRetryAfter(response.Header)}
 	}
 	if contentType := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0])); contentType != "application/json" {
 		return nil, errors.New("client-key history response is not JSON")

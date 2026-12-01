@@ -1422,7 +1422,7 @@ func TestLocalReleaseGateRechecksCompleteWorkspaceAtEnd(t *testing.T) {
 	if err := verifyReleaseGatePrivateServiceProfile(script); err != nil {
 		t.Fatal(err)
 	}
-	const repositories = "release_repos=(sn server connect sdk glog goidenticons proxy userwireguard warp gvisor sidecar vault xops config)"
+	const repositories = "release_repos=(sn server connect sdk glog quic-go goidenticons proxy userwireguard warp gvisor sidecar operator-core vault xops config)"
 	if !strings.Contains(script, repositories) || !strings.Contains(script, `for repo in "${release_repos[@]}"`) {
 		t.Fatal("local release gate does not check every release repository")
 	}
@@ -1736,16 +1736,19 @@ func TestReleaseGatesExerciseContractSenderRoleDiagnostic(t *testing.T) {
 // it; the source freeze verifies each live module tidy and only inventories
 // the others.
 var releaseSourceFreezeLiveModules = []string{
-	"connect", "connect/sctp", "glog", "goidenticons", "proxy", "sdk", "sdk/build",
-	"sdk/cgo", "sdk/js", "server", "sidecar", "sidecar/smtpproof", "sn",
-	"sn/third_party/go-substrate-rpc-client", "sn/third_party/npipe", "userwireguard",
-	"warp", "xops/echo",
+	"connect", "connect/sctp", "glog", "goidenticons", "operator-core", "operator-core/coretest", "proxy", "quic-go",
+	"sdk", "sdk/build", "sdk/cgo", "sdk/js", "server", "server/third_party/go-redis", "server/third_party/pgx",
+	"sidecar", "sidecar/smtpproof", "sidecar/third_party/go-smtp", "sidecar/third_party/mox", "sn",
+	"sn/third_party/go-substrate-rpc-client", "sn/third_party/npipe", "userwireguard", "warp", "xops/echo",
 }
 
 var releaseSourceFreezeNonReleaseModules = []string{
 	"connect/tools/flightgate-devices", "connect/vlessinterop", "sdk/cgo/build",
-	"sdk/packaging", "server/connect/sim-latency/baseline", "sidecar/cli",
-	"sidecar/mlsinterop", "sidecar/sidecarctl",
+	"sdk/packaging", "server/connect/sim-latency/baseline",
+	"server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction",
+	"server/tools/competition-census-memory-projector", "server/tools/competition-qa-capacity-guard",
+	"server/tools/competition-qualification-index", "server/tools/competition-worker-image-archive",
+	"sidecar/cli", "sidecar/mlsinterop",
 }
 
 // The gVisor fork reaches release binaries through local replacements: its
@@ -1762,7 +1765,7 @@ func releaseSourceFreezeModuleArray(t *testing.T, script, name string) []string 
 	return strings.Fields(declarations[0][1])
 }
 
-// Construct all fourteen repositories and every classified Go module without
+// Construct all sixteen repositories and every classified Go module without
 // making ordinary tests depend on the developer's current dirty worktree.
 func releaseSourceFreezeFixture(t *testing.T) string {
 	t.Helper()
@@ -1782,14 +1785,14 @@ func releaseSourceFreezeFixture(t *testing.T) string {
 	var rewrites [][2]string
 	branches := map[string]string{
 		"sn": "main", "server": "main", "connect": "main", "sdk": "main",
-		"glog": "master", "goidenticons": "main", "proxy": "main", "userwireguard": "master",
-		"warp": "main", "gvisor": "go", "sidecar": "main", "vault": "main", "xops": "main", "config": "main",
+		"glog": "master", "quic-go": "main", "goidenticons": "main", "proxy": "main", "userwireguard": "master",
+		"warp": "main", "gvisor": "go", "sidecar": "main", "operator-core": "main", "vault": "main", "xops": "main", "config": "main",
 	}
 	origins := map[string]string{
 		"sn": "urfoundation/sn", "server": "urnetwork/server",
-		"connect": "urnetwork/connect", "sdk": "urnetwork/sdk", "glog": "urnetwork/glog",
+		"connect": "urnetwork/connect", "sdk": "urnetwork/sdk", "glog": "urnetwork/glog", "quic-go": "urnetwork/quic-go",
 		"goidenticons": "urnetwork/goidenticons", "proxy": "urnetwork/proxy", "userwireguard": "urnetwork/userwireguard",
-		"warp": "urnetwork/warp", "gvisor": "urnetwork/gvisor", "sidecar": "urnetwork/sidecar",
+		"warp": "urnetwork/warp", "gvisor": "urnetwork/gvisor", "sidecar": "urnetwork/sidecar", "operator-core": "urnetwork/operator-core",
 		"vault": "urnetwork/vault", "xops": "urnetwork/xops", "config": "urnetwork/config",
 	}
 	modules := slices.Concat(releaseSourceFreezeLiveModules, releaseSourceFreezeNonReleaseModules, releaseSourceFreezeForkModules)
@@ -1862,7 +1865,7 @@ func releaseSourceFreezeFixture(t *testing.T) string {
 }
 
 // The freeze command accepts a complete clean fixture and emits an exact
-// fourteen-repository revision/upstream snapshot.
+// sixteen-repository revision/upstream snapshot.
 func TestReleaseSourceFreezeRecordsCompleteCleanWorkspace(t *testing.T) {
 	workspace := releaseSourceFreezeFixture(t)
 	command := exec.Command("../scripts/check-release-source-freeze.sh", workspace)
@@ -1871,15 +1874,16 @@ func TestReleaseSourceFreezeRecordsCompleteCleanWorkspace(t *testing.T) {
 		t.Fatalf("clean source freeze: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) != 14 {
-		t.Fatalf("source freeze recorded %d repositories, want 14: %s", len(lines), output)
+	if len(lines) != 16 {
+		t.Fatalf("source freeze recorded %d repositories, want 16: %s", len(lines), output)
 	}
 	expectedOrigins := map[string]string{
 		"sn": "github.com/urfoundation/sn", "server": "github.com/urnetwork/server",
-		"connect": "github.com/urnetwork/connect", "sdk": "github.com/urnetwork/sdk", "glog": "github.com/urnetwork/glog",
+		"connect": "github.com/urnetwork/connect", "sdk": "github.com/urnetwork/sdk", "glog": "github.com/urnetwork/glog", "quic-go": "github.com/urnetwork/quic-go",
 		"goidenticons": "github.com/urnetwork/goidenticons", "proxy": "github.com/urnetwork/proxy", "userwireguard": "github.com/urnetwork/userwireguard",
 		"warp": "github.com/urnetwork/warp", "gvisor": "github.com/urnetwork/gvisor", "sidecar": "github.com/urnetwork/sidecar",
-		"vault": "github.com/urnetwork/vault", "xops": "github.com/urnetwork/xops", "config": "github.com/urnetwork/config",
+		"operator-core": "github.com/urnetwork/operator-core", "vault": "github.com/urnetwork/vault",
+		"xops": "github.com/urnetwork/xops", "config": "github.com/urnetwork/config",
 	}
 	seen := map[string]bool{}
 	for _, line := range lines {
@@ -2015,12 +2019,13 @@ func TestReleaseSourceFreezeRequiresGvisorProvenance(t *testing.T) {
 // SN and the server compile the sidecar checkout through their local
 // replacements of the sidecar module and its smtpproof module, so the freeze
 // holds it to every repository's provenance: present, clean, the reviewed
-// origin and published on origin/main. It verifies those two modules tidy and
-// only inventories the ur binary's, the test peers' and sidecarctl's.
+// origin and published on origin/main. It verifies those two modules, the
+// go-smtp fork and the mox subset tidy, and only inventories the ur binary's
+// and the test peers'.
 func TestReleaseSourceFreezeRequiresSidecarProvenance(t *testing.T) {
 	workspace := releaseSourceFreezeFixture(t)
 	sidecarRoot := filepath.Join(workspace, "sidecar")
-	for _, module := range []string{"sidecar/cli", "sidecar/mlsinterop", "sidecar/sidecarctl"} {
+	for _, module := range []string{"sidecar/cli", "sidecar/mlsinterop"} {
 		releaseSourceFreezeUntidyModule(t, workspace, module)
 	}
 	var stderr strings.Builder
@@ -2037,8 +2042,8 @@ func TestReleaseSourceFreezeRequiresSidecarProvenance(t *testing.T) {
 	for _, match := range regexp.MustCompile(`(?m)^verify tidy Go module: (sidecar.*)$`).FindAllStringSubmatch(stderr.String(), -1) {
 		verified = append(verified, match[1])
 	}
-	if !slices.Equal(verified, []string{"sidecar", "sidecar/smtpproof"}) {
-		t.Fatalf("source freeze verified %q of the sidecar's modules tidy, want the module and smtpproof", verified)
+	if !slices.Equal(verified, []string{"sidecar", "sidecar/smtpproof", "sidecar/third_party/go-smtp", "sidecar/third_party/mox"}) {
+		t.Fatalf("source freeze verified %q of the sidecar's modules tidy, want the module, smtpproof, go-smtp and mox", verified)
 	}
 	run := func(want string) {
 		t.Helper()
@@ -2092,6 +2097,97 @@ func TestReleaseSourceFreezeRequiresSidecarProvenance(t *testing.T) {
 	stopped := regexp.MustCompile(`(?m)^verify tidy Go module: (.+)$`).FindAllStringSubmatch(string(untidy), -1)
 	if len(stopped) == 0 || stopped[len(stopped)-1][1] != "sidecar" {
 		t.Fatalf("source freeze did not stop at the untidy sidecar module:\n%s", untidy)
+	}
+}
+
+// Connect and the server import URnetwork's quic-go from its own repository,
+// so the freeze holds it to the same provenance as every other repository:
+// present, clean, the reviewed origin rather than upstream quic-go, and
+// published on origin/main.
+func TestReleaseSourceFreezeRequiresQuicGoProvenance(t *testing.T) {
+	workspace := releaseSourceFreezeFixture(t)
+	quicRoot := filepath.Join(workspace, "quic-go")
+	output, err := exec.Command("../scripts/check-release-source-freeze.sh", workspace).Output()
+	if err != nil {
+		t.Fatalf("published quic-go fork was refused: %v", err)
+	}
+	if !regexp.MustCompile(`(?m)^quic-go\t[0-9a-f]{40}\torigin/main\tgithub\.com/urnetwork/quic-go$`).Match(output) {
+		t.Fatalf("source freeze did not record quic-go's provenance:\n%s", output)
+	}
+	run := func(want string) {
+		t.Helper()
+		output, err := exec.Command("../scripts/check-release-source-freeze.sh", workspace).CombinedOutput()
+		if err == nil || !strings.Contains(string(output), want) {
+			t.Fatalf("quic-go source admission wanted %q: %v\n%s", want, err, output)
+		}
+	}
+	retained := filepath.Join(workspace, ".retained-quic-go")
+	if err := os.Rename(quicRoot, retained); err != nil {
+		t.Fatal(err)
+	}
+	run("release repository is missing or not a Git checkout: " + quicRoot)
+	inventory, err := exec.Command("bash", "-c", `set -euo pipefail; source ../scripts/release-gate-jobs.sh; workspace="$1"; release_gate_diagnostic_inventory`, "bash", workspace).CombinedOutput()
+	if err == nil || !strings.Contains(string(inventory), "incomplete diagnostic Git checkout: quic-go") {
+		t.Fatalf("diagnostic inventory omitted the missing quic-go checkout: %v\n%s", err, inventory)
+	}
+	if err := os.Rename(retained, quicRoot); err != nil {
+		t.Fatal(err)
+	}
+	readme := filepath.Join(quicRoot, "README.md")
+	if err := os.WriteFile(readme, []byte("modified\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("tracked, staged, or untracked changes: quic-go")
+	if err := os.WriteFile(readme, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Upstream quic-go is not URnetwork's fork.
+	runTestGit(t, quicRoot, "config", "remote.origin.url", "git@github.com:quic-go/quic-go.git")
+	run("origin github.com/quic-go/quic-go, want github.com/urnetwork/quic-go")
+	runTestGit(t, quicRoot, "config", "remote.origin.url", "git@github.com:urnetwork/quic-go.git")
+	if err := os.WriteFile(readme, []byte("unpublished\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, quicRoot, "add", "README.md")
+	runTestGit(t, quicRoot, "commit", "-qm", "unpublished quic-go source")
+	run("is not reachable from origin/main")
+}
+
+// Every sibling checkout from which SN's go.mod takes a module is one of the
+// fenced release repositories, so a release cannot compile a sibling that no
+// gate checks. URnetwork's quic-go joined when connect and the server began
+// importing it.
+func TestReleaseGatesFenceEverySiblingThatSNReplaces(t *testing.T) {
+	gomod, err := os.ReadFile("../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile("../scripts/check-release-source-freeze.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fenced := releaseSourceFreezeModuleArray(t, string(script), "release_repos")
+	siblings := map[string]bool{}
+	for _, line := range strings.Split(string(gomod), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "replace" {
+			continue
+		}
+		arrow := slices.Index(fields, "=>")
+		if len(fields) < 4 || arrow < 2 || arrow+1 >= len(fields) {
+			t.Fatalf("go.mod replace directive %q is not one this test reads", line)
+		}
+		if target, ok := strings.CutPrefix(fields[arrow+1], "../"); ok {
+			siblings[strings.Split(target, "/")[0]] = true
+		}
+	}
+	if !siblings["quic-go"] {
+		t.Fatal("SN's go.mod no longer takes a module from the ../quic-go sibling")
+	}
+	for sibling := range siblings {
+		if !slices.Contains(fenced, sibling) {
+			t.Errorf("SN compiles the ../%s sibling, which no release gate fences", sibling)
+		}
 	}
 }
 
@@ -2414,8 +2510,8 @@ func TestReleaseSourceFreezeDoesNotTidyNonReleaseModules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("untidy non-release modules were refused: %v\n%s", err, stderr.String())
 	}
-	if lines := strings.Split(strings.TrimSpace(string(output)), "\n"); len(lines) != 14 {
-		t.Fatalf("source freeze recorded %d repositories, want 14: %s", len(lines), output)
+	if lines := strings.Split(strings.TrimSpace(string(output)), "\n"); len(lines) != 16 {
+		t.Fatalf("source freeze recorded %d repositories, want 16: %s", len(lines), output)
 	}
 	verified := []string{}
 	for _, match := range regexp.MustCompile(`(?m)^verify tidy Go module: (.+)$`).FindAllStringSubmatch(stderr.String(), -1) {
@@ -2942,7 +3038,7 @@ func TestProducerGatePinsRuntime458ArtifactAndEncodingRegressions(t *testing.T) 
 // repository set. The retired operator-proxy module is no longer checked out,
 // tested or frozen by any of them.
 func TestReleaseGatesFenceOneRepositorySetWithoutOperatorProxy(t *testing.T) {
-	const repositories = "sn server connect sdk glog goidenticons proxy userwireguard warp gvisor sidecar vault xops config"
+	const repositories = "sn server connect sdk glog quic-go goidenticons proxy userwireguard warp gvisor sidecar operator-core vault xops config"
 	declaration := "release_repos=(" + repositories + ")"
 	for _, gate := range []struct {
 		path        string

@@ -40,7 +40,35 @@ type productionContinuationNativeTestClient struct {
 	nonceKVs          map[uint64]uint32
 	receiptNumber     uint64
 	applied           bool
-	call              func(context.Context, any, string, ...any) error
+	// When set, it selects per height whether the applied row is the intent's
+	// exact row (true) or another row the same hotkey revealed there (false).
+	appliedAt func(uint64) bool
+	// Weight-row reads by selected height, when not nil.
+	weightReads map[uint64]int
+	// A weight-row read at one of these heights fails with its error.
+	weightErrorKVs map[uint64]error
+	// When set, the pool's answer to the broadcast with this 1-based count;
+	// otherwise every broadcast loses its acknowledgement.
+	submitAnswer func(int) error
+	// When set, the self UID's LastUpdate at each selected fixture height; every
+	// other UID reads 90, as in the fixture's stored row.
+	lastUpdateAt func(uint64) uint64
+	// When set, the node's pool-aware next index (system_accountNextIndex).
+	nextIndex func() uint32
+	call      func(context.Context, any, string, ...any) error
+}
+
+// The weight fallback's reserve-shaped row: one target the intent does not
+// weight, so it differs from the intent's row in census and content.
+func productionContinuationReplacedRow(t *testing.T, prepared *crv4.PreparedSubmission) []byte {
+	t.Helper()
+	other := uint16(0)
+	for _, uid := range prepared.UIDs {
+		other = max(other, uid+1)
+	}
+	row := releaseNativeValidatorTestCompact(t, 1)
+	row = binary.LittleEndian.AppendUint16(row, other)
+	return binary.LittleEndian.AppendUint16(row, 65535)
 }
 
 func (self *productionContinuationNativeTestClient) Subscribe(ctx context.Context, namespace, subscribe, unsubscribe, notification string, target any, args ...any) (*gsrpcgeth.ClientSubscription, error) {
@@ -52,6 +80,9 @@ func (self *productionContinuationNativeTestClient) Subscribe(ctx context.Contex
 		return nil, errors.New("continuation broadcast differs from the original signed transaction")
 	}
 	self.broadcasts = append(self.broadcasts, encoded)
+	if self.submitAnswer != nil {
+		return nil, self.submitAnswer(len(self.broadcasts))
+	}
 	return nil, context.DeadlineExceeded
 }
 
@@ -76,6 +107,7 @@ func installProductionContinuationNative(t *testing.T, fixture *productionContin
 	commitmentKey := key("Commitments", "CommitmentOf", netuid, public[:])
 	lastKey := key("Commitments", "LastCommitment", netuid, public[:])
 	weightsKey := key(crv4.PalletName, "Weights", netuid, binary.LittleEndian.AppendUint16(nil, fixture.intent.SelfUID))
+	lastUpdateKey := key(crv4.PalletName, "LastUpdate", netuid)
 	ciphertext, err := codec.HexDecodeString(prepared.CiphertextHex)
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +151,9 @@ func installProductionContinuationNative(t *testing.T, fixture *productionContin
 					break
 				}
 			}
+		}
+		if method == "system_accountNextIndex" && self.nextIndex != nil {
+			return assign(self.nextIndex())
 		}
 		if method == "state_getRuntimeVersion" && selected == production.head && selected > self.receiptNumber {
 			self.currentReads++
@@ -164,11 +199,32 @@ func installProductionContinuationNative(t *testing.T, fixture *productionContin
 				binary.LittleEndian.PutUint32(row, self.nonceKVs[selected])
 				return assign(codec.HexEncodeToString(row))
 			}
-			if args[0] == weightsKey && self.applied {
+			if args[0] == weightsKey && (self.applied || self.appliedAt != nil) {
+				if self.weightReads != nil {
+					self.weightReads[selected]++
+				}
+				if err := self.weightErrorKVs[selected]; err != nil {
+					return err
+				}
+				if self.appliedAt != nil && !self.appliedAt(selected) {
+					return assign(codec.HexEncodeToString(productionContinuationReplacedRow(t, prepared)))
+				}
 				row := releaseNativeValidatorTestCompact(t, uint64(len(prepared.UIDs)))
 				for index, uid := range prepared.UIDs {
 					row = binary.LittleEndian.AppendUint16(row, uid)
 					row = binary.LittleEndian.AppendUint16(row, prepared.Values[index])
+				}
+				return assign(codec.HexEncodeToString(row))
+			}
+			if args[0] == lastUpdateKey && self.lastUpdateAt != nil && selected != 0 {
+				count := max(int(fixture.intent.SelfUID)+1, 8)
+				row := releaseNativeValidatorTestCompact(t, uint64(count))
+				for uid := range count {
+					written := uint64(90)
+					if uid == int(fixture.intent.SelfUID) {
+						written = self.lastUpdateAt(selected)
+					}
+					row = binary.LittleEndian.AppendUint64(row, written)
 				}
 				return assign(codec.HexEncodeToString(row))
 			}

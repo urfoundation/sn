@@ -170,7 +170,11 @@ func newReleaseSteererV2Context(ctx context.Context, cfg *ReleaseConfig, chain *
 	ema.v2.provisionalEpochGaps = runtime.history != nil && runtime.history.retainedStartup && provisionalClosedNativeInputEnabled(&ownedCfg)
 	ema.v2.historyAdoption = runtime.history.historyAdoption
 	ema.v2.nativeGapBridge = runtime.history.nativeGapBridge
-	self := &ReleaseSteerer{cfg: &ownedCfg, chain: chain, native: native, hotkey: runtime.hotkey, contexts: byNo, operators: operators, intents: intents, headEMA: ema, runtimeV2: runtime, settlementV2: releaseSettlementV2Addresses(&ownedCfg), depositPrices: newReleaseDepositPrices(&ownedCfg), depositUsageMemo: newReleaseDepositUsageMemo()}
+	amendments, err := newReleaseAmendments(&ownedCfg)
+	if err != nil {
+		return nil, err
+	}
+	self := &ReleaseSteerer{cfg: &ownedCfg, chain: chain, native: native, hotkey: runtime.hotkey, contexts: byNo, operators: operators, intents: intents, headEMA: ema, runtimeV2: runtime, settlementV2: releaseSettlementV2Addresses(&ownedCfg), depositPrices: newReleaseDepositPrices(&ownedCfg), amendments: amendments, depositUsageMemo: newReleaseDepositUsageMemo(), applicationHistory: newProductionApplicationHistoryMemo()}
 	if err := requireReleaseEvidenceV2Runtime(self); err != nil {
 		return nil, err
 	}
@@ -388,14 +392,8 @@ func (self *ReleaseSteerer) submitOnceV2(ctx context.Context) (resultErr error) 
 	}
 	preparingProduction := isOwnerRecycleProductionConfig(self.cfg)
 	defer func() {
-		var wait *productionSteeringReadWait
-		if preparingProduction && resultErr != nil && !errors.As(resultErr, &wait) && !errors.Is(ctx.Err(), context.Canceled) {
-			cause := observeProductionSteeringRead(resultErr, evidenceReadContextError(ctx) == context.DeadlineExceeded)
-			if retryableProductionSteeringRead(cause) {
-				resultErr = &productionSteeringReadWait{phase: productionReadPreparation, cause: cause}
-			} else {
-				resultErr = cause
-			}
+		if preparingProduction {
+			resultErr = productionPreparationFailure(ctx, resultErr)
 		}
 	}()
 	var nativeHash types.Hash
@@ -416,6 +414,12 @@ func (self *ReleaseSteerer) submitOnceV2(ctx context.Context) (resultErr error) 
 	}
 	if nativeState != nil {
 		diagnostic.setNativeEpoch(nativeState.SubnetEpochIndex)
+	}
+	// A failed intent's native epoch is signed again only while still needed.
+	if hold, err := self.productionResignHold(ctx, retained, nativeHash, nativeState); err != nil {
+		return err
+	} else if hold != nil {
+		return hold
 	}
 	var snapshot *ReleaseSnapshot
 	diagnostic.move(releasePreparationEvmSnapshot)
@@ -586,6 +590,9 @@ func (self *ReleaseSteerer) submitOnceV2(ctx context.Context) (resultErr error) 
 	}
 	measurementArtifact.Pools, measurementArtifact.DepositAudits = poolObservations, depositAudits
 	options.Bindings, options.Pools, options.DepositAudits = head.Bindings, poolObservations, depositAudits
+	if err := self.gatherCaptureTheFlagV2(ctx, snapshot, hotkeyUids, measurementArtifact, &options); err != nil {
+		return err
+	}
 	if err := installReleaseBindingKeysV2(ctx, measurementArtifact, &options); err != nil {
 		return err
 	}
@@ -624,6 +631,9 @@ func (self *ReleaseSteerer) submitOnceV2(ctx context.Context) (resultErr error) 
 		productionStage, err = prepareOwnerRecycleProductionDecision(ctx, self.cfg, self.native, self.chain, measurementBytes, measurementArtifact, verifiedMeasurement, options)
 		if err != nil {
 			return err
+		}
+		if excluded := uint64(len(productionStage.proof.Row.ExcludedHeadUids)); excluded != 0 {
+			releaseDiagnostic(ctx, "steering", "head_fleets_excluded", nativeState.SubnetEpochIndex, true, excluded)
 		}
 		verifiedMeasurement, err = ownerRecycleProductionRowDecision(verifiedMeasurement, productionStage.proof.Row)
 		if err != nil {
@@ -766,7 +776,7 @@ func (self *ReleaseSteerer) submitOnceV2(ctx context.Context) (resultErr error) 
 		}
 		// The error can occur after broadcast but before finality was observed.
 		// Preserve an uncertain pending state so a restart cannot double-submit.
-		return self.recordReleasePendingError(intent.VectorHash, err)
+		return self.productionPendingSubmissionFailure(ctx, intent, intent.SubnetEpoch, err)
 	}
 	if err := authenticatePinnedNativeRuntimeAtContext(ctx, self.native, self.cfg, result.FinalizedBlockHash); err != nil {
 		return fmt.Errorf("authenticate steering finality at %s: %w", result.FinalizedBlockHash.Hex(), self.recordReleasePendingError(intent.VectorHash, err))

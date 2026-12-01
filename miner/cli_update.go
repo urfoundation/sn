@@ -2,9 +2,13 @@ package miner
 
 import (
 	"archive/tar"
+	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,7 +30,7 @@ import (
 )
 
 // provider update replaces this binary with the newest release of
-// urnetwork/build. Automatic updates (provider update --auto, run by the
+// urfoundation/sn. Automatic updates (provider update --auto, run by the
 // service's timer) are on unless turned off with provider update --off or
 // URNETWORK_AUTO_UPDATE=0. Each device waits its own share of a rollout
 // window after a release, so the whole fleet updates within a day without
@@ -34,11 +38,11 @@ import (
 // connected is rolled back and skipped.
 //
 // A download is checked against the sha256 digest the release lists for it.
-// Releases are not signed yet; when urnetwork/build publishes signed
-// checksums, they are checked here first.
+// Releases carry SHA256SUMS and SHA256SUMS.sig; while the signature
+// check is staged (requireUpdateSignature), an unsigned release still installs.
 
 const minerUpdateFileName = "miner-update.json"
-const minerUpdateDefaultSource = "https://api.github.com/repos/urnetwork/build/releases/latest"
+const minerUpdateDefaultSource = "https://api.github.com/repos/urfoundation/sn/releases/latest"
 
 // minerUpdateRollout spreads the fleet over this long after a release. With
 // the 6 hour (plus up to 1 hour random) check interval, every miner has the
@@ -46,8 +50,11 @@ const minerUpdateDefaultSource = "https://api.github.com/repos/urnetwork/build/r
 const minerUpdateRollout = 16 * time.Hour
 
 // How long a new version has to come back connected before it is rolled
-// back, and how long a rolled back version is skipped.
-const minerUpdateHealthWindow = 10 * time.Minute
+// back, how often that is looked at, and how long a rolled back version is
+// skipped. Variables only so tests can shorten the wait.
+var minerUpdateHealthWindow = 10 * time.Minute
+var minerUpdateHealthPoll = 3 * time.Second
+
 const minerUpdateHoldBack = 7 * 24 * time.Hour
 
 // The largest download an update reads, and the largest binary it accepts.
@@ -111,35 +118,65 @@ func minerAutoUpdate(state minerUpdateState) (bool, string) {
 	return true, ""
 }
 
-// minerReleaseVersion is a release version, YYYY.MM.DD-N.
+// minerReleaseVersion is a release version: a date, YYYY.M.D (warpctl
+// doesn't pad the month or the day), and a build number. The version
+// stamped into a release binary joins them with a "+"
+// (2026.11.11+1096286830); its tag joins them with a "-"
+// (v2026.11.11-1096286830), as warpctl spells the version wherever a "+"
+// can't go, such as docker tags. Both spellings are one version.
 type minerReleaseVersion struct {
-	date  string
+	year  uint64
+	month uint64
+	day   uint64
 	build uint64
 }
 
-var minerReleaseVersionPattern = regexp.MustCompile(`^v?(\d{4}\.\d{2}\.\d{2})-(\d+)$`)
+var minerReleaseVersionPattern = regexp.MustCompile(`^v?(\d{4})\.(\d{1,2})\.(\d{1,2})[-+](\d+)$`)
 
 func parseMinerReleaseVersion(version string) (minerReleaseVersion, bool) {
 	match := minerReleaseVersionPattern.FindStringSubmatch(strings.TrimSpace(version))
 	if match == nil {
 		return minerReleaseVersion{}, false
 	}
-	build, err := strconv.ParseUint(match[2], 10, 64)
-	if err != nil {
-		return minerReleaseVersion{}, false
+	var parts [4]uint64
+	for i := range parts {
+		part, err := strconv.ParseUint(match[i+1], 10, 64)
+		if err != nil {
+			return minerReleaseVersion{}, false
+		}
+		parts[i] = part
 	}
-	return minerReleaseVersion{date: match[1], build: build}, true
+	return minerReleaseVersion{year: parts[0], month: parts[1], day: parts[2], build: parts[3]}, true
+}
+
+// compare orders releases by date and, on the same date, by build number.
+func (self minerReleaseVersion) compare(other minerReleaseVersion) int {
+	return cmp.Or(
+		cmp.Compare(self.year, other.year),
+		cmp.Compare(self.month, other.month),
+		cmp.Compare(self.day, other.day),
+		cmp.Compare(self.build, other.build),
+	)
 }
 
 func (self minerReleaseVersion) newerThan(other minerReleaseVersion) bool {
-	if self.date != other.date {
-		return other.date < self.date
+	return 0 < self.compare(other)
+}
+
+// sameMinerVersion is true when a and b name one version: the same text, or
+// two spellings of one release, such as its tag and its binary's stamp.
+func sameMinerVersion(a string, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == b {
+		return true
 	}
-	return other.build < self.build
+	x, ok := parseMinerReleaseVersion(a)
+	y, okOther := parseMinerReleaseVersion(b)
+	return ok && okOther && x.compare(y) == 0
 }
 
 // minerUpdateSource is the release feed: GitHub's latest release of
-// urnetwork/build, or the JSON file or URL URNETWORK_UPDATE_URL names (same
+// urfoundation/sn, or the JSON file or URL URNETWORK_UPDATE_URL names (same
 // shape), which is for testing an update before a release.
 func minerUpdateSource() (string, bool) {
 	if source := strings.TrimSpace(os.Getenv("URNETWORK_UPDATE_URL")); source != "" {
@@ -336,6 +373,10 @@ func installMinerRelease(ctx context.Context, release *minerRelease, executable 
 	if !ok || len(want) != 64 {
 		return fmt.Errorf("release %s lists no sha256 digest for %s, so it can't be checked", release.TagName, asset.Name)
 	}
+	signedSum, err := minerReleaseSignedSum(ctx, release, asset.Name)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(executable)
 	// a fresh name each time (O_EXCL), so nothing planted there is followed;
 	// Windows runs only a name that ends in .exe
@@ -383,6 +424,9 @@ func installMinerRelease(ctx context.Context, release *minerRelease, executable 
 	if got := hex.EncodeToString(hash.Sum(nil)); got != strings.ToLower(want) {
 		return fmt.Errorf("the download of %s doesn't match its sha256 digest; nothing was changed", asset.Name)
 	}
+	if signedSum != "" && hex.EncodeToString(hash.Sum(nil)) != signedSum {
+		return fmt.Errorf("the download of %s doesn't match its signed SHA256SUMS line; nothing was changed", asset.Name)
+	}
 	if !found {
 		return fmt.Errorf("%s has no provider for %s/%s", asset.Name, runtime.GOOS, runtime.GOARCH)
 	}
@@ -390,10 +434,93 @@ func installMinerRelease(ctx context.Context, release *minerRelease, executable 
 	if err != nil {
 		return fmt.Errorf("the new binary doesn't run on this device: %w", err)
 	}
-	if got := strings.TrimSpace(string(versionOut)); got != release.version() {
+	// the binary says 2026.11.11+1096286830 for the tag v2026.11.11-1096286830
+	if got := strings.TrimSpace(string(versionOut)); !sameMinerVersion(got, release.version()) {
 		return fmt.Errorf("the new binary says it is %q, not %s; nothing was changed", got, release.version())
 	}
 	return replaceMinerBinary(newPath, executable)
+}
+
+// minerUpdatePublicKey verifies SHA256SUMS.sig, an ed25519 signature over
+// the release's exact SHA256SUMS bytes. A package var so tests can sign.
+var minerUpdatePublicKey = mustMinerUpdatePublicKey("Qm4V/UTZcuIRMFJuAzDhxf2CK6ycwxF0HFOcFhXBIYQ=")
+
+// requireUpdateSignature refuses a release without SHA256SUMS.sig. Off
+// while signed releases roll out: an unsigned release warns and keeps the
+// digest check. A release that has the signature is always held to it.
+var requireUpdateSignature = false
+
+// minerUpdateWarn is where an unsigned release is reported.
+var minerUpdateWarn io.Writer = os.Stderr
+
+func mustMinerUpdatePublicKey(encoded string) ed25519.PublicKey {
+	key, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		panic("bad miner update public key")
+	}
+	return ed25519.PublicKey(key)
+}
+
+func (self *minerRelease) findAsset(name string) *minerReleaseAsset {
+	for i := range self.Assets {
+		if self.Assets[i].Name == name {
+			return &self.Assets[i]
+		}
+	}
+	return nil
+}
+
+func minerReadReleaseFile(ctx context.Context, release *minerRelease, asset *minerReleaseAsset) ([]byte, error) {
+	if _, test := minerUpdateSource(); !test && !minerTrustedDownload(asset.Url) {
+		return nil, fmt.Errorf("release %s points %s outside GitHub (%s); nothing was changed", release.TagName, asset.Name, minerHost(asset.Url))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	body, err := minerOpen(ctx, asset.Url, release.base)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	return io.ReadAll(io.LimitReader(body, 1<<20))
+}
+
+// minerReleaseSignedSum is the sha256 (lower hex) that the release's signed
+// SHA256SUMS lists for name, or "" for an unsigned release that is allowed.
+// A signature that is present must verify, and must list name.
+func minerReleaseSignedSum(ctx context.Context, release *minerRelease, name string) (string, error) {
+	sigAsset := release.findAsset("SHA256SUMS.sig")
+	if sigAsset == nil {
+		if requireUpdateSignature {
+			return "", fmt.Errorf("release %s isn't signed (no SHA256SUMS.sig); nothing was changed", release.TagName)
+		}
+		fmt.Fprintf(minerUpdateWarn, "warning: release %s isn't signed (no SHA256SUMS.sig); checking only its sha256 digest\n", release.TagName)
+		return "", nil
+	}
+	sumsAsset := release.findAsset("SHA256SUMS")
+	if sumsAsset == nil {
+		return "", fmt.Errorf("release %s has SHA256SUMS.sig but no SHA256SUMS; nothing was changed", release.TagName)
+	}
+	sigText, err := minerReadReleaseFile(ctx, release, sigAsset)
+	if err != nil {
+		return "", err
+	}
+	sums, err := minerReadReleaseFile(ctx, release, sumsAsset)
+	if err != nil {
+		return "", err
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sigText)))
+	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(minerUpdatePublicKey, sums, sig) {
+		return "", fmt.Errorf("release %s has a SHA256SUMS signature that doesn't verify; nothing was changed", release.TagName)
+	}
+	for _, line := range bytes.Split(sums, []byte("\n")) {
+		sum, file, ok := strings.Cut(strings.TrimRight(string(line), "\r"), "  ")
+		if ok && file == name && len(sum) == 64 {
+			if _, err := hex.DecodeString(sum); err == nil {
+				return strings.ToLower(sum), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("release %s's signed SHA256SUMS has no line for %s; nothing was changed", release.TagName, name)
 }
 
 func copyFile(from string, to string) error {
@@ -472,7 +599,8 @@ type minerRunningState struct {
 	service   minerServiceManager
 }
 
-func readMinerRunningState() minerRunningState {
+// readMinerRunningState is a variable so tests can stand in a service.
+var readMinerRunningState = func() minerRunningState {
 	state := minerRunningState{}
 	if status, err := readMinerLocalStatus(); err == nil && status.running(time.Now()) {
 		state.running = true
@@ -488,11 +616,13 @@ func readMinerRunningState() minerRunningState {
 }
 
 // waitMinerHealthy waits for the miner to run version, connected if it was
-// connected before. It reports false when the window passes first.
+// connected before. It reports false when the window passes first. The
+// running miner reports its binary's stamp, with a "+" where the release's
+// tag has a "-".
 func waitMinerHealthy(version string, needConnected bool, window time.Duration, tick func()) bool {
 	deadline := time.Now().Add(window)
 	for time.Now().Before(deadline) {
-		if status, err := readMinerLocalStatus(); err == nil && status.running(time.Now()) && status.Version == version {
+		if status, err := readMinerLocalStatus(); err == nil && status.running(time.Now()) && sameMinerVersion(status.Version, version) {
 			if !needConnected || status.connected() {
 				return true
 			}
@@ -500,7 +630,7 @@ func waitMinerHealthy(version string, needConnected bool, window time.Duration, 
 		if tick != nil {
 			tick()
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(minerUpdateHealthPoll)
 	}
 	return false
 }
@@ -547,6 +677,11 @@ func minerUpdateAccessProblem(executable string, binary bool) string {
 func updateCmd(opts docopt.Opts, stdout io.Writer, stderr io.Writer) int {
 	executable, executableErr := minerUpdateTarget()
 	if executableErr == nil {
+		// a package manager's binary is only ever reported on, so no check
+		// about who may replace it applies
+		if manager := findMinerPackageManager(executable, runtime.GOOS); manager != nil {
+			return packageManagerUpdateCmd(opts, manager, stdout)
+		}
 		if problem := rootUpdateProblem(executable); problem != "" {
 			writeCliError(stderr, "Not run as root: "+problem+"\n  Root would run or replace files another user can change. Run it without sudo, as the user who owns that miner.")
 			return 1
@@ -726,7 +861,7 @@ func autoUpdate(stdout io.Writer, state minerUpdateState, executable string) int
 		}
 		return 0
 	}
-	if state.HeldBack == release.version() && state.HeldUntil != nil && now.Before(*state.HeldUntil) {
+	if sameMinerVersion(state.HeldBack, release.version()) && state.HeldUntil != nil && now.Before(*state.HeldUntil) {
 		state.LastResult = release.version() + " was rolled back; skipped until " + state.HeldUntil.Format(time.RFC3339)
 		_ = writeMinerUpdateState(state)
 		fmt.Fprintf(stdout, "automatic update: %s\n", state.LastResult)
@@ -777,7 +912,7 @@ func printMinerUpdateStatus(stdout io.Writer, state minerUpdateState) {
 	if test {
 		row("Source", source+" (URNETWORK_UPDATE_URL)")
 	} else {
-		row("Source", "github.com/urnetwork/build releases")
+		row("Source", "github.com/urfoundation/sn releases")
 	}
 	if on {
 		row("Turn off", "provider update --off  (or URNETWORK_AUTO_UPDATE=0)")
@@ -826,7 +961,7 @@ func installerUpdateCmd(opts docopt.Opts, installer *minerInstaller, stdout io.W
 			row("Automatic updates", cliYellow(stdout, "off"))
 		}
 		row("Handled by", installer.display()+", which the URnetwork installer set up")
-		row("Source", "github.com/urnetwork/build releases")
+		row("Source", "github.com/urfoundation/sn releases")
 		if on {
 			row("Turn off", "provider update --off")
 		} else {
