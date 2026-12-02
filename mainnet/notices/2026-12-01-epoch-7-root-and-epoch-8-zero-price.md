@@ -62,3 +62,28 @@ go run ./cli/pricesheet verify --url=https://ur.xyz/price.yml --rpc=https://lite
 
 prints every signed entry, each verified under the pinned signer, and which entry applies now. Until
 epoch 9 begins it reads "the entry from epoch 8 applies. The entry from epoch 9 is next."
+
+## Update, December 2
+
+- **The missed deposits and epoch 7's share are in the settlement v2 vault.** The network operator moved
+  7,292.39 α of its own into the vault: 6,000 α on November 30, at blocks 9,622,438
+  ([transfer](https://evm.taostats.io/tx/0xf8279936071a3f48acb24de42df24ad2790672415d0ccec292eaab5b34019e22))
+  and 9,622,458
+  ([escrow](https://evm.taostats.io/tx/0x99b0733970476fa96afc8963a0f427774c5842e6d6740fb2c6f28f82a13029ca)),
+  and 1,292.39 α on December 2, at blocks 9,630,755
+  ([transfer](https://evm.taostats.io/tx/0x5089862801e619f8e1ab038da426bb5549197fda1c2618eff70c9e4464d97786))
+  and 9,630,768
+  ([escrow](https://evm.taostats.io/tx/0xd27dabf5b33171d70928b014ab6b2d2ddfa9c32e315362de78591f952ddbade2)).
+  That is 3,000 α for each of the two missed demand deposits, 1,292.29 α for epoch 7's share and 0.1 α to
+  cover rounding.
+- **A change through the 72-hour public timelock adds them to epoch 8's funding.** The governance Safe
+  scheduled it on November 30 at block 9,622,426
+  ([transaction](https://evm.taostats.io/tx/0x157850b0401f87d3e039fc1567f603ba14eaa4afb1e7d05950646580452aa513)),
+  and it can be executed from **December 3, 21:13 UTC**, before epoch 8 closes. Epoch 8's root then pays
+  them, shared by each provider's measured usage in epoch 8, and claims open once the validator has
+  approved that root and its 14,400-block challenge period has passed. If the change is not executed in
+  time, they are paid directly to each provider's payout wallet instead.
+- **Epoch 8's share is not fixed yet.** It is fixed once the block where the pool's weight returned is
+  known, and is paid directly or with a later payout.
+
+This notice will say how each part was paid once it is paid.
