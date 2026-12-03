@@ -358,6 +358,15 @@ Draw with a CSPRNG (`crypto/rand`). Let `n = |eligible(trail)|` at the draw; rec
 `1/n` (§7.3). Without replacement guarantees each trail exercises `M` *distinct*
 providers (path diversity) and lets a failure be attributed to a single provider.
 
+**Removed and disconnected clients.** A removed client is never drawn. Its removal deletes
+its ProvideMode and closes its connections, and the draw also reads whether the client was
+removed, for a removal whose cleanup was lost. A client without a connection is not drawn
+once its last egress lapses, within 10 minutes. With a cohort, a member that is gone keeps
+its place until the settlement epoch ends: it isn't drawn, the draw is uniform over the
+others, and while the cohort is full nobody enters it. The next epoch's cohort admits only
+eligible providers, so it leaves the member out. A device that is created anew is another
+provider. Server: `verifyCandidateAssignable` in `model/verify_model.go`.
+
 **Dead-hop bench (server, owner decision 2026-12-02, from the operator's first server
 release after that; the probation of 2026-11-04 before it).** A provider with at least 20
 assignments over the trailing 24 h of its §7 rollup, at most a tenth of them confirmed, is
