@@ -23,6 +23,11 @@ import "slices"
 // 2026-11-25) keeps transaction version 2 and changes only its spec version
 // from 495's: no call, event or storage item moves, and the signed-extension
 // set is unchanged. Pinned in runtime497_metadata_test.go.
+// Runtime498 (subtensor v498, 24df82f1; proposed on Finney at block 9636379,
+// 2026-12-02) keeps transaction version 2: it appends three gamma calls at
+// 7/175-177, every call, event and storage item the producer consumes keeps its
+// index and encoding, and the signed-extension set is unchanged. Pinned in
+// runtime498_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or the
 // proposed 496 that was never enacted, stays outside the family until its own
 // review.
@@ -30,6 +35,7 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 494, TransactionVersion: 2, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 495, TransactionVersion: 2, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 2, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
