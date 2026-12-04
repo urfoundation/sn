@@ -210,8 +210,10 @@ func TestUpdateSignatureDefaultIsNotRequired(t *testing.T) {
 	if requireUpdateSignature {
 		t.Fatal("requireUpdateSignature should start false (staged rollout)")
 	}
-	if minerUpdateBasePolicy != releasesig.DefaultPolicy || len(minerUpdateKeys.Ed25519) != 1 || len(minerUpdateKeys.Ed25519[0]) != ed25519.PublicKeySize {
-		t.Fatal("the provider must use connect/releasesig's built-in policy and keys")
+	if minerUpdateBasePolicy != releasesig.DefaultPolicy || len(minerUpdateKeys.Ed25519) == 0 ||
+		base64.StdEncoding.EncodeToString(minerUpdateKeys.Ed25519[0]) != "Qm4V/UTZcuIRMFJuAzDhxf2CK6ycwxF0HFOcFhXBIYQ=" ||
+		len(minerUpdateKeys.MlDsa87) != len(releasesig.ReleaseKeys.MlDsa87) {
+		t.Fatal("the provider must use connect/releasesig's built-in policy and keys, with today's Ed25519 key first")
 	}
 }
 
