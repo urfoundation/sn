@@ -87,3 +87,10 @@ epoch 9 begins it reads "the entry from epoch 8 applies. The entry from epoch 9 
   known, and is paid directly or with a later payout.
 
 This notice will say how each part was paid once it is paid.
+
+## Update, December 3
+
+The change was carried out at 22:07 UTC
+([transaction 0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c](https://evm.taostats.io/tx/0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c)).
+The two missed deposits, 3,000 α each, and epoch 7's share, 1,292.29 α, are now part of epoch 8's funding.
+Epoch 8's root pays them by each provider's measured usage in epoch 8. Epoch 8's share is not fixed yet.
