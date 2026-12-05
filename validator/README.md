@@ -326,7 +326,9 @@ A backup is only as recent as its export, so also keep the home on redundant
 storage, such as RAID 1 or a replicated volume. A single failed disk then
 loses nothing. A block-level image of the home's filesystem, taken with the
 service stopped, also restores: it keeps the UUID and inodes, so attach it at
-the old mount path and start.
+the old mount path and start. An image carries no signed restore, so one older
+than the hotkey's last decision holds; export it and restore that backup
+instead.
 
 ### Restore after a disk failure
 
