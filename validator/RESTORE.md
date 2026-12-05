@@ -281,8 +281,9 @@ home as `validator restore check` does: the fully loaded configuration, every
 durable directory under the new declaration, every ledger with its
 measurement key, and the receipt. It signs nothing. It prints the declaration's
 path and SHA-256 for `validator run --durable-volumes`. If apply stops before
-the declaration is written, empty the target roots and run it again with the
-same manifest.
+the declaration is written, empty the target roots, remove the new
+declaration's marker and leases if they were written, and run it again with
+the same manifest.
 
 With `--home`, each command takes its paths from the home: the run
 configuration, the declaration in `config/storage/result.json`, and for prepare
