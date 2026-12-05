@@ -300,62 +300,86 @@ against the history budget, and a start refuses if one is missing or changed.
 
 ### Backups
 
-Back up two things:
+Back up three things:
 - **The hotkey.** Keep its mnemonic, or a copy of its file, offline. Nothing
   else replaces it.
-- **The home, as a block-level image of its whole filesystem.** The validator
-  binds its state to the filesystem's UUID and to its directories' inode
-  numbers, so it refuses a home copied file by file. An image keeps both. It
-  also holds the home's keys and sign-in, so store it as privately as the
-  hotkey.
+- **The home's `keys/` and `config/`.** They hold the approval and measurement
+  keys, the initial configuration and the storage records, so store them as
+  privately as the hotkey. They change only at setup.
+- **The runtime state, as an export.** The validator binds its state to the
+  filesystem's UUID and to its directories' inode numbers, so a plain copy of
+  `runtime/` never runs again. `validator restore export` takes a copy that a
+  signed restore can bind to a new filesystem.
 
-Take the image with the service stopped. An image of a running validator is
-like a power cut, and one taken in the middle of a steering write leaves a
-marker that the validator will not clear by itself. With LVM the service is stopped only
-while the snapshot is made:
+Export with the service stopped, right after the current intent reads
+`finalized` or `applied` in `config/progress.json`; export refuses a running
+validator and a home stopped in the middle of a steering write:
 
 ```sh
 sudo systemctl stop sn25-validator
-sudo lvcreate --snapshot --size 20G --name sn25-image <vg>/sn25
+sudo -u sn25-validator validator restore export --home=/var/lib/sn25-validator --out=/var/backups/sn25-validator/2026-12-05
 sudo systemctl start sn25-validator
-sudo dd if=/dev/<vg>/sn25-image of=<image-file> bs=4M status=progress
-sudo lvremove -y <vg>/sn25-image
 ```
 
-The start replays the history, as after an upgrade. A cloud volume snapshot
-taken with the service stopped works the same way. An image is only as recent
-as its snapshot, so also keep the home on redundant storage, such as RAID 1
-or a replicated volume. A single failed disk then loses nothing.
+The start replays the history, as after an upgrade, so an upgrade's restart is
+a good time to export. Export prints the backup's SHA-256; keep it with the
+copy. The backup holds the state and evidence but no keys. Copy the directory
+elsewhere as it is, and check a copy with:
+
+```sh
+validator restore verify --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash>
+```
+
+A backup is only as recent as its export, so also keep the home on redundant
+storage, such as RAID 1 or a replicated volume. A single failed disk then
+loses nothing. A block-level image of the home's filesystem, taken with the
+service stopped, also restores: it keeps the UUID and inodes, so attach it at
+the old mount path and start. An image carries no signed restore, so one older
+than the hotkey's last decision holds; export it and restore that backup
+instead.
 
 ### Restore after a disk failure
 
 1. Make sure the old host never runs this hotkey again: disable its unit, and
-   wipe its disk or delete its hotkey file before it can boot.
-2. On the new host, create the service account with the old numeric uid, and
-   put the hotkey file at the path the configuration names.
-3. Attach the home's filesystem if it survived. Otherwise write the newest
-   image to a new volume; the image keeps the filesystem's UUID:
+   wipe its disk or delete its hotkey file before it can boot. The restore
+   checks the chain as well: it refuses while the hotkey has decided within
+   the last two native epochs.
+2. On the new host, create the service account and put the hotkey, `keys/` and
+   `config/` back at their old paths. Create `runtime/` on the new filesystem,
+   empty, with mode 0700 and owned by the account.
+3. Copy the backup to the new host, owned by the account, and prepare the
+   restore. It only reads, and prints what it will bind: the backup's last
+   decision, the new filesystem, the chain and the 32 bytes to sign.
 
    ```sh
-   sudo lvcreate --size 250G --name sn25 <vg>
-   sudo dd if=<image-file> of=/dev/<vg>/sn25 bs=4M status=progress
+   sudo -u sn25-validator validator restore prepare --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash> --out=<manifest>
    ```
 
-4. Mount it at the old mount path with the same `/etc/fstab` line, install
-   the validator and the systemd unit, and start the service.
+4. Sign it with the approval key, offline if you keep the key offline:
 
-The paths and the uid must match the old host's: the configuration and the
-storage declaration record absolute paths, and the validator accepts only
-files its own account owns.
+   ```sh
+   validator restore sign --manifest=<manifest> --manifest-sha256=<hash> --approval-key-file=<approval key>
+   ```
+
+5. Apply the signed restore, then start the service:
+
+   ```sh
+   sudo -u sn25-validator validator restore apply --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash> --manifest=<manifest> --manifest-sha256=<hash> --approval-signature=<signature>
+   sudo systemctl start sn25-validator
+   ```
+
+A restore keeps the activation, so there is no new activation and no week's
+wait. `RESTORE.md` describes the manifest and its checks.
 
 After an outage, the validator bridges the missed native epochs itself and
 restarts once, when its last intent was applied, that intent is still the
 hotkey's latest commitment on chain, and the gap is at most 240 native epochs,
-about 12 days. A restored image usually fails the second test, because the
-hotkey committed weights each tempo after the image was taken. Steering then
-holds with a `validator steering hold:` line that names the refused edge,
-while trails and settlement keep running. Contact us with that line. If no
-image is usable, set up a new home with the same hotkey. It needs a new
+about 12 days. When the backup is older than the hotkey's last decision,
+prepare reports it as `stale`; the signed restore then lets the validator
+bridge once, from the backup's last decision over the decision the manifest
+names. The decisions in between are lost with the disk. Steering holds instead,
+with a `validator steering hold:` line, if the chain moved after you signed.
+If no backup is usable, set up a new home with the same hotkey. It needs a new
 activation, which takes effect at the next weekly coordinator epoch.
 
 ### When the history reaches the budget

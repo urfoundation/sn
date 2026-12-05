@@ -79,6 +79,18 @@ func releaseNativeGapOwnEdgeRefusal(plainProduction bool, current *SteeringInten
 	return ""
 }
 
+// The rule after a signed restore. A stale restore's slot holds a later
+// decision of the old home; the verified receipt names exactly that write and
+// the backup's last decision, so the edge from it is recorded. Every other
+// refusal, and a slot that moved after signing, still holds.
+func releaseNativeGapOwnEdgeRefusalRestored(plainProduction bool, current *SteeringIntent, nativeEpoch uint64, approved func(uint64) bool, observed *crv4.FinalizedCommitment, restored *validatorRestoreReceipt) string {
+	refusal := releaseNativeGapOwnEdgeRefusal(plainProduction, current, nativeEpoch, approved, observed)
+	if refusal == nativeGapEdgeSourceSlot && restored.admitsGapEdge(current, observed) {
+		return ""
+	}
+	return refusal
+}
+
 // Absent is ordinary. A present file must be exactly the canonical wire; anything
 // else refuses startup rather than admitting or dropping an edge.
 func readReleaseNativeGapOwnEdges(stateDir string) (*ReleaseNativeGapBridge, error) {
@@ -190,7 +202,7 @@ func (self *ReleaseSteerer) recordNativeGapEdge(ctx context.Context, current *St
 	if err != nil {
 		return hold.attemptFailed(err)
 	}
-	hold.edgeRefused = releaseNativeGapOwnEdgeRefusal(plain, current, hold.nativeEpoch, approved, observed)
+	hold.edgeRefused = releaseNativeGapOwnEdgeRefusalRestored(plain, current, hold.nativeEpoch, approved, observed, self.restoreReceipt)
 	if hold.edgeRefused != "" {
 		return nil
 	}
