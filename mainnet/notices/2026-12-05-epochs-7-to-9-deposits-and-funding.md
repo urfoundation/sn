@@ -23,12 +23,16 @@ Epoch 8's pool also holds the 15,406.57 α assigned to it by the change the gove
 | The rest of the vault's surplus | 499.31 |
 | **Assigned to epoch 8's pool** | **15,406.57** |
 
-The deposits and epoch 7's share reached the vault in two transfers, each taken into the vault's escrow:
+The network operator bought the alpha for the deposits with USDC on Solana and staked it on Bittensor, then moved it
+into the vault in two transfers, each taken into the vault's escrow:
 
-- 6,000 α on November 30: [transfer](https://evm.taostats.io/tx/0xf8279936071a3f48acb24de42df24ad2790672415d0ccec292eaab5b34019e22)
+- Epoch 7's deposit: [swap](https://explorer.solana.com/tx/4marez2LADu532FQ3b5D74crB5YS7DUPcgW98adrF6GA33tGu8pzzmZqJcxN34DC4FDzZoxGiV7yUWBNHVkZx6Df) on Solana and [stake](https://evm.taostats.io/tx/0x1a006a16b16c027a80e63b4ffda70ead4fcfaa407ad511fe62619f59c0c4e1ca) at block 9,621,670.
+- Epoch 8's deposit: [swap](https://explorer.solana.com/tx/2AAukK94AySrWk1VEKmcJAHFWbTkdnq9Z6f6GDbiSSTSAsPSLKvq6vyi4feduJUkgDzn9M2rBoVTovqEVszX2eCo) on Solana and [stake](https://evm.taostats.io/tx/0xf8127748008e9b3d2f0c648c91760c413a1921c0aad3f37f6b0cb14bc1dbb500) at block 9,622,349.
+- Both deposits, 6,000 α, on November 30: [transfer](https://evm.taostats.io/tx/0xf8279936071a3f48acb24de42df24ad2790672415d0ccec292eaab5b34019e22)
   at block 9,622,438 and [escrow](https://evm.taostats.io/tx/0x99b0733970476fa96afc8963a0f427774c5842e6d6740fb2c6f28f82a13029ca)
-  at block 9,622,458;
-- 1,292.39 α on December 2, epoch 7's share and 0.1 α for rounding:
+  at block 9,622,458.
+- Epoch 7's lost share, 1,292.39 α with 0.1 α for rounding, on December 2: [swap](https://explorer.solana.com/tx/5bXhkUYDNdgJQ7G8NstPGHSxhGnHaW3TDDGSVb9dFGytvwrefe2mxQCr9YLuxsvn2hVJxWZCqFnzdWMDqnLkMRtr) on Solana,
+  [stake](https://evm.taostats.io/tx/0x18c667f306d79dbce4784c365fe1b2634fcff4689051105cfdea0a8f377dfe41) at block 9,630,745,
   [transfer](https://evm.taostats.io/tx/0x5089862801e619f8e1ab038da426bb5549197fda1c2618eff70c9e4464d97786) at block
   9,630,755 and [escrow](https://evm.taostats.io/tx/0xd27dabf5b33171d70928b014ab6b2d2ddfa9c32e315362de78591f952ddbade2)
   at block 9,630,768.
@@ -66,6 +70,6 @@ The network operator's demand deposit for epoch 9 landed at 18:43, at block 9,65
 
 | Epoch | Demand deposit | Funding | Status |
 | --- | --- | --- | --- |
-| 7 | 3,000 α, November 30, from the operator's own funds, in epoch 8's pool ([transfer](https://evm.taostats.io/tx/0xf8279936071a3f48acb24de42df24ad2790672415d0ccec292eaab5b34019e22), [escrow](https://evm.taostats.io/tx/0x99b0733970476fa96afc8963a0f427774c5842e6d6740fb2c6f28f82a13029ca)) | 175.65 α, captured at its close on November 27 ([transaction](https://evm.taostats.io/tx/0xd05d720c28e16f8425ee951cef825ae9a82846feb38897ff992545c9479e9424)) | Paid with epoch 8's root, committed on December 4 ([transaction](https://evm.taostats.io/tx/0x7e4bb5fb8f8b2cefd3458af3f97ed753841caf530e62a21915342778ea867380)). Claims open about December 6, 18:39 |
-| 8 | 3,000 α, November 30, from the operator's own funds, in epoch 8's pool (the same two transactions) | 750.65 α, captured at its close on December 4, beside the 15,406.57 α assigned on December 3 ([transaction](https://evm.taostats.io/tx/0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c)) | Root committed on December 4 (the same transaction). Claims open about December 6, 18:39 |
+| 7 | 3,000 α, November 30, from the operator's own funds, in epoch 8's pool ([swap](https://explorer.solana.com/tx/4marez2LADu532FQ3b5D74crB5YS7DUPcgW98adrF6GA33tGu8pzzmZqJcxN34DC4FDzZoxGiV7yUWBNHVkZx6Df), [stake](https://evm.taostats.io/tx/0x1a006a16b16c027a80e63b4ffda70ead4fcfaa407ad511fe62619f59c0c4e1ca), [transfer](https://evm.taostats.io/tx/0xf8279936071a3f48acb24de42df24ad2790672415d0ccec292eaab5b34019e22), [escrow](https://evm.taostats.io/tx/0x99b0733970476fa96afc8963a0f427774c5842e6d6740fb2c6f28f82a13029ca)) | 175.65 α, captured at its close on November 27 ([transaction](https://evm.taostats.io/tx/0xd05d720c28e16f8425ee951cef825ae9a82846feb38897ff992545c9479e9424)) | Paid with epoch 8's root, committed on December 4 ([transaction](https://evm.taostats.io/tx/0x7e4bb5fb8f8b2cefd3458af3f97ed753841caf530e62a21915342778ea867380)). Claims open about December 6, 18:39 |
+| 8 | 3,000 α, November 30, from the operator's own funds, in epoch 8's pool ([swap](https://explorer.solana.com/tx/2AAukK94AySrWk1VEKmcJAHFWbTkdnq9Z6f6GDbiSSTSAsPSLKvq6vyi4feduJUkgDzn9M2rBoVTovqEVszX2eCo), [stake](https://evm.taostats.io/tx/0xf8127748008e9b3d2f0c648c91760c413a1921c0aad3f37f6b0cb14bc1dbb500), and the same transfer and escrow) | 750.65 α, captured at its close on December 4, beside the 15,406.57 α assigned on December 3 ([transaction](https://evm.taostats.io/tx/0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c)) | Root committed on December 4 (the same transaction). Claims open about December 6, 18:39 |
 | 9 | 3,000 α, December 4, the cap: epoch 8's usage priced it at 7,526.55 α ([transaction](https://evm.taostats.io/tx/0xbf6e953dd450387b761ef95f24a58a243be04c7f39e2f8c7ff64db54c39fffdf)) | Captured when it closes | Under way; closes about December 11, 18:35 |
