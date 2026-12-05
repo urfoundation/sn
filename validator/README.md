@@ -234,7 +234,9 @@ stall.
 ## Disk, history and backups
 
 The validator keeps its whole history on disk and reads all of it at every
-start. It never deletes any of it.
+start. Its attempt ledger keeps every trail it has measured. It deletes none
+of either, and both have fixed limits: the history a budget, the ledger
+lifetime caps.
 
 ### Sizing
 
@@ -243,9 +245,10 @@ start. It never deletes any of it.
   validator refuses to write.
 - **The history budget.** Every start reads the retained history within a
   budget of 32 GiB, `max_history_bytes` in the bundled profile.
-- **Other state.** The attempt ledger and replay scratch have fixed bounds of
-  their own, of tens of GiB. The rest of the state grows more slowly than the
-  history.
+- **The attempt ledger.** At most 18 GiB on disk; see
+  [Attempt ledger caps](#attempt-ledger-caps).
+- **Other state.** Replay scratch takes up to 24 GiB. The rest of the state
+  grows more slowly than the history.
 
 Give the home a filesystem of its own of at least 250 GiB, mounted at the
 home. That holds the floor, a full history budget and the other bounds with
@@ -264,21 +267,26 @@ sudo chmod 0700 /var/lib/sn25-validator
 
 ### Growth
 
-On our validator the history grows by about 50 MB a day. Most of that is
-each tempo's measurement artifact, about 2 MB. The rest is the measurement
-inputs and the intent history itself. An artifact's size follows what the
-validator measures, so check your own rate.
+The history grows with the number of providers the validator measures. Each
+tempo's measurement artifact and input carry about 1.5 KB for each of them,
+so the history gains about 30 KB a day per provider. On our validator, which
+measures 1,947 providers, that is about 60 MB a day. The measured count
+follows the subnet's cohort, up to the cap of 4,096 (`max_providers`).
 
-`validator history` prints the history's size against the budget. It only
-reads, so run it while the validator runs, as its account:
+The attempt ledger grows with the trails the validator runs; see
+[Attempt ledger caps](#attempt-ledger-caps).
+
+`validator history` prints the history against its budget and each attempt
+ledger against its caps. Each line gives the rate of the last seven days and
+the day the limit would be reached at that rate. It only reads, so run it
+while the validator runs, as its account:
 
 ```sh
 sudo -u sn25-validator validator history --home=/var/lib/sn25-validator
 ```
 
-The first line is the total, such as `history: 1.35 GiB of 32.00 GiB (4.2%)`.
-The lines below break it down. Run it a week apart to see your rate.
-`df -h /var/lib/sn25-validator` shows the filesystem's free space.
+Run it every week. `df -h /var/lib/sn25-validator` shows the filesystem's
+free space.
 
 ### Sealing
 
@@ -358,12 +366,38 @@ restarts and refuses again. A running validator may go on for a while, but
 any restart, for an upgrade or a reboot, refuses once the history passes the
 budget.
 
-At about 50 MB a day a home reaches the budget about 23 months after it
-starts. A home renews by [rotation](#rotation) when its approval window ends,
-after one year by default, and the new home starts with an empty history. At
-that rate a home holds about 17 GiB, half the budget, when it is rotated.
-With a longer window, watch `validator history` and rotate before the total
-nears 32 GiB.
+How soon the budget is reached depends on the providers measured:
+- at today's 1,947, about 60 MB a day, so about 19 months after a home starts;
+- at 3,000, about 90 MB a day, about 13 months;
+- at the cap of 4,096, about 120 MB a day, about 9 months.
+
+A home can reach the budget before its approval window ends. When
+`validator history` shows the budget nearing, contact us.
+
+### Attempt ledger caps
+
+Each operator's attempt ledger keeps every trail the validator has measured.
+Nothing prunes it, and its caps last the ledger's whole life. The signed
+configuration fixes them (`evidence_v2.bounds.disk`); the defaults are:
+- 1,310,720 trails;
+- 10,485,760 records;
+- 32 GiB of record bytes;
+- 18 GiB on disk, in at most 10,000 files.
+
+At a cap the ledger refuses new trails or records, and measurement stops.
+
+Our validator runs 8 trails at a time. It adds about 11,600 trails and 53,000
+records a day, with 200 MB of record bytes and 90 MB on disk. At the default
+of 4 trails at a time, expect about half that. A new home at that pace
+reaches:
+- the trail cap after about 7 months;
+- the record byte cap after about 11 months;
+- the record cap after about 13 months;
+- the disk cap after about 14 months.
+
+The trail cap comes first, before a one-year approval window ends.
+`validator history` projects each cap from your own rate. When a cap nears,
+contact us.
 
 ## Monitoring and logs
 
