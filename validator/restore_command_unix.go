@@ -528,7 +528,7 @@ func runValidatorRestoreApply(ctx context.Context, args []string, stdout io.Writ
 	}
 	declaration, err := bindValidatorRestore(ctx, view, &manifest, receipt, dependencies.random)
 	if err != nil {
-		return false, fmt.Errorf("binding stopped before the declaration was published; empty the target roots and apply again: %w", err)
+		return false, fmt.Errorf("binding stopped before the declaration was published; empty the target roots, remove the new declaration's marker and leases if written, and apply again: %w", err)
 	}
 	fmt.Fprintf(stdout, "restored: %d roots on %s (UUID %s)\ndeclaration: %s\ndeclaration-sha256: %s\n", len(old.StateRoots), target.MountPath, target.FilesystemUuid, declaration.Path, declaration.Sha256)
 	if home != nil {

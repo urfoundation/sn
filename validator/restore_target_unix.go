@@ -140,7 +140,7 @@ func observeValidatorRestoreTarget(roots []durablevolume.StateRootSpec, mount, u
 			}
 		}
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			return target, fmt.Errorf("%s already exists: a restore never replaces a declaration", path)
+			return target, fmt.Errorf("%s already exists: a restore never replaces a declaration; remove what an interrupted apply left, or give another declaration path", path)
 		}
 	}
 	if info, err := os.Stat(filepath.Dir(declaration)); err != nil || !info.IsDir() {
@@ -317,7 +317,9 @@ func bindValidatorRestore(ctx context.Context, view *validatorRestoreBackupView,
 		if err != nil {
 			return none, err
 		}
-		err = durablesys.SetAttribute(int(directory.Fd()), durablevolume.RootGenerationAttribute, generation, durablesys.AttributeCreate)
+		// No declaration names this root yet, so a generation an interrupted
+		// apply left behind is replaced, not trusted.
+		err = durablesys.SetAttribute(int(directory.Fd()), durablevolume.RootGenerationAttribute, generation, 0)
 		if err := errors.Join(err, directory.Sync(), directory.Close()); err != nil {
 			return none, fmt.Errorf("root %s generation: %w", root.Path, err)
 		}
