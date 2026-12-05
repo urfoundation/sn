@@ -83,6 +83,7 @@ The default URLs are:
 Usage:
     validator setup [<setup-arguments>...]
     validator storage-prepare <storage_arguments>...
+    validator restore <restore_arguments>...
     validator configure [<configure-options>...]
     validator storage-inspect --durable-volumes=<path> --durable-volumes-sha256=<hash> --directory=<path>...
     validator history [<history-arguments>...]
@@ -259,6 +260,15 @@ func Run(args []string) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		if code := runValidatorStoragePrepare(ctx, args[1:], os.Stdout, os.Stderr); code != 0 {
+			stop()
+			os.Exit(code)
+		}
+		return
+	}
+	if len(args) != 0 && args[0] == "restore" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if code := runValidatorRestore(ctx, args[1:], os.Stdout, os.Stderr); code != 0 {
 			stop()
 			os.Exit(code)
 		}
