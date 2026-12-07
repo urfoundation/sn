@@ -42,6 +42,34 @@ type registrationTestFixture struct {
 	beforeRefresh func(context.Context)
 	responseId    string
 	onCommit      func()
+	// the api runs a server from before provide intent (c5aff331d): it refuses
+	// a request with any other field name at decoding, binding nothing
+	olderApi bool
+	// a completed refusal of the next request that decodes, binding nothing
+	refusalCode string
+	// every versioned request, in order, refused or not
+	bodies [][]byte
+	// the text of the status reply, when set
+	statusBody string
+}
+
+// Whether an api from before provide intent (server c5aff331d) refuses the
+// body at decoding: its versioned request admits only these names, and its
+// router answers any other with 400 "Invalid request body." before it
+// authenticates the request or reads a binding.
+func olderApiRefusesRegistrationBody(body []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil {
+		return true
+	}
+	for name := range fields {
+		switch name {
+		case "schema", "registration_id", "scope_sha256", "description", "device_spec":
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func registrationTestToken(t *testing.T, clientId, marker string) string {
@@ -125,12 +153,24 @@ func (self *registrationTestFixture) serveHttp(w http.ResponseWriter, r *http.Re
 		return
 	}
 	self.posts++
-	status, responseId, committed := self.status, self.responseId, self.onCommit
-	self.onCommit = nil
-	if self.request == nil {
-		self.request = bytes.Clone(body)
-	} else if !bytes.Equal(self.request, body) {
-		self.test.Error("recovery changed the server's bound request")
+	self.bodies = append(self.bodies, bytes.Clone(body))
+	olderApiRefuses := self.olderApi && olderApiRefusesRegistrationBody(body)
+	var refusalCode string
+	var status int
+	var statusBody string
+	var responseId string
+	var committed func()
+	if !olderApiRefuses {
+		refusalCode, self.refusalCode = self.refusalCode, ""
+	}
+	if !olderApiRefuses && refusalCode == "" {
+		status, statusBody, responseId, committed = self.status, self.statusBody, self.responseId, self.onCommit
+		self.onCommit = nil
+		if self.request == nil {
+			self.request = bytes.Clone(body)
+		} else if !bytes.Equal(self.request, body) {
+			self.test.Error("recovery changed the server's bound request")
+		}
 	}
 	self.stateLock.Unlock()
 	raw, err := os.ReadFile(self.clientPath + ".registration")
@@ -145,9 +185,19 @@ func (self *registrationTestFixture) serveHttp(w http.ResponseWriter, r *http.Re
 		self.test.Error("HTTP request differs from original durable bytes")
 	}
 	anchor, anchorErr := os.ReadFile(self.clientPath + ".registration.started")
-	expectedAnchor, expectedErr := registrationOperationAnchor(&record)
-	if anchorErr != nil || expectedErr != nil || !bytes.Equal(anchor, expectedAnchor) {
+	anchored, anchoredErr := registrationOperationAnchorMatches(&record, anchor)
+	if anchorErr != nil || anchoredErr != nil || !anchored {
 		self.test.Error("registration request escaped before its durable first-send anchor")
+	}
+	if olderApiRefuses {
+		http.Error(w, "Invalid request body.", http.StatusBadRequest)
+		return
+	}
+	if refusalCode != "" {
+		digest := sha256.Sum256(body)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"schema": sdk.NetworkClientRegistrationSchema, "registration_id": record.Request.RegistrationId, "request_sha256": hex.EncodeToString(digest[:]), "error": map[string]string{"code": refusalCode, "message": "synthetic refusal"}})
+		return
 	}
 	if committed != nil {
 		committed()
@@ -158,6 +208,10 @@ func (self *registrationTestFixture) serveHttp(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if status != 0 {
+		if statusBody != "" {
+			http.Error(w, statusBody, status)
+			return
+		}
 		w.WriteHeader(status)
 		return
 	}

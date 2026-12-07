@@ -224,8 +224,8 @@ func loadOrRegisterClientJwtWithCustody(ctx context.Context, api *sdk.Api, netwo
 		if record == nil {
 			return "", connect.Id{}, &RegistrationRefusedError{Code: "registration_custody_missing_after_send"}
 		}
-		expected, err := registrationOperationAnchor(record)
-		if err != nil || !bytes.Equal(anchor, expected) {
+		matches, err := registrationOperationAnchorMatches(record, anchor)
+		if err != nil || !matches {
 			return "", connect.Id{}, errors.New("registration request differs from its durable first-send anchor")
 		}
 	} else if !errors.Is(anchorErr, os.ErrNotExist) {
@@ -362,6 +362,11 @@ func loadOrRegisterClientJwtWithCustody(ctx context.Context, api *sdk.Api, netwo
 		}
 	}
 	result, err := api.RegisterNetworkClientSyncWithContext(ctx, &record.Request)
+	// an api from before provide intent refused the declaration. A bound
+	// record's request is the one its api bound, and is never changed.
+	if err != nil && record.Request.ProvideIntent && record.ClientId == "" && provideIntentRefusedByOlderApi(err) {
+		result, err = registerWithoutProvideIntent(ctx, api, owner, recordName, anchorName, record)
+	}
 	if err != nil {
 		// the request carried the bootstrap: a 401 rejects the network sign-in
 		return "", connect.Id{}, networkCredentialRejection(err)
