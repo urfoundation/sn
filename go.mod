@@ -165,7 +165,7 @@ require (
 	github.com/streamingfast/logging v1.2.2 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
-	github.com/stripe/stripe-go/v82 v82.5.1 // indirect
+	github.com/stripe/stripe-go/v85 v85.2.0 // indirect
 	github.com/supranational/blst v0.3.17 // indirect
 	github.com/theodorsm/covert-dtls v1.5.1 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
