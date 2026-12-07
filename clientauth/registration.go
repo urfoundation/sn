@@ -365,7 +365,7 @@ func loadOrRegisterClientJwtWithCustody(ctx context.Context, api *sdk.Api, netwo
 	// an api from before provide intent refused the declaration. A bound
 	// record's request is the one its api bound, and is never changed.
 	if err != nil && record.Request.ProvideIntent && record.ClientId == "" && provideIntentRefusedByOlderApi(err) {
-		result, err = registerWithoutProvideIntent(ctx, api, owner, recordName, record)
+		result, err = registerWithoutProvideIntent(ctx, api, owner, recordName, anchorName, record)
 	}
 	if err != nil {
 		// the request carried the bootstrap: a 401 rejects the network sign-in

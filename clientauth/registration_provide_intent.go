@@ -64,22 +64,35 @@ func provideIntentRefusedByOlderApiCause(err error, depth int) bool {
 // Sends the registration of record once more without provide intent, after an
 // api from before the declaration refused it (provideIntentRefusedByOlderApi).
 // The registration id and scope stay the same: the refused request bound
-// neither. The record names the request without the declaration durably
-// before it is sent, so a reply lost after it is replayed with its exact bytes,
-// and the request an api binds is always the record's. The first-send anchor
-// keeps naming the declared request (registrationOperationAnchorMatches). A
-// completed refusal of the request binds nothing either, so the record then
-// declares provide intent again, and the next attempt sends that first.
-func registerWithoutProvideIntent(ctx context.Context, api *sdk.Api, owner *registrationStore, recordName string, record *registrationRecord) (*sdk.RegisterNetworkClientResult, error) {
-	write := func() error {
+// neither. The record, and then its first-send anchor, name the request
+// without the declaration durably before it is sent: a reply lost after it is
+// replayed with its exact bytes, the request an api binds is always the
+// record's, and the custody is the one a build from before the declaration
+// keeps for that request, so a release rolled back reads it. A completed
+// refusal of the request binds nothing either, so the anchor, and then the
+// record, declare provide intent again, and the next attempt sends that first.
+// Stopped between the two writes of either change, the record drops the
+// declaration its anchor still names (registrationOperationAnchorMatches).
+func registerWithoutProvideIntent(ctx context.Context, api *sdk.Api, owner *registrationStore, recordName, anchorName string, record *registrationRecord) (*sdk.RegisterNetworkClientResult, error) {
+	writeRecord := func() error {
 		raw, err := json.Marshal(record)
 		if err != nil {
 			return err
 		}
 		return owner.write(recordName, raw)
 	}
+	writeAnchor := func() error {
+		anchor, err := registrationOperationAnchor(record)
+		if err != nil {
+			return err
+		}
+		return owner.write(anchorName, anchor)
+	}
 	record.Request.ProvideIntent = false
-	if err := write(); err != nil {
+	if err := writeRecord(); err != nil {
+		return nil, err
+	}
+	if err := writeAnchor(); err != nil {
 		return nil, err
 	}
 	if err := owner.check(); err != nil {
@@ -88,7 +101,11 @@ func registerWithoutProvideIntent(ctx context.Context, api *sdk.Api, owner *regi
 	result, err := api.RegisterNetworkClientSyncWithContext(ctx, &record.Request)
 	if err == nil && result.Error != nil {
 		record.Request.ProvideIntent = true
-		if writeErr := write(); writeErr != nil {
+		writeErr := writeAnchor()
+		if writeErr == nil {
+			writeErr = writeRecord()
+		}
+		if writeErr != nil {
 			return nil, errors.Join(&RegistrationRefusedError{Code: result.Error.Code}, writeErr)
 		}
 	}
@@ -97,9 +114,8 @@ func registerWithoutProvideIntent(ctx context.Context, api *sdk.Api, owner *regi
 
 // Whether anchor is the first-send anchor of record: the anchor of its request,
 // or, for a provider record that does not declare provide intent, the anchor
-// of the same request declaring it. A registration drops the declaration only
-// after an api from before it refused the declared request, which binds
-// nothing (registerWithoutProvideIntent).
+// of the same request declaring it, which registerWithoutProvideIntent leaves
+// when stopped between its writes. Any other difference is refused.
 func registrationOperationAnchorMatches(record *registrationRecord, anchor []byte) (bool, error) {
 	expected, err := registrationOperationAnchor(record)
 	if err != nil {

@@ -34,6 +34,28 @@ func readProvideIntentTestRecord(t *testing.T, fixture *registrationTestFixture)
 	return record
 }
 
+// Whether the record and the first-send anchor on disk name exactly one request,
+// declaring provide intent or not. A record without the declaration then has
+// the bytes, and its anchor the bytes, that a build from before the
+// declaration keeps for the same request, so a release rolled back reads them.
+func provideIntentTestCustodyIs(t *testing.T, fixture *registrationTestFixture, provideIntent bool) bool {
+	t.Helper()
+	raw, err := os.ReadFile(fixture.clientPath + ".registration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := readProvideIntentTestRecord(t, fixture)
+	anchor, err := os.ReadFile(fixture.clientPath + ".registration.started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := registrationOperationAnchor(&record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record.Request.ProvideIntent == provideIntent && bytes.Contains(raw, []byte("provide_intent")) == provideIntent && bytes.Equal(anchor, expected)
+}
+
 func provideIntentTestBodies(fixture *registrationTestFixture) [][]byte {
 	fixture.stateLock.Lock()
 	defer fixture.stateLock.Unlock()
@@ -81,8 +103,9 @@ func TestProvideIntentRefusedByOlderApiMatchesOnlyItsReply(t *testing.T) {
 
 // With an api from before provide intent, the declared request is refused at
 // decoding, and the same registration is sent once more without it: today's
-// request. The record names the request sent and bound, and the first-send
-// anchor still admits the record after a restart.
+// request. The record and its first-send anchor name the request sent and
+// bound, as a build from before the declaration keeps them, and a restart takes
+// the client from custody.
 func TestProviderRegistrationFallsBackWithoutProvideIntentOnOlderApi(t *testing.T) {
 	fixture := newRegistrationTestFixture(t)
 	fixture.scope = providerRegistrationTestScope(fixture)
@@ -107,6 +130,9 @@ func TestProviderRegistrationFallsBackWithoutProvideIntentOnOlderApi(t *testing.
 	if err != nil || !bytes.Equal(want, bodies[1]) || record.ClientId != testClientId || record.DeviceId != testDeviceId {
 		t.Fatal("the record does not name the request the older api bound, with its identity")
 	}
+	if !provideIntentTestCustodyIs(t, fixture, false) {
+		t.Fatal("the custody is not what a build from before provide intent keeps for the request bound")
+	}
 	if token, _, err := LoadOrRegisterClientJwt(t.Context(), fixture.api, fixture.networkPath, fixture.clientPath, "provider", fixture.scope, false); err != nil || token == "" || fixture.postCount() != 2 {
 		t.Fatalf("a restart did not take the registered client from custody: %v", err)
 	}
@@ -115,7 +141,8 @@ func TestProviderRegistrationFallsBackWithoutProvideIntentOnOlderApi(t *testing.
 // A reply lost after the request without the declaration is replayed with its
 // exact bytes, also once the api accepts the declaration: the request an api
 // bound is never sent again in its other form, which it would refuse as a
-// changed request.
+// changed request. Stopped between writing the record and its anchor, the
+// record that dropped the declaration is admitted against the declared anchor.
 func TestProviderRegistrationFallbackReplaysItsRequestAfterTheApiUpdates(t *testing.T) {
 	fixture := newRegistrationTestFixture(t)
 	fixture.scope = providerRegistrationTestScope(fixture)
@@ -127,8 +154,17 @@ func TestProviderRegistrationFallbackReplaysItsRequestAfterTheApiUpdates(t *test
 		t.Fatalf("the lost reply of the request without the declaration was not its cancellation: %v", err)
 	}
 	record := readProvideIntentTestRecord(t, fixture)
-	if record.Request.ProvideIntent || record.ClientId != "" {
-		t.Fatal("the record does not name the unresolved request without the declaration")
+	if record.ClientId != "" || !provideIntentTestCustodyIs(t, fixture, false) {
+		t.Fatal("the custody does not name the unresolved request without the declaration")
+	}
+	declared := record
+	declared.Request.ProvideIntent = true
+	declaredAnchor, err := registrationOperationAnchor(&declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fixture.clientPath+".registration.started", declaredAnchor, 0600); err != nil {
+		t.Fatal(err)
 	}
 	fixture.stateLock.Lock()
 	fixture.olderApi = false
@@ -156,8 +192,8 @@ func TestProviderRegistrationCompletedRefusalWithoutProvideIntentDeclaresItAgain
 	if !errors.As(err, &refused) || refused.Code != "client_limit" || fixture.postCount() != 2 {
 		t.Fatalf("the completed refusal was not returned after one fallback: %v", err)
 	}
-	if record := readProvideIntentTestRecord(t, fixture); !record.Request.ProvideIntent || record.ClientId != "" {
-		t.Fatal("the record did not declare provide intent again after a refusal that bound nothing")
+	if record := readProvideIntentTestRecord(t, fixture); record.ClientId != "" || !provideIntentTestCustodyIs(t, fixture, true) {
+		t.Fatal("the custody did not declare provide intent again after a refusal that bound nothing")
 	}
 	fixture.stateLock.Lock()
 	fixture.olderApi = false
