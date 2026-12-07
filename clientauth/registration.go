@@ -323,7 +323,7 @@ func loadOrRegisterClientJwtWithCustody(ctx context.Context, api *sdk.Api, netwo
 		}
 		digest := sha256.Sum256(scopeRaw)
 		record = &registrationRecord{Schema: registrationRecordSchema, Scope: scope, Principal: identity.registrationPrincipal,
-			Request: sdk.RegisterNetworkClientArgs{Schema: sdk.NetworkClientRegistrationSchema, RegistrationId: hex.EncodeToString(requestId[:]), ScopeSha256: hex.EncodeToString(digest[:]), DeviceDescription: description}}
+			Request: sdk.RegisterNetworkClientArgs{Schema: sdk.NetworkClientRegistrationSchema, RegistrationId: hex.EncodeToString(requestId[:]), ScopeSha256: hex.EncodeToString(digest[:]), DeviceDescription: description, ProvideIntent: scope.ClientRole == providerClientRole}}
 		if err := validateRegistrationRecord(record, scope, description); err != nil {
 			return "", connect.Id{}, err
 		}
@@ -418,6 +418,11 @@ func registrationOperationAnchor(record *registrationRecord) ([]byte, error) {
 func validateRegistrationRecord(record *registrationRecord, scope RegistrationScope, description string) error {
 	if record == nil || record.Schema != registrationRecordSchema || !reflect.DeepEqual(record.Scope, scope) || record.Request.DeviceDescription != description || record.Request.DeviceSpec != "" || !validRegistrationIdentityId(record.Principal.NetworkId) || !validRegistrationIdentityId(record.Principal.UserId) {
 		return errors.New("original registration scope or principal is invalid or changed")
+	}
+	// only a provider's registration declares provide intent. A provider
+	// record from before the declaration keeps its original request.
+	if record.Request.ProvideIntent && scope.ClientRole != providerClientRole {
+		return errors.New("original registration declares provide intent for a role that does not provide")
 	}
 	raw, err := json.Marshal(scope)
 	if err != nil {

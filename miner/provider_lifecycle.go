@@ -28,6 +28,9 @@ type providerRunSettings struct {
 	testEgressDialer        *connect.DialContextSettings
 	allowClientRegistration bool
 	adoptLegacyProviderKey  bool
+	// the waits between registration attempts after an availability failure;
+	// nil uses defaultProviderRegistrationRetrySettings
+	registrationRetry *providerRegistrationRetrySettings
 	// an operator child of provide --all-operators --auto-register: a network
 	// sign-in the renewal call rejects is set aside and the child exits
 	quarantineRejectedSignIn bool
