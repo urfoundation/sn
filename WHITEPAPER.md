@@ -1392,7 +1392,9 @@ That *is* the tournament, driven by the weights validators set:
   UID; validators weight it on `score`; its bound `client_id`s are **flagged `head_excluded` in any NO's
   ledger** while the binding is active at either epoch boundary, so they earn no pool share (promoted
   out — **no double-pay**; a `client_id` earns in exactly one tier at a time — the server sets the flag
-  and the validator checks it, §8.2). Their coldkeys' existing pool accounts stay claimable (§8.3).
+  and the validator checks it, §8.2). Their coldkeys' existing pool accounts stay claimable (§8.3). The
+  one exception is epoch 8's late-binding window, whose devices keep their pool share for the work
+  before the validator release that carries it went live (§11.4).
 - **Demote.** A fleet whose routable-IP breadth shrinks earns the lowest emission, is pruned on the next
   registration, and its `client_id`s **fall back to earning via their NO's pool** — the baseline catches
   them.
@@ -3091,7 +3093,11 @@ hotkey signature would let a miner **steal another provider's measured quality**
   cannot overlap; membership starts no earlier than the next epoch and is bounded in duration. One
   exception, for epoch 8 only: a binding signed from epoch 9 that landed in blocks 9,600,028 through
   9,615,060 also counts for epoch 8 from its block, because the runtime 497 fleet authority was published
-  after epoch 8 began (`mainnet/notices/2026-11-27-epoch-8-late-binding.md`).
+  after epoch 8 began (`mainnet/notices/2026-11-27-epoch-8-late-binding.md`). The releases that carry it
+  went live later than planned, so such a device keeps its epoch 8 provider pool share for the work
+  measured before the validator release went live, and its fleet's head score counts from then on: its
+  epoch 8 provider row (§8.2) holds only that earlier work and is not `head_excluded`, and the validator
+  checks that flag against the coordinator's own `bindingAt`.
 
 **Identity ⊥ score.** The binding proves *ownership* only; `VALIDATOR.md` proves *routable-IP breadth*.
 They stay separate (as every comparable subnet does — Targon keeps the hotkey out of its TEE

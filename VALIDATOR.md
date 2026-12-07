@@ -1039,8 +1039,13 @@ Before crediting any score to a UID, the validator independently rechecks the ca
 payload, commitment, active epoch interval and current UID. Any mismatch contributes
 zero head weight; it is never guessed. For epoch 8 only, a binding signed from epoch 9
 that landed in blocks 9,600,028 through 9,615,060 is active for epoch 8 from its block,
-for the head census, trail hops and head exclusion alike
-(`mainnet/notices/2026-11-27-epoch-8-late-binding.md`).
+for the head census, trail hops, and the extender and capture the flag censuses alike.
+Epoch 8's provider rows are the one exception: the releases that carry the window went
+live later than planned, so a device bound only through the window keeps its epoch 8
+pool share for the work measured before the validator release went live, and its
+fleet's head score counts from then on. The settlement audit holds those rows' head
+flags to the coordinator's own `bindingAt` answers, without the window
+(`protocol.Epoch8LateBindingPoolCredit`, `mainnet/notices/2026-11-27-epoch-8-late-binding.md`).
 
 The coordinator checks that the binding's client key signed it, not that the key is the
 client's: any registered hotkey can bind any `client_id` under a key it holds, and a
