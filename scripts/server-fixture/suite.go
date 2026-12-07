@@ -109,6 +109,9 @@ seeker:
 data_code:
   duration: 0s
   skus: []
+validator_grant:
+  data: 0b
+  duration: 0s
 `
 
 // The synthetic place list covers cities with and without a subdivision and
