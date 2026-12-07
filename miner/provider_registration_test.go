@@ -59,8 +59,10 @@ type providerRegistrationFixture struct {
 	refreshClients map[string]int
 	statuses       []int
 	status         int
-	malformed      bool
-	onCommit       func()
+	// the Retry-After of a 429 reply, when set
+	retryAfter string
+	malformed  bool
+	onCommit   func()
 	// the server rejects every network token renewal (401)
 	networkRefreshes int
 	// the api url the runner names this server by, when not its own url: a
@@ -297,7 +299,7 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 	if len(self.statuses) > 0 {
 		status, self.statuses = self.statuses[0], self.statuses[1:]
 	}
-	malformed, committed := self.malformed, self.onCommit
+	malformed, committed, retryAfter := self.malformed, self.onCommit, self.retryAfter
 	self.onCommit = nil
 	self.stateLock.Unlock()
 	if committed != nil {
@@ -309,6 +311,9 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 		return
 	}
 	if status != 0 {
+		if status == http.StatusTooManyRequests && retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
+		}
 		w.WriteHeader(status)
 		return
 	}
