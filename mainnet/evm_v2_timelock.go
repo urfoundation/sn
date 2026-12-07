@@ -301,8 +301,12 @@ type settlement2TimelockReview struct {
 // preflight it runs the call from the timelock and the step's transaction
 // from its sender at the head, and either failing is a refusal; the timelock
 // pays the call's value from its own balance, so review first refuses one
-// that holds less. Without preflight neither runs.
-func reviewSettlement2Timelock(ctx context.Context, chain *upgradeChain, governance settlement2Governance, settlement common.Address, call settlement2TimelockCall, data []byte, value *big.Int, preflight bool, schedulable func(now uint64, earliest *big.Int) error) (settlement2TimelockReview, error) {
+// that holds less. Without preflight neither runs. unfunded, when set, is the
+// one revert the schedule step's call preflight accepts (an assignment
+// scheduled before vault2's surplus covers it): the preflight then records
+// that revert instead of refusing. Any other failure, and any failure at the
+// execute step, still refuses.
+func reviewSettlement2Timelock(ctx context.Context, chain *upgradeChain, governance settlement2Governance, settlement common.Address, call settlement2TimelockCall, data []byte, value *big.Int, preflight bool, schedulable func(now uint64, earliest *big.Int) error, unfunded *settlement2UnfundedCall) (settlement2TimelockReview, error) {
 	var result settlement2TimelockReview
 	if value == nil {
 		value = new(big.Int)
@@ -392,8 +396,11 @@ func reviewSettlement2Timelock(ctx context.Context, chain *upgradeChain, governa
 			}
 			ran = "the call from the timelock, with its value, succeeds at the head"
 		}
-		if _, err := chain.call(ctx, &governance.timelock, value, settlement, data); err != nil {
-			return result, fmt.Errorf("the call from the timelock: %w", err)
+		if _, revert, err := chain.callReverting(ctx, &governance.timelock, value, settlement, data); err != nil {
+			if governance.execute || unfunded == nil || !unfunded.accepts(revert) {
+				return result, fmt.Errorf("the call from the timelock: %w", err)
+			}
+			ran = unfunded.result
 		}
 		timelock.CallPreflight = settlement2UpgradePreflight{Ran: true, Result: ran}
 	}

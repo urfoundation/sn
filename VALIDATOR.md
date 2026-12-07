@@ -358,22 +358,56 @@ Draw with a CSPRNG (`crypto/rand`). Let `n = |eligible(trail)|` at the draw; rec
 `1/n` (§7.3). Without replacement guarantees each trail exercises `M` *distinct*
 providers (path diversity) and lets a failure be attributed to a single provider.
 
-**Dead-hop probation (server, owner decision 2026-11-04).** A provider with no
-confirmation of at least 50 assignments over the trailing 24 h of its §7 rollup is
-on probation. The draw skips it, except once every 4 h (a probe, an ordinary
-assignment), so a provider that comes back can confirm again. Its first
-confirmation in the window ends probation, and so does a window with no assignment
-of it. From 2026-10-28 to 11-03, 68 of 296 providers confirmed none of their
-assignments and took 20.8% of them; each such hop ends its trail. A 24 h window
-leaves providers that are only down for a few hours alone: in that week a 6 h window
-would also have caught 13 providers that confirm 60–67% of their hops, a fleet down
-together for about 7 hours. Probation reads `a_Y` and `c_Y` and never writes them,
-and a skipped draw is not an assignment or a miss. With no confirmation, a
-provider's Wilson bound (§7.3), and with it its payout reliability, is 0 at any
-exposure, so for a provider with no confirmation in the payout epoch skipping it
-moves no reward. One that confirmed earlier in the epoch keeps the reliability of
-the assignments it actually got. `n` still counts providers on probation, as the v1
-server counts members without a token (§7.4). Server: `model/verify_dead_hop.go`.
+**Removed and disconnected clients.** A removed client is never drawn. Its removal deletes
+its ProvideMode and closes its connections, and the draw also reads whether the client was
+removed, for a removal whose cleanup was lost. A client without a connection is not drawn
+once its last egress lapses, within 10 minutes. With a cohort, a member that is gone keeps
+its place until the settlement epoch ends: it isn't drawn, the draw is uniform over the
+others, and while the cohort is full nobody enters it. The next epoch's cohort admits only
+eligible providers, so it leaves the member out. A device that is created anew is another
+provider. Server: `verifyCandidateAssignable` in `model/verify_model.go`.
+
+**Dead-hop bench (server, owner decision 2026-12-02, from the operator's first server
+release after that; the probation of 2026-11-04 before it).** A provider with at least 20
+assignments over the trailing 24 h of its §7 rollup, at most a tenth of them confirmed, is
+benched:
+
+- **On the bench** the draw skips it, except once every 8 h (a probe, an ordinary
+  assignment), the first time 8 h after it was benched, so that a provider that comes back
+  can confirm again. A draw that takes the probe and records no assignment, a poison
+  trail's (§9), gives it back.
+- **Out.** Its first confirmation in a 15-minute period that began after it was benched
+  ends the bench, and its count starts afresh: only periods that began after its release
+  count toward another one. A provider that has had no assignment for 24 h leaves 30 days
+  after it was benched.
+- **Outages.** The draws of providers that confirmed in the 24 h before say whether trails
+  work at all. Two adjacent 15-minute periods with fewer than 50 such draws, or with under
+  half of them confirmed, leave every provider's count. While the last two complete
+  periods are such a pair nobody is benched and no probe is drawn, and a probe sent in one
+  is given back: the provider's next probe is due at once.
+- **Cap.** The rule benches at most half of the epoch's cohort (of the eligible set without
+  a cohort), the members with the fewest confirmations per assignment first; the others
+  stay in the draw. The cap ends no bench.
+
+Why: each hop drawn on a provider that confirms nothing ends its trail, and admission
+checks identity, egress and provide mode, never outcomes. On 2026-11-28, the first full day
+after the cohort was refilled, 629 of the 1,462 providers drawn confirmed none of their
+assignments and took 39% of them. The probation before this rule needed 50 assignments and
+no confirmation, so it caught up over four days, and a provider that confirmed a few
+percent was never on it. Replayed on that epoch's draws, the bench holds 511 of the 1,500
+members after 24 h instead of 48, and the share of trails that complete rises from 1.6% to
+34% on that first day and from 25% to 43% on the fourth. No provider that confirmed more
+than half of its draws in the 24 h before and in the 24 h after was benched. A total
+outage of 26 h would bench 84% of the working providers without the outage rule, and 1%
+with it.
+
+The bench reads `a_Y` and `c_Y` and never writes them, and a skipped draw is not an
+assignment or a miss. With no confirmation, a provider's Wilson bound (§7.3) is 0 at any
+exposure, so for a provider with no confirmation in the payout epoch skipping it moves no
+reward, and one that confirmed keeps the bound of the assignments it actually got. Pool
+pay from settlement v2 on is by verified usage alone (WHITEPAPER §8.2). `n` still counts
+benched providers, as the v1 server counts members without a token (§7.4). Server:
+`model/verify_dead_hop.go`.
 
 > **Anti-precomputation:** the ASSIGN for hop `k+1` is computed and returned **only
 > after** hop `k` is confirmed, and is bound to `server_nonce`. The validator

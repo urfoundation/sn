@@ -213,8 +213,10 @@ The home holds:
   result, and `progress.json`.
 - `runtime/`: the declared state, evidence and activation files.
 
-Back up the home and the hotkey. Never copy a home to a second host: two
-validators signing with one hotkey race their nonces and stall.
+Back up the hotkey and the home as
+[Disk, history and backups](#disk-history-and-backups) describes. Run a home on
+one host only: two validators signing with one hotkey race their nonces and
+stall.
 
 ## Ports and resources
 
@@ -223,10 +225,203 @@ validators signing with one hotkey race their nonces and stall.
   `connect.bringyour.com`), `ur.xyz` and `api.drand.sh`. UDP 443 may also be
   used. Your chain endpoints need their own ports.
 - **CPU and memory:** 4 or more cores, and 8 GiB or more of memory. A restart
-  replays the retained history before steering resumes, which can take half an
-  hour on a busy validator.
-- **Disk:** the declared filesystem keeps at least 100 GiB and 100,000 inodes
-  free. Bounded evidence and state use tens of GiB.
+  reads and replays the retained history before steering resumes. On our
+  validator that took about 45 minutes, and the time grows with the history.
+- **Disk:** a filesystem of its own for the home, of at least 250 GiB, that
+  keeps 100 GiB and 100,000 inodes free. See
+  [Disk, history and backups](#disk-history-and-backups).
+
+## Disk, history and backups
+
+The validator keeps its whole history on disk and reads all of it at every
+start. Its attempt ledger keeps every trail it has measured. It deletes none
+of either, and both have fixed limits: the history a budget, the ledger
+lifetime caps.
+
+### Sizing
+
+- **The reserve floor.** The declared filesystem must keep 100 GiB and 100,000
+  inodes free, the defaults of `validator setup storage`. Below the floor the
+  validator refuses to write.
+- **The history budget.** Every start reads the retained history within a
+  budget of 32 GiB, `max_history_bytes` in the bundled profile.
+- **The attempt ledger.** At most 18 GiB on disk; see
+  [Attempt ledger caps](#attempt-ledger-caps).
+- **Other state.** Replay scratch takes up to 24 GiB. The rest of the state
+  grows more slowly than the history.
+
+Give the home a filesystem of its own of at least 250 GiB, mounted at the
+home. That holds the floor, a full history budget and the other bounds with
+room to spare, and an image of it holds only the validator. With LVM, for
+example, before `validator setup`:
+
+```sh
+sudo lvcreate --size 250G --name sn25 <vg>
+sudo mkfs.ext4 /dev/<vg>/sn25
+sudo mkdir -p /var/lib/sn25-validator
+echo "UUID=$(sudo blkid -s UUID -o value /dev/<vg>/sn25) /var/lib/sn25-validator ext4 defaults 0 2" | sudo tee -a /etc/fstab
+sudo mount /var/lib/sn25-validator
+sudo chown sn25-validator:sn25-validator /var/lib/sn25-validator
+sudo chmod 0700 /var/lib/sn25-validator
+```
+
+### Growth
+
+The history grows with the number of providers the validator measures. Each
+tempo's measurement artifact and input carry about 1.5 KB for each of them,
+so the history gains about 30 KB a day per provider. On our validator, which
+measures 1,947 providers, that is about 60 MB a day. The measured count
+follows the subnet's cohort, up to the cap of 4,096 (`max_providers`).
+
+The attempt ledger grows with the trails the validator runs; see
+[Attempt ledger caps](#attempt-ledger-caps).
+
+`validator history` prints the history against its budget and each attempt
+ledger against its caps. Each line gives the rate of the last seven days and
+the day the limit would be reached at that rate. It only reads, so run it
+while the validator runs, as its account:
+
+```sh
+sudo -u sn25-validator validator history --home=/var/lib/sn25-validator
+```
+
+Run it every week. `df -h /var/lib/sn25-validator` shows the filesystem's
+free space.
+
+### Sealing
+
+The intent history is `runtime/state/steering-intents.json`, capped at 64 MiB.
+When a new intent would take the file past half the cap, the validator moves
+all but its newest entries into a segment,
+`runtime/state/intent-segments/<sha256>.json`. It writes the segment first,
+then the file that pins it by hash and size. This is automatic, and there is
+nothing to do. Segments never change and are never deleted. They count
+against the history budget, and a start refuses if one is missing or changed.
+
+### Backups
+
+Back up three things:
+- **The hotkey.** Keep its mnemonic, or a copy of its file, offline. Nothing
+  else replaces it.
+- **The home's `keys/` and `config/`.** They hold the approval and measurement
+  keys, the initial configuration and the storage records, so store them as
+  privately as the hotkey. They change only at setup.
+- **The runtime state, as an export.** The validator binds its state to the
+  filesystem's UUID and to its directories' inode numbers, so a plain copy of
+  `runtime/` never runs again. `validator restore export` takes a copy that a
+  signed restore can bind to a new filesystem.
+
+Export with the service stopped, right after the current intent reads
+`finalized` or `applied` in `config/progress.json`; export refuses a running
+validator and a home stopped in the middle of a steering write:
+
+```sh
+sudo systemctl stop sn25-validator
+sudo -u sn25-validator validator restore export --home=/var/lib/sn25-validator --out=/var/backups/sn25-validator/2026-12-05
+sudo systemctl start sn25-validator
+```
+
+The start replays the history, as after an upgrade, so an upgrade's restart is
+a good time to export. Export prints the backup's SHA-256; keep it with the
+copy. The backup holds the state and evidence but no keys. Copy the directory
+elsewhere as it is, and check a copy with:
+
+```sh
+validator restore verify --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash>
+```
+
+A backup is only as recent as its export, so also keep the home on redundant
+storage, such as RAID 1 or a replicated volume. A single failed disk then
+loses nothing. A block-level image of the home's filesystem, taken with the
+service stopped, also restores: it keeps the UUID and inodes, so attach it at
+the old mount path and start. An image carries no signed restore, so one older
+than the hotkey's last decision holds; export it and restore that backup
+instead.
+
+### Restore after a disk failure
+
+1. Make sure the old host never runs this hotkey again: disable its unit, and
+   wipe its disk or delete its hotkey file before it can boot. The restore
+   checks the chain as well: it refuses while the hotkey has decided within
+   the last two native epochs.
+2. On the new host, create the service account and put the hotkey, `keys/` and
+   `config/` back at their old paths. Create `runtime/` on the new filesystem,
+   empty, with mode 0700 and owned by the account.
+3. Copy the backup to the new host, owned by the account, and prepare the
+   restore. It only reads, and prints what it will bind: the backup's last
+   decision, the new filesystem, the chain and the 32 bytes to sign.
+
+   ```sh
+   sudo -u sn25-validator validator restore prepare --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash> --out=<manifest>
+   ```
+
+4. Sign it with the approval key, offline if you keep the key offline:
+
+   ```sh
+   validator restore sign --manifest=<manifest> --manifest-sha256=<hash> --approval-key-file=<approval key>
+   ```
+
+5. Apply the signed restore, then start the service:
+
+   ```sh
+   sudo -u sn25-validator validator restore apply --home=/var/lib/sn25-validator --backup=<dir> --backup-sha256=<hash> --manifest=<manifest> --manifest-sha256=<hash> --approval-signature=<signature>
+   sudo systemctl start sn25-validator
+   ```
+
+A restore keeps the activation, so there is no new activation and no week's
+wait. `RESTORE.md` describes the manifest and its checks.
+
+After an outage, the validator bridges the missed native epochs itself and
+restarts once, when its last intent was applied, that intent is still the
+hotkey's latest commitment on chain, and the gap is at most 240 native epochs,
+about 12 days. When the backup is older than the hotkey's last decision,
+prepare reports it as `stale`; the signed restore then lets the validator
+bridge once, from the backup's last decision over the decision the manifest
+names. The decisions in between are lost with the disk. Steering holds instead,
+with a `validator steering hold:` line, if the chain moved after you signed.
+If no backup is usable, set up a new home with the same hotkey. It needs a new
+activation, which takes effect at the next weekly coordinator epoch.
+
+### When the history reaches the budget
+
+Nothing is pruned, and the budget is fixed in the signed configuration. A
+start whose retained history is over the budget refuses, and the service
+restarts and refuses again. A running validator may go on for a while, but
+any restart, for an upgrade or a reboot, refuses once the history passes the
+budget.
+
+How soon the budget is reached depends on the providers measured:
+- at today's 1,947, about 60 MB a day, so about 19 months after a home starts;
+- at 3,000, about 90 MB a day, about 13 months;
+- at the cap of 4,096, about 120 MB a day, about 9 months.
+
+A home can reach the budget before its approval window ends. When
+`validator history` shows the budget nearing, contact us.
+
+### Attempt ledger caps
+
+Each operator's attempt ledger keeps every trail the validator has measured.
+Nothing prunes it, and its caps last the ledger's whole life. The signed
+configuration fixes them (`evidence_v2.bounds.disk`); the defaults are:
+- 1,310,720 trails;
+- 10,485,760 records;
+- 32 GiB of record bytes;
+- 18 GiB on disk, in at most 10,000 files.
+
+At a cap the ledger refuses new trails or records, and measurement stops.
+
+Our validator runs 8 trails at a time. It adds about 11,600 trails and 53,000
+records a day, with 200 MB of record bytes and 90 MB on disk. At the default
+of 4 trails at a time, expect about half that. A new home at that pace
+reaches:
+- the trail cap after about 7 months;
+- the record byte cap after about 11 months;
+- the record cap after about 13 months;
+- the disk cap after about 14 months.
+
+The trail cap comes first, before a one-year approval window ends.
+`validator history` projects each cap from your own rate. When a cap nears,
+contact us.
 
 ## Monitoring and logs
 
@@ -243,10 +438,11 @@ file that the validator rewrites as it works. Check these together:
 - Diagnostic drop counters do not grow. A quiet error log alone proves
   nothing.
 
-A line beginning `validator steering hold:` means the chain runs a runtime
-this build does not admit. Steering signs nothing until you upgrade, and the
-line names the runtime. Trails, settlement and the audit keep running, and the
-process does not restart itself.
+A `validator steering hold:` line that says this build does not admit the
+chain's runtime names that runtime. Steering signs nothing until you upgrade.
+Trails, settlement and the audit keep running, and the process does not
+restart itself. A hold line about a native epoch gap is covered under
+[Restore after a disk failure](#restore-after-a-disk-failure).
 
 ## Upgrades
 
@@ -276,8 +472,9 @@ the same hotkey:
 2. When the new activation completes, stop the old service and start the new
    one.
 
-Only one home may run at a time. A command that renews a configuration in
-place is planned.
+Only one home may run at a time. The new home starts with an empty history,
+on a filesystem of its own, as [Sizing](#sizing) describes. A command that
+renews a configuration in place is planned.
 
 ## What to ask us for
 

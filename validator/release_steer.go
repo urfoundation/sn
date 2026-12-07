@@ -42,6 +42,9 @@ type ReleaseSteerer struct {
 	headEMA   *HeadEMAStore
 
 	sourceRolePredecessorV2 *releaseSourceRoleWitnessV2
+	// A verified signed restore's receipt (RESTORE.md). Nil admits nothing;
+	// a stale restore admits exactly the one source slot write its owner signed.
+	restoreReceipt *validatorRestoreReceipt
 	// Nil in production, where checkSourceRoleMirrorV2 judges a nonzero
 	// coordinator mirror. Tests set it to run a fixture under a retired rule.
 	sourceRoleMirrorRuleV2 func(context.Context, []byte) error

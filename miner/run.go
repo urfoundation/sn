@@ -81,6 +81,7 @@ Usage:
     provider service (start | stop | restart | status) [--system] [-v...]
     provider service logs [--follow] [--system] [-v...]
     provider update [--check | --status | --on | --off | --auto] [-v...]
+    provider check-release (--probe | --release=<version> --name=<file_name> --file=<path> --sums=<path> [--sig=<path>] [--sigs=<path>]) [-v...]
     provider auth ([<auth_code>] | --user_auth=<user_auth> [--password=<password>]) [-f]
     	[--api_url=<api_url>]
     	[--max-memory=<mem>]
@@ -223,6 +224,13 @@ Options:
     --on                             With update, turn automatic updates on (the default).
     --off                            With update, turn automatic updates off.
     --auto                           With update, one automatic update check, as the service timer runs it.
+    --probe                          With check-release, only say that this provider has the command.
+    --release=<version>              With check-release, the release's version, such as 2026.12.4-1112000000.
+    --name=<file_name>               With check-release, the file's name in the release's SHA256SUMS.
+    --file=<path>                    With check-release, the downloaded file to check.
+    --sums=<path>                    With check-release, the release's SHA256SUMS.
+    --sig=<path>                     With check-release, the release's SHA256SUMS.sig, if it has one.
+    --sigs=<path>                    With check-release, the release's SHA256SUMS.sigs, if it has one.
     -h --help                        Show this help and exit.
     --version                        Show version.
     -v                               Enable verbose mode. Repeat for higher levels:
@@ -410,7 +418,7 @@ func selectedFrontCommand(opts docopt.Opts) string {
 			return ""
 		}
 	}
-	for _, name := range []string{"setup", "status", "doctor", "update"} {
+	for _, name := range []string{"setup", "status", "doctor", "update", "check-release"} {
 		if chosen, _ := opts.Bool(name); chosen {
 			return name
 		}
@@ -473,6 +481,8 @@ func Run(args []string) {
 		os.Exit(doctorCmd(opts, os.Stdout))
 	case "update":
 		os.Exit(updateCmd(opts, os.Stdout, os.Stderr))
+	case "check-release":
+		os.Exit(checkReleaseCmd(opts, os.Stdout, os.Stderr))
 	}
 
 	if proxy, _ := opts.Bool("proxy"); proxy {

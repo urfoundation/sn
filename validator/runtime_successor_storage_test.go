@@ -55,8 +55,9 @@ func runtimeSuccessorStorageTestMetadata(t *testing.T, name string, size int, sh
 // custody storage it decodes keep their shapes. Runtime488 passed this in
 // production on 2026-11-06; runtime490 (2026-11-10), runtime491 (2026-11-16),
 // runtime492 (2026-11-19), runtime493 (2026-11-20), runtime494 (2026-11-23, transaction version 2), runtime495
-// (2026-11-24, transaction version 2) and runtime497 (2026-11-25, transaction version 2) must pass it too, or the
-// reviewed API tuple alone would still leave the validator refusing them.
+// (2026-11-24, transaction version 2), runtime497 (2026-11-25, transaction version 2) and runtime498 (proposed
+// 2026-12-02, SubnetInfoRuntimeApi version 4) must pass it too, or the reviewed API tuple alone would still leave the
+// validator refusing them.
 func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 	for _, runtime := range []struct {
 		name, sha256, hash string
@@ -70,6 +71,7 @@ func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 		{name: "runtime494-metadata.scale.gz.base64", size: 406936, sha256: "a2f8737e3b8acdf7bffbd764c587c5696e7bec9b2453be8d69bcc990306bf093", hash: "0x5378d4cbeebda6a70798f94f6c7ba6a10551bb54ff3506d96902e8b0cac12d3a"},
 		{name: "runtime495-metadata.scale.gz.base64", size: 409264, sha256: "cfebbb78baf01a47a9b0bbd97888b46d07a593594f65ca7df231fa9b1b097343", hash: "0x15e58ecd5d479b0aff4e811f8e108db7b97715c288fe67c7d6fe659708f40ed6"},
 		{name: "runtime497-metadata.scale.gz.base64", size: 409264, sha256: "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecdd4e", hash: "0x9a042e5c8bb2864af87d97cfa6739ad4d3d1a852de901df51e6a8d843bc76451"},
+		{name: "runtime498-metadata.scale.gz.base64", size: 412195, sha256: "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6", hash: "0xe3648787aefc118777ec623e31f42709a28eb9542d839026042f93067bab23eb"},
 	} {
 		t.Run(runtime.name, func(t *testing.T) {
 			metadata := runtimeSuccessorStorageTestMetadata(t, runtime.name, runtime.size, runtime.sha256, runtime.hash)
