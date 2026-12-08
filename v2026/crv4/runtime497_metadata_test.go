@@ -273,7 +273,7 @@ func TestRuntime497SourceSubmissionSignsTransactionVersion2(t *testing.T) {
 			t.Fatal("a transaction-version-1 signature verified as a runtime497 submission")
 		}
 		sign(2)
-		for _, relabel := range []struct{ spec, transaction uint32 }{{497, 1}, {497, 3}, {499, 2}, {498, 2}, {496, 2}, {495, 2}, {494, 2}} {
+		for _, relabel := range []struct{ spec, transaction uint32 }{{497, 1}, {497, 3}, {500, 2}, {499, 2}, {498, 2}, {496, 2}, {495, 2}, {494, 2}} {
 			changed := *prepared
 			source := *prepared.SourceCommitment
 			source.RuntimeSpec, source.TransactionVersion = relabel.spec, relabel.transaction
@@ -291,7 +291,7 @@ func TestRuntime497SourceEncodingAdmitsOnlyTheReviewedTransactionVersion(t *test
 	for _, test := range []struct {
 		spec, transaction uint32
 		ok                bool
-	}{{497, 2, true}, {495, 2, true}, {494, 2, true}, {497, 1, true}, {467, 1, true}, {497, 3, false}, {496, 2, false}, {499, 2, false}, {0, 1, false}} {
+	}{{497, 2, true}, {495, 2, true}, {494, 2, true}, {497, 1, true}, {467, 1, true}, {497, 3, false}, {496, 2, false}, {500, 2, false}, {0, 1, false}} {
 		prepared, _ := sourcePreparedTest(t)
 		prepared.SourceCommitment.RuntimeSpec, prepared.SourceCommitment.TransactionVersion = test.spec, test.transaction
 		if _, _, _, err := preparedSourceEncoding(prepared); (err == nil) != test.ok {
@@ -315,7 +315,7 @@ func TestRuntime497IsAnAdmittedSuccessorAtTransactionVersion2(t *testing.T) {
 	}{
 		{name: "runtime497", version: runtime497TestIdentity},
 		{name: "spec496", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 496, TransactionVersion: 2, StateVersion: 1}, want: "not a successor"},
-		{name: "spec499", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}, want: "not a successor"},
+		{name: "spec500", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1}, want: "not a successor"},
 		{name: "transaction3", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 3, StateVersion: 1}, want: "not a successor"},
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 2, StateVersion: 2}, want: "not a successor"},
 	} {
@@ -363,7 +363,7 @@ func TestRuntime497StakeReadAdmitsOnlyTheReviewedTransactionVersion(t *testing.T
 	}{
 		{version: runtime497TestIdentity, ok: true},
 		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 496, TransactionVersion: 2, StateVersion: 1}},
-		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}},
+		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1}},
 		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 3, StateVersion: 1}},
 	} {
 		fixture := newValidatorStakeCapabilityTestFixture(t)
