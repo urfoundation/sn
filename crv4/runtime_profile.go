@@ -382,6 +382,21 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // consumed metadata interfaces and signed extensions are unchanged, so it is
 // admitted as node-subtensor/498/2/1 at version4 (runtime_transaction_version.go).
 // Pinned in runtime498_metadata_test.go.
+// Runtime499 (subtensor v499, 3efc1d78; Finney from block 9679903, 2026-12-08,
+// :code hash 0x394fd561, the BLAKE2b-256 of the release's srtool Wasm)
+// declares every runtime API at 498's version, SubnetInfoRuntimeApi version4
+// included, and keeps transaction version 2. v498..v499 lets a coldkey release
+// a hotkey nothing refers to (disassociate_hotkey), invalidates pending child
+// keys scheduled before such a release, holds mechanism weight delegates to the
+// hotkey owner policy, and sums stored emission across a Yuma subnet's
+// mechanisms instead of weighting it (a single-mechanism subnet's values are
+// unchanged). Its metadata only appends the disassociate_hotkey call (7/178),
+// the HotkeyDisassociated event (7/176), the HotkeyStillInUse error (7/210) and
+// the HotkeyDisassociatedAt storage, apart from the System Version constant;
+// the runtime API crate and rpc_info sources are untouched. None of it is read
+// here. Its consumed metadata interfaces and signed extensions are unchanged, so
+// it is admitted as node-subtensor/499/2/1 at version4
+// (runtime_transaction_version.go). Pinned in runtime499_metadata_test.go.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
@@ -406,7 +421,7 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		value, err := decodeRuntimeVersionUint("SubnetInfoRuntimeApi", pair[1], 32)
 		if found || err != nil || value != 2 && value != 3 && value != 4 {
-			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498 version4")
+			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499 version4")
 		}
 		if value == 3 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
@@ -416,8 +431,8 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		if value == 4 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
-			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) {
-				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 tuple"), err)
+			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) {
+				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 tuple"), err)
 			}
 		}
 		found = true
