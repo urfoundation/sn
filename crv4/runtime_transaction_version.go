@@ -28,6 +28,11 @@ import "slices"
 // 7/175-177, every call, event and storage item the producer consumes keeps its
 // index and encoding, and the signed-extension set is unchanged. Pinned in
 // runtime498_metadata_test.go.
+// Runtime499 (subtensor v499, 3efc1d78; Finney from block 9679903,
+// 2026-12-08) keeps transaction version 2: it appends the disassociate_hotkey
+// call at 7/178, every call, event and storage item the producer consumes keeps
+// its index and encoding, and the signed-extension set is unchanged. Pinned in
+// runtime499_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or the
 // proposed 496 that was never enacted, stays outside the family until its own
 // review.
@@ -36,6 +41,7 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 495, TransactionVersion: 2, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 497, TransactionVersion: 2, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
