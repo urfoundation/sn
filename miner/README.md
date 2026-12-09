@@ -120,9 +120,18 @@ checks again every five minutes.
   extender for the host. Only a provider without a proxy file runs one.
 - Each proxy slot sends everything through its proxy: its connections to the
   platform, its exit traffic and its gossip. The platform sees the proxy's
-  address, so the slot is placed at the proxy's location. A SOCKS proxy carries
-  TCP only, so a proxy slot's exit refuses UDP and ping, and the slot opens no
-  peer-to-peer connections. It fails the quality probe's HTTP/3 checks.
+  address, so the slot is placed at the proxy's location. The slot's exit
+  refuses ping, and the slot opens no peer-to-peer connections.
+- A proxy slot's exit sends UDP through its proxy's UDP relay (SOCKS5 UDP
+  ASSOCIATE, one association per flow) once the proxy passes a check: it
+  accepts UDP ASSOCIATE and relays a DNS answer. A proxy that refuses UDP
+  ASSOCIATE, whose relay carries nothing, or whose association fails or drops
+  makes the slot TCP only: its exit refuses UDP and never sends it from the
+  host, and the slot fails the quality probe's HTTP/3 checks. The provider logs
+  which, as `provider <n> proxy <host:port>: UDP goes through the proxy` or
+  `... TCP only, no UDP`. It checks a failing proxy again after 10 seconds,
+  doubling up to 30 minutes; a proxy that refuses the command is checked again
+  at the next start.
 - A provider with a proxy file runs no extender. The extender binds and forwards
   on the host, outside the slots' proxies, so no proxy slot runs it. A provider
   without a proxy file runs it in its direct slot.

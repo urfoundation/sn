@@ -1129,6 +1129,19 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		settings.KeyMaterial = providerDeviceKeyMaterial(seed, certPem, keyPem, extenderKeySeed, extenderNode)
 		applyProviderMemoryTarget(settings, self.memoryPlan.DeviceMemoryTargetByteCount)
 		settings.ProviderDialContextSettings = self.testEgressDialer
+		if proxySettings != nil {
+			// the exit's udp through the slot's proxy, where the proxy carries
+			// udp, and nowhere else (proxy_slot_udp.go)
+			var dialContext connect.DialContextFunction
+			if self.testEgressDialer != nil {
+				dialContext = self.testEgressDialer.DialContext
+			}
+			slotUdp := newProxySlotUdp(proxyCtx, proxySettings, self.proxySlotUdpSettings(), dialContext, func(mode proxySlotUdpMode, cause error, retry time.Duration) {
+				reportProxySlotUdp(output, index, proxySettings, mode, cause, retry)
+			})
+			defer slotUdp.close()
+			settings.ProviderDialContextSettings = slotUdp.providerDialContextSettings(self.testEgressDialer)
+		}
 		// the slot's share limits and month's data outlive this run
 		// (provide_share.go); without the folder they last the run
 		if shareDir, err := providerShareStorageDir(proxySettings); err == nil {
