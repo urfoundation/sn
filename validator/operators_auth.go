@@ -14,15 +14,23 @@ import (
 	"strings"
 
 	"github.com/docopt/docopt-go"
+	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/urfoundation/sn/crv4"
 	"github.com/urfoundation/sn/hotkeyauth"
 	"github.com/urfoundation/sn/operatorlist"
 )
 
+// The key every operator list must be signed by; zero is the subnet owner's
+// pinned key (operatorlist.MainnetSigner). Only a test replaces it.
+var operatorListSigner common.Address
+
 // Where auth signs in and where it writes the network JWT.
 type authTarget struct {
-	apiUrl         string
+	apiUrl string
+	// the listed operator's domain, which the hotkey sign-in binds to; empty
+	// for a configured or flag api url with no list entry
+	operator       string
 	jwtPath        string
 	hotkeySeedFile string
 	expectedHotkey [32]byte
@@ -54,7 +62,7 @@ func authTargetFromOpts(ctx context.Context, opts docopt.Opts) (authTarget, erro
 		return authTarget{}, err
 	}
 	listUrl := optString(opts, "--operators-url", operatorlist.DefaultUrl)
-	snapshot, err := operatorlist.Load(ctx, operatorlist.RefreshSettings{Url: listUrl, CachePath: filepath.Join(stateDir, "operators.yml")})
+	snapshot, err := operatorlist.Load(ctx, operatorlist.RefreshSettings{Url: listUrl, CachePath: filepath.Join(stateDir, "operators.yml"), Signer: operatorListSigner, Log: logOperatorLine})
 	if err != nil {
 		return authTarget{}, err
 	}
@@ -62,7 +70,11 @@ func authTargetFromOpts(ctx context.Context, opts docopt.Opts) (authTarget, erro
 	if !ok {
 		return authTarget{}, fmt.Errorf("operator %q is not in the operator list from %s", domain, listUrl)
 	}
-	return authTarget{apiUrl: operator.ApiUrl, jwtPath: filepath.Join(operatorlist.DomainStateDir(stateDir, operator.Domain), "jwt")}, nil
+	// the operator's credentials go only to the endpoints pinned for it
+	if _, err := operatorlist.CheckPin(stateDir, operator, snapshot.Signed); err != nil {
+		return authTarget{}, err
+	}
+	return authTarget{apiUrl: operator.ApiUrl, operator: operator.Domain, jwtPath: filepath.Join(operatorlist.DomainStateDir(stateDir, operator.Domain), "jwt")}, nil
 }
 
 // Production authentication uses only the configured endpoint, key and token
@@ -117,18 +129,19 @@ func authHotkeySeedFile(opts docopt.Opts) string {
 	return expandHome(path)
 }
 
-func hotkeyAuthJwt(ctx context.Context, apiUrl string, seedFile string) (string, error) {
+func hotkeyAuthJwt(ctx context.Context, apiUrl string, operator string, seedFile string) (string, error) {
 	hotkey, err := loadOperatorHotkey(seedFile)
 	if err != nil {
 		return "", err
 	}
-	return hotkeySignInJwt(ctx, apiUrl, hotkey)
+	return hotkeySignInJwt(ctx, apiUrl, operator, hotkey)
 }
 
 // The network JWT of the hotkey's network on the operator, created at the
-// first sign-in.
-func hotkeySignInJwt(ctx context.Context, apiUrl string, hotkey *crv4.Keypair) (string, error) {
-	network, err := hotkeyauth.SignIn(ctx, hotkeyauth.Settings{ApiUrl: apiUrl, Hotkey: hotkey})
+// first sign-in. operator is the listed domain the sign-in binds to, or empty
+// for an api url with no list entry (hotkeyauth.Settings.Operator).
+func hotkeySignInJwt(ctx context.Context, apiUrl string, operator string, hotkey *crv4.Keypair) (string, error) {
+	network, err := hotkeyauth.SignIn(ctx, hotkeyauth.Settings{ApiUrl: apiUrl, Operator: operator, Hotkey: hotkey})
 	if err != nil {
 		return "", err
 	}

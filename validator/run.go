@@ -220,7 +220,8 @@ Options:
     --measurement-only          Measure one operator using the flag options; never steers.
     --all-operators              Measure every operator in the operator list, each with its own state
                                  under <state_dir>/operators/<domain>. Never steers.
-    --operators-url=<url>        Operator list location [default: %[3]s].
+    --operators-url=<url>        Operator list location [default: %[3]s]. Only a list signed by the
+                                 subnet owner's key is taken, never one older than the list held.
     --operators-refresh=<duration>  Operator list refresh interval, a Go duration of at least 1m. Flag
                                  mode refreshes hourly without it; production mode follows the list
                                  only with it. With it, list drift is logged and written to
@@ -474,9 +475,9 @@ func writeAuthJwt(ctx context.Context, opts docopt.Opts, target authTarget, outp
 		if target.expectedHotkey != ([32]byte{}) && hotkey.PublicKey() != target.expectedHotkey {
 			return errors.New("configured authentication hotkey differs from the approved production signer")
 		}
-		byJwt, err = hotkeySignInJwt(ctx, target.apiUrl, hotkey)
+		byJwt, err = hotkeySignInJwt(ctx, target.apiUrl, target.operator, hotkey)
 	} else if hotkeySeedFile := authHotkeySeedFile(opts); hotkeySeedFile != "" {
-		byJwt, err = hotkeyAuthJwt(ctx, target.apiUrl, hotkeySeedFile)
+		byJwt, err = hotkeyAuthJwt(ctx, target.apiUrl, target.operator, hotkeySeedFile)
 	} else {
 		byJwt, err = loginNetworkJwt(ctx, opts, target.apiUrl, output)
 	}

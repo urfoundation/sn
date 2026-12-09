@@ -6,7 +6,10 @@ package miner
 // prints the list with each operator's credential state. Every operator keeps
 // its own state directory, operatorlist.DomainStateDir below the provider
 // state directory, and the list is cached as operators.yml in the provider
-// state directory, so these commands work while ur.xyz is unreachable.
+// state directory, so these commands work while ur.xyz is unreachable. Only a
+// list signed by the subnet owner's key is taken from the network, and an
+// operator's endpoints are pinned in its directory at first use
+// (operatorlist.CheckPin).
 
 import (
 	"context"
@@ -22,6 +25,7 @@ import (
 	"time"
 
 	"github.com/docopt/docopt-go"
+	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/urnetwork/connect"
 
@@ -32,6 +36,16 @@ import (
 )
 
 const defaultOperatorsRefresh = time.Hour
+
+// The key every operator list must be signed by; zero is the subnet owner's
+// pinned key (operatorlist.MainnetSigner). Only a test replaces it.
+var operatorListSigner common.Address
+
+// Where the operator list commands say that a list was refused or a cache is
+// not used.
+func operatorListLog(line string) {
+	fmt.Fprintln(os.Stderr, line)
+}
 
 // Single-operator provide flags that --all-operators replaces (the urls and
 // the provider jwt come from each operator's directory) or that stay
@@ -122,10 +136,11 @@ func operatorListCachePath(base string) string {
 	return filepath.Join(base, "operators.yml")
 }
 
-// One fetch of the list, or the cached copy when the fetch fails.
+// One fetch of the list, or the cached copy when the fetch fails or the
+// fetched list is refused.
 func loadOperatorList(ctx context.Context, opts docopt.Opts, base string) (*operatorlist.Snapshot, error) {
 	operatorsUrl, _ := opts.String("--operators-url")
-	return operatorlist.Load(ctx, operatorlist.RefreshSettings{Url: operatorsUrl, CachePath: operatorListCachePath(base)})
+	return operatorlist.Load(ctx, operatorlist.RefreshSettings{Url: operatorsUrl, CachePath: operatorListCachePath(base), Signer: operatorListSigner, Log: operatorListLog})
 }
 
 func operatorJwtPath(base string, domain string) string {
@@ -185,7 +200,7 @@ func newOperatorSupervisorSettings(opts docopt.Opts) (operatorSupervisorSettings
 	if settings.executable, err = os.Executable(); err != nil {
 		return operatorSupervisorSettings{}, operatorlist.RefreshSettings{}, err
 	}
-	listSettings := operatorlist.RefreshSettings{Url: operatorsUrl, Interval: refresh, CachePath: operatorListCachePath(base)}
+	listSettings := operatorlist.RefreshSettings{Url: operatorsUrl, Interval: refresh, CachePath: operatorListCachePath(base), Signer: operatorListSigner, Log: operatorListLog}
 	return settings, listSettings, nil
 }
 
@@ -255,6 +270,12 @@ func operatorAuth(ctx context.Context, opts docopt.Opts, prompts loginPrompts, o
 	if !ok {
 		return fmt.Errorf("operator %q is not in the operator list (%s); provider operators prints the list", domain, snapshot.Sha256)
 	}
+	// the operator's credentials go only to the endpoints pinned for it
+	if previous, err := operatorlist.CheckPin(base, operator, snapshot.Signed); err != nil {
+		return err
+	} else if previous != nil {
+		fmt.Fprintf(out, "Operator %s moved by the signed operator list (serial %d): api %s to %s\n", operator.Domain, snapshot.Serial, previous.ApiUrl, operator.ApiUrl)
+	}
 	// the domain was validated by the list, so it is safe as a path
 	jwtPath := operatorJwtPath(base, operator.Domain)
 	if !confirmJwtOverwrite(opts, jwtPath) {
@@ -266,7 +287,7 @@ func operatorAuth(ctx context.Context, opts docopt.Opts, prompts loginPrompts, o
 		if err != nil {
 			return err
 		}
-		network, err := hotkeyauth.SignIn(ctx, hotkeyauth.Settings{ApiUrl: operator.ApiUrl, Hotkey: hotkey})
+		network, err := hotkeyauth.SignIn(ctx, hotkeyauth.Settings{ApiUrl: operator.ApiUrl, Operator: operator.Domain, Hotkey: hotkey})
 		if err != nil {
 			return err
 		}
@@ -319,6 +340,11 @@ func printOperators(ctx context.Context, opts docopt.Opts, out io.Writer) error 
 		fmt.Fprintf(out, "source: fetched %s\n", operatorsUrl)
 	}
 	fmt.Fprintf(out, "digest: %s\n", snapshot.Sha256)
+	if snapshot.Signed {
+		fmt.Fprintf(out, "signature: serial %d, signed by the subnet owner's key\n", snapshot.Serial)
+	} else {
+		fmt.Fprintln(out, "signature: none; this is the list cached before operator lists were signed, kept until a signed list arrives")
+	}
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	awaiting := false
 	for _, operator := range snapshot.List.Operators {

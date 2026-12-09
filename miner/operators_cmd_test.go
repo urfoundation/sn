@@ -3,8 +3,10 @@ package miner
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -275,7 +277,8 @@ func TestPrintOperatorsShowsCredentialStateSourceAndDigest(t *testing.T) {
 		"alpha.example  jwt present    https://api.alpha.example  wss://connect.alpha.example\n" +
 		"beta.example   awaiting auth  https://api.beta.example   wss://connect.beta.example\n" +
 		"authenticate an operator awaiting auth with: provider auth --operator=<domain>\n"
-	if want := "source: fetched " + operator.listUrl() + "\ndigest: " + digest + "\n" + table; out.String() != want {
+	signature := fmt.Sprintf("signature: serial %d, signed by the subnet owner's key\n", operator.servedSerial(t))
+	if want := "source: fetched " + operator.listUrl() + "\ndigest: " + digest + "\n" + signature + table; out.String() != want {
 		t.Fatalf("output:\n%s\nwant:\n%s", out.String(), want)
 	}
 
@@ -290,8 +293,77 @@ func TestPrintOperatorsShowsCredentialStateSourceAndDigest(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, fetchedAt); !ok || err != nil {
 		t.Fatalf("cached source line = %q", source)
 	}
-	if want := "digest: " + digest + "\n" + table; rest != want {
+	if want := "digest: " + digest + "\n" + signature + table; rest != want {
 		t.Fatalf("cached output:\n%s\nwant:\n%s", rest, want)
+	}
+}
+
+// A list anyone who can change ur.xyz could write is not taken: unsigned or
+// changed after signing, it is refused, and with no list held there is none.
+func TestOperatorsRefusesAnUnsignedOrTamperedList(t *testing.T) {
+	t.Setenv("URNETWORK_STATE_DIR", t.TempDir())
+	operator := newTestWalletOperator(t, nil)
+	signed := testOperatorListYaml(t, testListedOperator("alpha.example"))
+	opts := parseArgsForTest(t, []string{"operators", "--operators-url=" + operator.listUrl()})
+	for name, raw := range map[string]string{
+		"unsigned": testUnsignedOperatorListYaml(t, testListedOperator("alpha.example")),
+		"tampered": strings.Replace(signed, "https://api.alpha.example", "https://collect.alpha.example", 1),
+	} {
+		operator.setListRaw(raw)
+		if err := printOperators(t.Context(), opts, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "operator list refused") {
+			t.Errorf("%s list: %v", name, err)
+		}
+	}
+}
+
+// A miner updated from a release before signed lists keeps its unsigned
+// cache, says so, and its operators' credentials go only to the endpoints
+// pinned for them.
+func TestOperatorAuthRefusesEndpointsAnUnsignedCacheMoved(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("URNETWORK_STATE_DIR", base)
+	seedPath := writeTestSeedFile(t, testAliceSeedHex)
+	operator := newTestWalletOperator(t, testAliceKeypair(t))
+	pinned := operator.operator("local.example")
+	if _, err := operatorlist.CheckPin(base, pinned, true); err != nil {
+		t.Fatal(err)
+	}
+	moved := pinned
+	moved.ApiUrl = "http://localhost:9"
+	if err := os.WriteFile(operatorListCachePath(base), []byte(testUnsignedOperatorListYaml(t, moved)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	operator.setListOnline(false)
+	var out bytes.Buffer
+	if err := printOperators(t.Context(), parseArgsForTest(t, []string{"operators", "--operators-url=" + operator.listUrl()}), &out); err != nil || !strings.Contains(out.String(), "signature: none; this is the list cached before operator lists were signed") {
+		t.Fatalf("operators: %v\n%s", err, out.String())
+	}
+	opts := parseArgsForTest(t, []string{"auth", "--operator=local.example", "--hotkey_seed_file=" + seedPath, "--operators-url=" + operator.listUrl()})
+	err := operatorAuth(t.Context(), opts, testNoLoginPrompts(t), &bytes.Buffer{})
+	if !errors.Is(err, operatorlist.ErrEndpointsMoved) {
+		t.Fatalf("auth sent credentials to endpoints an unsigned cache moved: %v", err)
+	}
+	if _, err := os.Stat(operatorJwtPath(base, "local.example")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a jwt was written: %v", err)
+	}
+	if requested := operator.requestedChallengeOperators(); len(requested) != 0 {
+		t.Fatalf("the operator was asked for a challenge: %q", requested)
+	}
+}
+
+// The hotkey signs in bound to the operator the list names.
+func TestOperatorAuthBindsTheHotkeySignInToTheListedOperator(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("URNETWORK_STATE_DIR", base)
+	seedPath := writeTestSeedFile(t, testAliceSeedHex)
+	operator := newTestWalletOperator(t, testAliceKeypair(t))
+	operator.setList(t, operator.operator("local.example"))
+	opts := parseArgsForTest(t, []string{"auth", "--operator=local.example", "--hotkey_seed_file=" + seedPath, "--operators-url=" + operator.listUrl()})
+	if err := operatorAuth(t.Context(), opts, testNoLoginPrompts(t), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if requested := operator.requestedChallengeOperators(); len(requested) == 0 || slices.ContainsFunc(requested, func(name string) bool { return name != "local.example" }) {
+		t.Fatalf("challenge requests named %q, want local.example", requested)
 	}
 }
 

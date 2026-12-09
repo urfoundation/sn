@@ -224,10 +224,10 @@ func TestProductionOperatorListObservesOnlyUnpinnedOperators(t *testing.T) {
 	signIns := 0
 	hooks := operatorSupervisorHooks{
 		run: runner.run,
-		signIn: func(_ context.Context, apiUrl string) (string, error) {
+		signIn: func(_ context.Context, operator operatorlist.Operator) (string, error) {
 			signIns++
-			if apiUrl != unpinned.ApiUrl {
-				t.Errorf("signed in to %s", apiUrl)
+			if operator != unpinned {
+				t.Errorf("signed in to %+v", operator)
 			}
 			return "synthetic-network-jwt", nil
 		},
