@@ -121,7 +121,7 @@ type settlement2OwnerCallReview struct {
 }
 
 func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--retry-window 60s..15m]"
+	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--sender ADDRESS [--signature OWNER:0xSIGNATURE ...] | --signing-request] [--retry-window 60s..15m]"
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -141,6 +141,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	flags.StringVar(&artifactHash, "artifact-hash", "", "recordV1Sweep: the committed artifact hash, 0x and 32 bytes of hex")
 	flags.BoolVar(&call.allowUnfunded, "allow-unfunded", false, "assignSurplus with --timelock, schedule step only: schedule while vault2's surplus is short of the amount; the shortfall is recorded, and the call's preflight accepts only the revert InvalidSurplus()")
 	timelocked := settlement2TimelockFlags(flags)
+	signed := settlement2SafeSigningFlags(flags)
 	parsed := flags.Parse(args[1:]) == nil && flags.NArg() == 0
 	set := map[string]bool{}
 	flags.Visit(func(given *flag.Flag) { set[given.Name] = true })
@@ -148,7 +149,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	var settlementOk, safeOk bool
 	call.settlement, settlementOk = poolAddress(settlement)
 	call.governance.safe, safeOk = poolAddress(safe)
-	complete = complete && timelocked(set, &call.governance)
+	complete = complete && timelocked(set, &call.governance) && signed(set, &call.governance)
 	complete = complete && (!call.allowUnfunded || call.function == "assignSurplus" && set["timelock"] && !call.governance.execute)
 	switch call.function {
 	case "assignSurplus":
@@ -162,7 +163,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 		complete = false
 	}
 	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 || *retryWindow < 60*time.Second || *retryWindow > 15*time.Minute {
-		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --retry-window 60s through 15m")
+		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --sender a nonzero 0x address, each --signature OWNER:0x and 65 bytes of hex, and --signing-request with neither; --retry-window 60s through 15m")
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -410,18 +411,13 @@ func reviewSettlement2OwnerCall(ctx context.Context, client *rpcClient, call set
 		return review, ctx.Err()
 	}
 
-	safe, owner, nonce, err := readUpgradeSafe(ctx, chain, call.governance.safe)
+	step, err := reviewSettlement2SafeStep(ctx, chain, call.governance, call.settlement, data, function, args)
 	if err != nil {
 		return result, err
 	}
-	safeTx, ownerTx, execData, err := buildOwnerSafeCall(ctx, chain, call.governance.safe, owner, nonce, call.settlement, data, function, args)
-	if err != nil {
+	if review.Preflight, err = step.preflight(ctx, chain, call.governance.safe); err != nil {
 		return result, err
 	}
-	if err := preflightOwnerCall(ctx, chain, owner, call.governance.safe, execData); err != nil {
-		return result, err
-	}
-	review.Safe, review.SafeTx, review.OwnerTx = &safe, &safeTx, &ownerTx
-	review.Preflight = settlement2UpgradePreflight{Ran: true, Result: "execTransaction from the owner returns true at the head"}
+	review.Safe, review.SafeTx, review.OwnerTx = &step.safe, &step.safeTx, step.ownerTx
 	return review, ctx.Err()
 }

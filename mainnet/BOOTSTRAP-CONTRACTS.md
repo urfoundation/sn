@@ -1235,6 +1235,52 @@ open execution, executed by a stranger (UP-5); the upgrade through a
 timelock only the Safe executes (UP-6); and each refusal (UP-7).
 `register-operator-pool review` still preflights a direct Safe call.
 
+### A Safe with more than one owner
+
+The mainnet Safe is 1-of-1, and its review is unchanged: its owner approves
+by sending `execTransaction`. The reviews also take a Safe with more owners
+(owner decision 2026-12-09, built ahead of any owner change). Such a Safe
+checks exactly its threshold of signatures, in ascending owner order, so
+review then needs:
+
+- `--sender ADDRESS`: the owner who sends `execTransaction`. Sending it is
+  that owner's approval, as for the 1-of-1 owner;
+- `--signature OWNER:0xSIGNATURE`, once for each other owner up to the
+  threshold: that owner's EIP-712 signature of the Safe transaction hash,
+  65 bytes with `v` 27 or 28, made on the owner's own device.
+
+The other owners first get what they sign from `--signing-request`. It prints
+the review with `safe_transaction.typed_data`, the transaction as EIP-712 typed
+data (`eth_signTypedData_v4` and hardware wallets take it), whose hash is
+`safe_tx_hash` and the Safe's own `getTransactionHash`. It prints no
+`owner_transaction`, and nothing is preflighted. Each owner checks the call
+and the nonce on the device and signs, for example with
+`cast wallet sign --ledger --data --from-file typed-data.json`.
+
+```sh
+sn-mainnet owner-call-settlement2 review … --signing-request > request.json
+sn-mainnet owner-call-settlement2 review … --sender "$SENDING_OWNER" \
+  --signature "$OWNER_2:$SIGNATURE_2"
+```
+
+Review recovers each signature from the Safe's hash. It refuses with exit 3,
+before any `owner_transaction` exists:
+
+- no `--sender`, or a sender who is not an owner;
+- a `--signature` naming the sender, a non-owner, or one owner twice;
+- a signature that recovers to anyone but the owner it names, that has `v`
+  other than 27 or 28, or a high `s`;
+- fewer signatures than the threshold. The refusal names the hash to sign;
+- more than the threshold, since the Safe reads exactly the threshold.
+
+Otherwise `owner_transaction` is the sender's `execTransaction` with the
+signatures in owner order. Its `signature` holds them all, and `signers`
+lists each owner as `sender` or `eip712`. Review preflights it from the
+sender. A 1-of-1 Safe refuses `--signature` and `--signing-request`, and a
+`--sender` other than its owner. `mainnet/evm_v2_safe_signatures_test.go`
+covers this on the e2e chain with a 2-of-3 Safe: the timelock schedule
+(MS-1), a direct upgrade (MS-2), and the unchanged 1-of-1 review (MS-3).
+
 ## Capture the flag upgrade
 
 The capture the flag upgrade (`CAPTURETHEFLAG.md` §3.1, §11.2) replaces phase
