@@ -42,8 +42,12 @@ type CensusInput struct {
 // EpochInput is one covered epoch's input to Build.
 type EpochInput struct {
 	Epoch uint64
+	// Rules are the terms of the capture the flag entry in force for the
+	// epoch; the zero value draws by drand alone, with no award cap.
+	Rules Rules
 	// Census is the epoch's committed census, nil when none was committed in
-	// [end(k), end(k) + 600].
+	// [end(k), end(k) + 600]. For a mixed draw its Objects must also hold the
+	// draw secret, which Build publishes with the root's objects.
 	Census *CensusInput
 	// Pulse is the quicknet pulse of DrawRound(Census.Time). It is needed
 	// when the census is canonical, and is otherwise ignored.
@@ -106,25 +110,28 @@ type Ledger struct {
 }
 
 // Build builds the CTF root for epoch e (§4.5, §5). Each covered epoch's
-// committed census, when canonical, is drawn with the pulse of ρ_k; then the
-// walk of §4.5 pays slot amounts, pot shares and pending awards, and the carry
-// coldkey receives the rest, so the total is fundedThrough[e]. Each coldkey's
-// delta is added to its account, and coldkeys without one get new accounts,
-// appended in ascending order. The result depends only on the input.
+// committed census, when canonical under the epoch's rules, is drawn with the
+// pulse of ρ_k, mixed with the census's draw secret for a mixed draw; then
+// the walk of §4.5 pays slot amounts, pot shares and pending awards, each
+// award within the epoch's award cap, and the carry coldkey receives the
+// rest, so the total is fundedThrough[e]. Each coldkey's delta is added to
+// its account, and coldkeys without one get new accounts, appended in
+// ascending order. The result depends only on the input. A mixed draw's
+// secret is among the objects to publish, revealed with the root.
 //
 // Build refuses ErrInput for a missing context or input, ledger.ErrPrevious
 // for previous accounts or state that do not rebuild the previous root,
 // ledger.ErrTotalNotIncreased when fundedThrough[e] does not exceed the
-// previous total, ErrCensusUnavailable for a census object it was not given,
-// ErrPulse for a pulse that does not verify, ErrColdkey for a winner without a
-// coldkey, ledger.ErrFixedInputs for awards that differ from the fixed ones
-// and ErrReturnRolls for returned carry recorded for a last epoch that funded
-// nothing; and the covered-epoch, funding and size errors of the ledger
-// package. A committed census that is not canonical gives no draw, as none
-// would: it is reported in EpochResult.CensusErr, not refused. The census is
-// read in a fixed order, the header, the row chunks, the exclusion object, and
-// an object longer than a canonical census holds ends the reading as not
-// canonical, exactly as Verify reads it.
+// previous total, ErrCensusUnavailable for a census object or draw secret it
+// was not given, ErrPulse for a pulse that does not verify, ErrColdkey for a
+// winner without a coldkey, ledger.ErrFixedInputs for awards that differ from
+// the fixed ones and ErrReturnRolls for returned carry recorded for a last
+// epoch that funded nothing; and the covered-epoch, funding and size errors
+// of the ledger package. A committed census that is not canonical gives no
+// draw, as none would: it is reported in EpochResult.CensusErr, not refused.
+// The census is read in a fixed order, the header, the row chunks, the
+// exclusion object, the draw secret, and an object longer than a canonical
+// census holds ends the reading as not canonical, exactly as Verify reads it.
 func Build(ctx context.Context, in BuildInput) (*Ledger, error) {
 	if ctx == nil {
 		return nil, ErrInput
@@ -196,7 +203,7 @@ func Build(ctx context.Context, in BuildInput) (*Ledger, error) {
 				}
 			}
 		}
-		e, err := w.step(input.Epoch, &funding[i], &input.Recycled, drawn.draw, func(winner *Winner) [32]byte { return input.Coldkeys[winner.ClientID] })
+		e, err := w.step(input.Epoch, &funding[i], &input.Recycled, drawn.draw, func(winner *Winner) [32]byte { return input.Coldkeys[winner.ClientID] }, &input.Rules.AwardCap)
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +318,9 @@ type epochDraw struct {
 	censusErr   error
 	round       uint64
 	randomness  [32]byte
-	draw        *Draw
+	// mixed reports a mixed draw, of decoded's draw secret.
+	mixed bool
+	draw  *Draw
 }
 
 func (d *epochDraw) report(e *EpochResult) {
@@ -321,11 +330,19 @@ func (d *epochDraw) report(e *EpochResult) {
 	}
 	if d.draw != nil {
 		e.Drawn, e.Round, e.Randomness, e.Seed, e.Bound = true, d.round, d.randomness, d.draw.Seed, d.draw.Bound
+		if d.mixed {
+			e.Mixed, e.Secret = true, [32]byte(d.decoded.Secret)
+		}
 	}
 }
 
 // buildDraw decodes an epoch's committed census from its input and, when it
-// is canonical, draws it.
+// is canonical under the epoch's rules, draws it. Every census object read,
+// a mixed draw's secret included, joins objects, the root's to publish; one
+// longer than a canonical census holds joins them too, so that an auditor
+// can read why the census gives no draw. The census objects were published
+// before the commitment, so for them this publishes nothing new; the secret
+// is published only here.
 func buildDraw(in *BuildInput, input *EpochInput, poolID uint64, objects ledger.Objects) (*epochDraw, error) {
 	d := &epochDraw{}
 	c := input.Census
@@ -334,17 +351,18 @@ func buildDraw(in *BuildInput, input *EpochInput, poolID uint64, objects ledger.
 	}
 	hash := c.Hash
 	d.census, d.censusBlock = &hash, c.Block
-	census, invalid, err := readCensus(c.Hash, in.NoID, input.Epoch, func(ref ledger.Ref, limit int) ([]byte, bool, error) {
+	census, invalid, err := readCensus(c.Hash, in.NoID, input.Epoch, input.Rules.Mixed, func(ref ledger.Ref, limit int) ([]byte, bool, error) {
 		data, ok := c.Objects[ref]
 		switch {
 		case !ok && ref == emptyRef:
 			return []byte{}, false, nil
 		case !ok || ledger.RefOf(data) != ref:
 			return nil, false, fmt.Errorf("%w: epoch %d %v", ErrCensusUnavailable, input.Epoch, ref)
-		case len(data) > limit:
-			return nil, true, nil
 		}
 		objects[ref] = data
+		if len(data) > limit {
+			return nil, true, nil
+		}
 		return data, false, nil
 	})
 	if err != nil {
@@ -362,8 +380,8 @@ func buildDraw(in *BuildInput, input *EpochInput, poolID uint64, objects ledger.
 	if err := input.Pulse.Verify(); err != nil {
 		return nil, err
 	}
-	d.randomness = input.Pulse.Randomness()
-	d.draw = DrawCensus(d.decoded.Candidates, Seed(in.ChainID, in.Netuid, poolID, input.Epoch, c.Hash, d.randomness), input.Bound)
+	d.randomness, d.mixed = input.Pulse.Randomness(), input.Rules.Mixed
+	d.draw = DrawCensus(d.decoded.Candidates, drawSeed(in.ChainID, in.Netuid, poolID, input.Epoch, c.Hash, d.randomness, d.decoded, d.mixed), input.Bound)
 	return d, nil
 }
 

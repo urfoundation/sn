@@ -236,7 +236,7 @@ func TestCensusHeaderCanonical(t *testing.T) {
 		{"key order", replace(`"no_id":1,"pool_id":4294967297`, `"pool_id":4294967297,"no_id":1`), ErrCensusNotCanonical},
 		{"null rows", replace(`"rows":[`+refList(objects.Rows)+`]`, `"rows":null`), ErrCensusNull},
 		{"null samples", replace(`"excused_samples":[3,4]`, `"excused_samples":null`), ErrCensusNull},
-		{"schema", replace(CensusSchema, "urnetwork-ctf-census-v2"), ErrCensusSchema},
+		{"schema", replace(CensusSchema, "urnetwork-ctf-census-v3"), ErrCensusSchema},
 		{"pool", replace(`"pool_id":4294967297`, `"pool_id":4294967298`), ErrCensusPool},
 		{"operator at 2^32", replace(`"no_id":1,"pool_id":4294967297`, `"no_id":4294967296,"pool_id":8589934592`), ErrCensusPool},
 		{"countries", replace(CountriesRef.String(), ledger.RefOf([]byte("ad")).String()), ErrCensusCountries},

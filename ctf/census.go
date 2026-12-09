@@ -14,8 +14,16 @@ import (
 )
 
 const (
-	// CensusSchema names the census header format (§4.3).
+	// CensusSchema names the census header format (§4.3) of a draw seeded by
+	// drand alone.
 	CensusSchema = "urnetwork-ctf-census-v1"
+	// CensusSchemaMixed names the census header format of a mixed draw
+	// (CAPTURETHEFLAG-DRAW-MIX.md): the v1 header and, last, "secret", the
+	// reference of the operator's draw secret, which the census commitment
+	// therefore binds before the drand round exists.
+	CensusSchemaMixed = "urnetwork-ctf-census-v2"
+	// DrawSecretBytes is the size of a draw secret object.
+	DrawSecretBytes = 32
 	// CensusRowBytes is the size of a census row: role(1) ‖ country(2) ‖
 	// unit(32) ‖ unit family(1) ‖ client_id(16).
 	CensusRowBytes = 52
@@ -43,8 +51,16 @@ var (
 	// ErrCensusNotCanonical is returned when re-encoding the decoded census
 	// header does not reproduce its bytes.
 	ErrCensusNotCanonical = errors.New("ctf: census header is not canonical")
-	// ErrCensusSchema is returned for a census schema other than CensusSchema.
-	ErrCensusSchema = errors.New("ctf: census header schema is not " + CensusSchema)
+	// ErrCensusSchema is returned for a census schema other than CensusSchema
+	// and CensusSchemaMixed.
+	ErrCensusSchema = errors.New("ctf: census header schema is not " + CensusSchema + " or " + CensusSchemaMixed)
+	// ErrCensusRules is returned for a committed census whose schema is not
+	// the one its epoch's rules draw: a census without a draw secret for a
+	// mixed draw, or one with a draw secret for a draw by drand alone.
+	ErrCensusRules = errors.New("ctf: census schema is not the epoch's draw rules'")
+	// ErrDrawSecret is returned for a draw secret that is not DrawSecretBytes
+	// long.
+	ErrDrawSecret = errors.New("ctf: the draw secret is not 32 bytes")
 	// ErrCensusNull is returned for a census header with null in place of a list.
 	ErrCensusNull = errors.New("ctf: census header has null")
 	// ErrCensusPool is returned for a census whose pool_id is not 2^32 +
@@ -160,6 +176,12 @@ type Census struct {
 	ExcusedSamples []uint16
 	// Excluded are the exclusion counts, by country, role and reason.
 	Excluded []Exclusion
+	// Secret is the operator's draw secret of a mixed draw, DrawSecretBytes
+	// that nobody else can compute, and nil for a draw by drand alone. Its
+	// census header (CensusSchemaMixed) names it by reference; the secret
+	// object itself is published only once the commitment is final, with the
+	// root that covers the epoch (CAPTURETHEFLAG-DRAW-MIX.md).
+	Secret []byte
 }
 
 // CensusObjects is an encoded census.
@@ -176,6 +198,10 @@ type CensusObjects struct {
 	// Objects holds the header, the row chunks, the exclusion object and the
 	// countries object, by reference. Publish them before the commitment.
 	Objects ledger.Objects
+	// Secret is the draw secret's reference, which the header names, and nil
+	// for a draw by drand alone. The secret object is not in Objects: keep it
+	// private until the commitment is final, then publish it with the root.
+	Secret *ledger.Ref
 }
 
 // CensusHeader is a decoded census header.
@@ -188,6 +214,9 @@ type CensusHeader struct {
 	Candidates     uint64
 	ExcusedSamples []uint16
 	Excluded       ledger.Ref
+	// Secret is the draw secret's reference, for CensusSchemaMixed, and nil
+	// for CensusSchema.
+	Secret *ledger.Ref
 }
 
 func compareCandidates(a, b *Candidate) int {
@@ -266,10 +295,15 @@ func checkSamples(samples []uint16) error {
 // the excused samples and the exclusion counts, and refuses a census that
 // would not decode: a row, sample or count that is not valid, a client twice
 // in one role, a unit with two families, or an operator id at or above 2^32.
-// The candidates of a unit may list different countries.
+// The candidates of a unit may list different countries. A census with a
+// draw secret is encoded as CensusSchemaMixed, naming the secret by
+// reference; the secret object is left out of Objects (CensusObjects.Secret).
 func EncodeCensus(c *Census) (*CensusObjects, error) {
 	if c.NoID >= PoolIDBase {
 		return nil, fmt.Errorf("%w: operator %d is not below 2^32", ErrInput, c.NoID)
+	}
+	if c.Secret != nil && len(c.Secret) != DrawSecretBytes {
+		return nil, fmt.Errorf("%w: %d bytes", ErrDrawSecret, len(c.Secret))
 	}
 	rows := slices.Clone(c.Candidates)
 	slices.SortFunc(rows, func(a, b Candidate) int { return compareCandidates(&a, &b) })
@@ -303,6 +337,10 @@ func EncodeCensus(c *Census) (*CensusObjects, error) {
 	}
 	for i, s := range samples {
 		raw.ExcusedSamples[i] = uint64(s)
+	}
+	if c.Secret != nil {
+		secret := ledger.RefOf(c.Secret)
+		raw.Schema, raw.Secret, out.Secret = CensusSchemaMixed, secret.String(), &secret
 	}
 	out.Header = raw.appendJSON(nil)
 	if len(out.Header) > ledger.MaxHeaderBytes {
@@ -391,12 +429,15 @@ type censusHeaderJSON struct {
 	Candidates     uint64   `json:"candidates"`
 	ExcusedSamples []uint64 `json:"excused_samples"`
 	Excluded       string   `json:"excluded"`
+	// Secret is written for CensusSchemaMixed only, and always for it.
+	Secret string `json:"secret"`
 }
 
 // appendJSON writes the canonical form: compact, keys in this order,
-// integers as JSON numbers, strings unescaped. A header whose strings would
-// need escaping fails the schema or reference rules, so the bytes accepted
-// are exactly the canonical JSON.
+// integers as JSON numbers, strings unescaped, and "secret" last exactly
+// when the schema is CensusSchemaMixed. A header whose strings would need
+// escaping fails the schema or reference rules, so the bytes accepted are
+// exactly the canonical JSON.
 func (h *censusHeaderJSON) appendJSON(b []byte) []byte {
 	b = append(b, `{"schema":"`...)
 	b = append(b, h.Schema...)
@@ -427,14 +468,19 @@ func (h *censusHeaderJSON) appendJSON(b []byte) []byte {
 	}
 	b = append(b, `,"excluded":"`...)
 	b = append(b, h.Excluded...)
+	if h.Schema == CensusSchemaMixed {
+		b = append(b, `","secret":"`...)
+		b = append(b, h.Secret...)
+	}
 	return append(b, `"}`...)
 }
 
-// DecodeCensusHeader decodes a canonical census header (§4.3). It decodes
-// with unknown fields refused, refuses trailing bytes, and requires that
-// re-encoding reproduce the input; then it checks the schema, that no list is
-// null, the pool id, the countries reference, the excused samples and every
-// reference.
+// DecodeCensusHeader decodes a canonical census header (§4.3), of either
+// schema. It decodes with unknown fields refused, refuses trailing bytes, and
+// requires that re-encoding reproduce the input, so a v1 header has no
+// "secret" and a v2 header has one; then it checks the schema, that no list
+// is null, the pool id, the countries reference, the excused samples and
+// every reference.
 func DecodeCensusHeader(data []byte) (*CensusHeader, error) {
 	if len(data) > ledger.MaxHeaderBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrCensusTooLarge, len(data))
@@ -451,7 +497,7 @@ func DecodeCensusHeader(data []byte) (*CensusHeader, error) {
 	if !bytes.Equal(raw.appendJSON(nil), data) {
 		return nil, ErrCensusNotCanonical
 	}
-	if raw.Schema != CensusSchema {
+	if raw.Schema != CensusSchema && raw.Schema != CensusSchemaMixed {
 		return nil, ErrCensusSchema
 	}
 	if raw.Rows == nil || raw.ExcusedSamples == nil {
@@ -480,6 +526,13 @@ func DecodeCensusHeader(data []byte) (*CensusHeader, error) {
 	if h.Excluded, err = ledger.ParseRef(raw.Excluded); err != nil {
 		return nil, err
 	}
+	if raw.Schema == CensusSchemaMixed {
+		secret, err := ledger.ParseRef(raw.Secret)
+		if err != nil {
+			return nil, err
+		}
+		h.Secret = &secret
+	}
 	return h, nil
 }
 
@@ -488,7 +541,11 @@ func DecodeCensusHeader(data []byte) (*CensusHeader, error) {
 // (DecodeCensusHeader), the rows (DecodeCensusRows), their count and the
 // exclusion counts (DecodeExclusions). An object missing from objects gives
 // ErrCensusUnavailable, except the empty object, which needs no bytes; any
-// other error means the census is not canonical.
+// other error means the census is not canonical. The draw secret of a mixed
+// census is published only with its root, so it may be missing: the census
+// then has none, and when objects hold it, it must be DrawSecretBytes long.
+// It reads either schema whatever the epoch's rules; Build and Verify read
+// through readCensus, which holds a census to its rules.
 func DecodeCensus(header []byte, objects ledger.Objects) (*Census, error) {
 	h, err := DecodeCensusHeader(header)
 	if err != nil {
@@ -513,7 +570,19 @@ func DecodeCensus(header []byte, objects ledger.Objects) (*Census, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeCensusObjects(h, chunks, excluded)
+	census, err := decodeCensusObjects(h, chunks, excluded)
+	if err != nil {
+		return nil, err
+	}
+	if h.Secret != nil {
+		if data, ok := objects[*h.Secret]; ok || *h.Secret == emptyRef {
+			if len(data) != DrawSecretBytes {
+				return nil, fmt.Errorf("%w: %d bytes", ErrDrawSecret, len(data))
+			}
+			census.Secret = data
+		}
+	}
+	return census, nil
 }
 
 const (
@@ -528,13 +597,16 @@ const (
 type censusGetter func(ref ledger.Ref, limit int) (data []byte, oversize bool, err error)
 
 // readCensus reads the census committed as hash for operator noID's epoch,
-// in one order: the header, then each row chunk, then the exclusion object.
-// It returns the census; or, with a nil census, invalid, why the committed
-// census is not canonical: a header that is not, one for another pool or
-// epoch, or an object longer than any canonical census holds, each of which
-// ends the reading; or get's error. Build and Verify both read through it, so
-// they agree on every census whose objects match their references.
-func readCensus(hash ledger.Ref, noID, epoch uint64, get censusGetter) (census *Census, invalid error, err error) {
+// drawn mixed or by drand alone as its rules say, in one order: the header,
+// then each row chunk, then the exclusion object, then, for a mixed draw,
+// the draw secret. It returns the census; or, with a nil census, invalid, why
+// the committed census is not canonical: a header that is not, one for
+// another pool or epoch, one of the other schema than the rules draw, or an
+// object longer than any canonical census holds, each of which ends the
+// reading, or a draw secret that is not DrawSecretBytes long; or get's
+// error. Build and Verify both read through it, so they agree on every census
+// whose objects match their references.
+func readCensus(hash ledger.Ref, noID, epoch uint64, mixed bool, get censusGetter) (census *Census, invalid error, err error) {
 	header, oversize, err := get(hash, ledger.MaxHeaderBytes)
 	if err != nil {
 		return nil, nil, err
@@ -548,6 +620,9 @@ func readCensus(hash ledger.Ref, noID, epoch uint64, get censusGetter) (census *
 	}
 	if h.NoID != noID || h.Epoch != epoch {
 		return nil, fmt.Errorf("%w: no_id %d epoch %d, committed for %d epoch %d", ErrCensusEpoch, h.NoID, h.Epoch, noID, epoch), nil
+	}
+	if (h.Secret != nil) != mixed {
+		return nil, fmt.Errorf("%w: a draw secret %t, a mixed draw %t", ErrCensusRules, h.Secret != nil, mixed), nil
 	}
 	chunks := make([][]byte, len(h.Rows))
 	for j, ref := range h.Rows {
@@ -565,8 +640,18 @@ func readCensus(hash ledger.Ref, noID, epoch uint64, get censusGetter) (census *
 	if oversize {
 		return nil, fmt.Errorf("%w: over %d bytes", ErrExcluded, exclusionLimit), nil
 	}
-	census, invalid = decodeCensusObjects(h, chunks, excluded)
-	return census, invalid, nil
+	if census, invalid = decodeCensusObjects(h, chunks, excluded); invalid != nil || h.Secret == nil {
+		return census, invalid, nil
+	}
+	secret, oversize, err := get(*h.Secret, DrawSecretBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	if oversize || len(secret) != DrawSecretBytes {
+		return nil, fmt.Errorf("%w: %v", ErrDrawSecret, *h.Secret), nil
+	}
+	census.Secret = secret
+	return census, nil, nil
 }
 
 // decodeCensusObjects decodes a census whose header h decoded, from its row

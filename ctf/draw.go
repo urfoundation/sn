@@ -19,6 +19,9 @@ import (
 const (
 	// DrawDomain is the domain of the draw's seed (§4.4).
 	DrawDomain = "urnetwork/ctf-draw/v1"
+	// MixedDrawDomain is the domain of a mixed draw's seed
+	// (CAPTURETHEFLAG-DRAW-MIX.md).
+	MixedDrawDomain = "urnetwork/ctf-draw/v2"
 	// DrawDelay is the least time, in seconds, from the census commitment's
 	// block to the drand round that seeds the draw (§4.4).
 	DrawDelay = 60
@@ -113,6 +116,37 @@ func Seed(chainID uint64, netuid uint16, poolID, epoch uint64, censusHash ledger
 	b = append(b, censusHash[:]...)
 	b = append(b, randomness[:]...)
 	return keccak(b)
+}
+
+// SeedMixed returns a mixed draw's σ_k = keccak256("urnetwork/ctf-draw/v2" ‖
+// chain_id:u64 ‖ netuid:u16 ‖ pool_id:u64 ‖ k:u64 ‖ censusHash ‖ rand_k ‖
+// secret_k), integers big-endian: Seed's input and the operator's draw
+// secret, which censusHash commits by reference
+// (CAPTURETHEFLAG-DRAW-MIX.md). The seed is unpredictable while either
+// rand_k or secret_k is: whoever knows drand's round early still lacks the
+// secret, and the operator, which holds the secret, committed it before the
+// round existed.
+func SeedMixed(chainID uint64, netuid uint16, poolID, epoch uint64, censusHash ledger.Ref, randomness, secret [32]byte) [32]byte {
+	b := make([]byte, 0, len(MixedDrawDomain)+8+2+8+8+32+32+32)
+	b = append(b, MixedDrawDomain...)
+	b = binary.BigEndian.AppendUint64(b, chainID)
+	b = binary.BigEndian.AppendUint16(b, netuid)
+	b = binary.BigEndian.AppendUint64(b, poolID)
+	b = binary.BigEndian.AppendUint64(b, epoch)
+	b = append(b, censusHash[:]...)
+	b = append(b, randomness[:]...)
+	b = append(b, secret[:]...)
+	return keccak(b)
+}
+
+// drawSeed is an epoch's seed under its rules: SeedMixed with the census's
+// draw secret for a mixed draw, else Seed. readCensus has held the census to
+// the rules, so a mixed census has its secret.
+func drawSeed(chainID uint64, netuid uint16, poolID, epoch uint64, censusHash ledger.Ref, randomness [32]byte, census *Census, mixed bool) [32]byte {
+	if mixed {
+		return SeedMixed(chainID, netuid, poolID, epoch, censusHash, randomness, [32]byte(census.Secret))
+	}
+	return Seed(chainID, netuid, poolID, epoch, censusHash, randomness)
 }
 
 // Ticket returns a unit's ticket in its draw, keccak256(σ_k ‖ role:u8 ‖

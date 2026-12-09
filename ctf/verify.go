@@ -129,9 +129,15 @@ type CensusCommitment struct {
 	Time uint64
 }
 
-// EpochFacts are what the chain says of a covered epoch.
+// EpochFacts are what the chain says of a covered epoch, and the terms of the
+// signed amendment entry in force for it.
 type EpochFacts struct {
-	// Census is the committed census, nil when ctfCensus(n, k) is zero.
+	// Rules are the terms of the capture the flag entry in force for the
+	// epoch; the zero value draws by drand alone, with no award cap.
+	Rules Rules
+	// Census is the committed census, nil when ctfCensus(n, k) is zero. A
+	// mixed draw's census names its draw secret, which the auditor fetches
+	// like any other published object.
 	Census *CensusCommitment
 	// Pulse is the quicknet pulse of DrawRound(Census.Time), from the chain's
 	// Drand pallet or any relay. It is needed when the committed census is
@@ -662,7 +668,7 @@ func (v *verifier) epochs(h *Header, p uint64) ([]protocol.LedgerDelta, error) {
 		}
 		e, err := w.step(entry.Epoch, &funding[i], &facts.Recycled, drawn.draw, func(winner *Winner) [32]byte {
 			return coldkeys[SlotIndex(winner.Country.Index(), winner.Role, winner.Rank)]
-		})
+		}, &facts.Rules.AwardCap)
 		if err != nil {
 			return nil, err
 		}
@@ -682,8 +688,9 @@ func (v *verifier) epochs(h *Header, p uint64) ([]protocol.LedgerDelta, error) {
 	return deltas, nil
 }
 
-// draw runs §8 checks 1 and 2 for a covered epoch and, for a canonical
-// committed census, its draw.
+// draw runs §8 checks 1 and 2 for a covered epoch and, for a committed
+// census canonical under the epoch's rules, its draw: for a mixed draw, from
+// the draw secret the census commits, fetched as any published object.
 func (v *verifier) draw(entry *HeaderEpoch, facts *EpochFacts) (*epochDraw, error) {
 	d := &epochDraw{}
 	c := facts.Census
@@ -702,7 +709,7 @@ func (v *verifier) draw(entry *HeaderEpoch, facts *EpochFacts) (*epochDraw, erro
 	d.census, d.censusBlock = &hash, c.Block
 	// The census decides the draw only from bytes that match their
 	// references, read as Build reads them.
-	census, invalid, err := readCensus(c.Hash, v.in.NoID, entry.Epoch, v.censusObject)
+	census, invalid, err := readCensus(c.Hash, v.in.NoID, entry.Epoch, facts.Rules.Mixed, v.censusObject)
 	if err != nil {
 		return nil, err
 	}
@@ -724,14 +731,14 @@ func (v *verifier) draw(entry *HeaderEpoch, facts *EpochFacts) (*epochDraw, erro
 	if err := facts.Pulse.Verify(); err != nil {
 		return nil, err
 	}
-	d.randomness = facts.Pulse.Randomness()
+	d.randomness, d.mixed = facts.Pulse.Randomness(), facts.Rules.Mixed
 	var bound map[[16]byte]bool
 	if v.in.Heads != nil {
 		if bound, err = v.in.Heads.HeadBindings(v.ctx, entry.Epoch); err != nil {
 			return nil, err
 		}
 	}
-	d.draw = DrawCensus(d.decoded.Candidates, Seed(v.in.ChainID, v.in.Netuid, PoolID(v.in.NoID), entry.Epoch, c.Hash, d.randomness), bound)
+	d.draw = DrawCensus(d.decoded.Candidates, drawSeed(v.in.ChainID, v.in.Netuid, PoolID(v.in.NoID), entry.Epoch, c.Hash, d.randomness, d.decoded, d.mixed), bound)
 	return d, nil
 }
 

@@ -432,6 +432,9 @@ member     = in each winning unit, the candidate with the smallest keccak256(σ_
   existed. Block producers cannot bias drand. A second commitment is refused.
 - **Withholding gains nothing.** An operator that withholds its commitment gets no draw, and everything
   carries forward (§4.7).
+- **A second source, from version 3.** Under a version 3 amendment entry the census also commits the
+  operator's draw secret, which the seed mixes with `rand_k`, so the draw no longer rests on drand alone;
+  and each award is capped. `CAPTURETHEFLAG-DRAW-MIX.md` gives the rules and the line.
 
 ### 4.5 Amounts
 
