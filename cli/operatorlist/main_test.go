@@ -87,14 +87,14 @@ func readList(t testing.TB, path string) string {
 func TestMessagePrintsTheLineAndTheCommands(t *testing.T) {
 	h := newHarness(t)
 	path := writeList(t, listFile)
-	out, err := h.run("message", "--in="+path, "--ledger-path=m/44'/60'/11'/0/0")
+	out, err := h.run("message", "--in="+path, "--ledger-path=m/44'/60'/0'/0/0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		listLine,
 		"the key is " + h.signer.Hex(),
-		`cast wallet sign --ledger --mnemonic-derivation-path "m/44'/60'/11'/0/0" "` + listLine + `"`,
+		`cast wallet sign --ledger --mnemonic-derivation-path "m/44'/60'/0'/0/0" "` + listLine + `"`,
 		"go run ./cli/operatorlist attach --in=" + path + " --serial=1 --signature=0x...",
 	} {
 		if !strings.Contains(out, want) {

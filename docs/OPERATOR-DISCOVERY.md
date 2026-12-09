@@ -683,8 +683,9 @@ netuid 0 if necessary.
 - **Signing:** like `price.yml` ([DEPOSIT-PRICES.md](../mainnet/DEPOSIT-PRICES.md) step 4), with `cli/operatorlist`,
   which holds no key:
   1. Edit `operators.yml`.
-  2. `go run ./cli/operatorlist message --in=operators.yml --ledger-path="m/44'/60'/11'/0/0"` prints the line and the
-     `cast wallet sign --ledger` command. The serial defaults to one more than the file's; a lower one is refused.
+  2. `go run ./cli/operatorlist message --in=operators.yml --ledger-path="<the owner key's derivation path>"` prints the
+     line and the `cast wallet sign --ledger` command. The owner supplies the path, which the tool does not hold. The
+     serial defaults to one more than the file's; a lower one is refused.
   3. Run the printed `cast` command on the Ledger that holds the pinned key. Approve only if the device shows exactly the
      printed line.
   4. `go run ./cli/operatorlist attach --in=operators.yml --serial=N --signature=0x…`, then
