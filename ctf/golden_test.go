@@ -288,7 +288,7 @@ func TestLoneWinnerStays(t *testing.T) {
 	for k := uint64(1); k <= 200; k++ {
 		owed := w.owed
 		f := sum(owed, u(exampleFresh))
-		e, err := w.step(k, &f, &owed, draw, winnerKey)
+		e, err := w.step(k, &f, &owed, draw, winnerKey, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

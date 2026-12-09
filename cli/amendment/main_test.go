@@ -49,12 +49,17 @@ const testCarry = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 const castTimeout = 2 * time.Minute
 
 // extendersLine and ctfLine are written out here, not built by the package, so the
-// tool is held to the lines the design gives.
+// tool is held to the lines the design gives. ctfLine is version 3, the capture the
+// flag line the tool signs; ctfV2Line is version 2, which it refuses to sign.
 func extendersLine(noID, epoch uint64) string {
 	return fmt.Sprintf("UR settlement amendment v1: chain 964, sn 25, no %d, from epoch %d, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes", noID, epoch)
 }
 
 func ctfLine(noID, epoch uint64) string {
+	return fmt.Sprintf("UR settlement amendment v3: chain 964, sn 25, no %d, from epoch %d, capture the flag, ctf pool %d, carry %s, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha", noID, epoch, 1<<32+noID, testCarry)
+}
+
+func ctfV2Line(noID, epoch uint64) string {
 	return fmt.Sprintf("UR settlement amendment v2: chain 964, sn 25, no %d, from epoch %d, capture the flag, ctf pool %d, carry %s, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census", noID, epoch, 1<<32+noID, testCarry)
 }
 
@@ -717,6 +722,40 @@ func writeKeyFile(t testing.TB, key *ecdsa.PrivateKey) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A version 2 line is not signed: message, attach and sign refuse it and leave the
+// file as it was, while verify still reads a file that holds one.
+func TestAVersion2LineIsRefused(t *testing.T) {
+	h := newHarness(t)
+	path := writeAmendments(t, launchFile)
+	line := ctfV2Line(1, 8)
+	for name, args := range map[string][]string{
+		"message": {"message", "--in=" + path, "--line=" + line, "--current-epoch=7"},
+		"attach":  {"attach", "--in=" + path, "--line=" + line, "--current-epoch=7", "--signature=" + h.sign(t, line)},
+		"sign":    {"sign", "--in=" + path, "--line=" + line, "--current-epoch=7", "--key-file=" + writeKeyFile(t, h.key)},
+	} {
+		out, err := h.run(args...)
+		if err == nil || !strings.Contains(err.Error(), "version 2 line is not signed") {
+			t.Fatalf("%s: %q, %v", name, out, err)
+		}
+		if readAmendments(t, path) != launchFile {
+			t.Fatalf("%s changed the file", name)
+		}
+	}
+	// A file signed outside the tool with a version 2 entry still verifies.
+	entry, err := amendment.ParseLine(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := entry.Sign(h.key); err != nil {
+		t.Fatal(err)
+	}
+	signature := "0x" + hex.EncodeToString(entry.Signature)
+	written := writeAmendments(t, launchFile+"signed_amendments:\n"+entryText(line, signature))
+	if out, err := h.run("verify", "--in="+written, "--current-epoch=8"); err != nil || !strings.Contains(out, "no 1, capture the flag: the entry from epoch 8 applies.") {
+		t.Fatal(out, err)
+	}
 }
 
 // sign signs with a key held in a file, only the pinned signer's, and attaches the

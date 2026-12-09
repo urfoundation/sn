@@ -55,9 +55,10 @@ Ledger: message prints what to sign, and attach adds the signature.
       Checks the line and prints it with the cast command that signs it on the Ledger.
       PATH is the owner key's derivation path, which this tool does not hold; without
       it the printed command has a blank to fill in. It refuses what attach would
-      refuse, so nobody signs it: a line that is not an amendment, one for a
-      deployment with no pinned signer, one at or before the newest entry of its kind
-      for its operator, and one whose first epoch has started.
+      refuse, so nobody signs it: a line that is not an amendment, a version 2 line
+      (version 3 replaces it), one for a deployment with no pinned signer, one at or
+      before the newest entry of its kind for its operator, and one whose first epoch
+      has started.
 
   amendment attach --in=amendments.yml --line=LINE --signature=0x... (--current-epoch=N | --rpc=URL)
       Adds the signed entry after the last one in signed_amendments, leaving every
@@ -74,9 +75,9 @@ Ledger: message prints what to sign, and attach adds the signature.
       Parses strictly and verifies every entry. With the current epoch it says which
       entries apply now.
 
-LINE is the amendment's exact line, quoted for the shell. Version 2, for example:
+LINE is the amendment's exact line, quoted for the shell. Version 3, for example:
 
-  UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the flag, ctf pool 4294967297, carry 0x..., shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census
+  UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x..., shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
 
 N is the current epoch. URL is an EVM RPC endpoint for chain 964, from which the
 current epoch is read. An amendment is signed before its first epoch starts, so the
@@ -375,7 +376,9 @@ type draft struct {
 
 // loadDraft checks the line against the file and the chain before anyone signs it. It
 // refuses a first epoch that has started: an amendment is signed before its first
-// epoch starts, so that no reader has decided an epoch under other rules.
+// epoch starts, so that no reader has decided an epoch under other rules. It refuses
+// a version 2 line too: version 3 replaces it, with a draw that does not rest on drand
+// alone and an award cap (CAPTURETHEFLAG-DRAW-MIX.md).
 func loadDraft(ctx context.Context, opts *options, deps dependencies) (*draft, error) {
 	if opts.in == "" {
 		return nil, errors.New("--in is required")
@@ -386,6 +389,9 @@ func loadDraft(ctx context.Context, opts *options, deps dependencies) (*draft, e
 	entry, err := amendment.ParseLine(opts.line)
 	if err != nil {
 		return nil, err
+	}
+	if entry.Version == amendment.V2 {
+		return nil, errors.New("a version 2 line is not signed: capture the flag is amended by version 3, whose draw mixes the operator's draw secret with drand and caps each award (CAPTURETHEFLAG-DRAW-MIX.md)")
 	}
 	signer, err := pinnedSigner(deps, entry.ChainID, entry.Netuid)
 	if err != nil {

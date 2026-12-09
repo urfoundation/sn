@@ -68,7 +68,8 @@ type Pot struct {
 	Units   uint32
 	Winners int
 	// In is the pot carried in, less any shortfall taken from it; Out is what
-	// carries on: In − W·q − (W = 5 ? In mod 5 : 0) + the unfilled slots.
+	// carries on: In − W·q − (W = 5 ? In mod 5 : 0) + the unfilled slots, and
+	// under an award cap whatever the cap held back of the winners' awards.
 	In  uint256.Int
 	Out uint256.Int
 }
@@ -130,6 +131,14 @@ type EpochResult struct {
 	Randomness [32]byte
 	Seed       [32]byte
 	Bound      []Candidate
+	// Mixed reports a mixed draw, whose seed is SeedMixed of Secret, the
+	// census's draw secret; Secret is zero otherwise.
+	Mixed  bool
+	Secret [32]byte
+	// AwardCap is the epoch's award cap, zero for none, and Held what it held
+	// back from the winners, which stays in their pots.
+	AwardCap uint256.Int
+	Held     uint256.Int
 
 	// Funding is f_k and Recycled the carry contract's recycledFor[k].
 	Funding  uint256.Int
@@ -231,9 +240,16 @@ func (w *walk) pay(coldkey [32]byte, amount *uint256.Int) {
 }
 
 // step walks epoch k with funding f, the carry contract's recycledFor[k],
-// and its draw, nil without one. coldkey gives a winner's payout coldkey.
-func (w *walk) step(k uint64, f, recycled *uint256.Int, draw *Draw, coldkey func(*Winner) [32]byte) (*EpochResult, error) {
+// its draw, nil without one, and its award cap, nil or zero for none.
+// coldkey gives a winner's payout coldkey. Under a cap each winner's award
+// takes its slot amount first and then its pot share, together at most the
+// cap; what the cap holds back of either stays in the winner's pot, so it
+// carries like an unfilled slot and the walk conserves every rao.
+func (w *walk) step(k uint64, f, recycled *uint256.Int, draw *Draw, coldkey func(*Winner) [32]byte, awardCap *uint256.Int) (*EpochResult, error) {
 	e := &EpochResult{Epoch: k, Funding: *f, Recycled: *recycled, Owed: w.owed}
+	if awardCap != nil {
+		e.AwardCap = *awardCap
+	}
 	w.funding.Add(&w.funding, f)
 
 	// A return recorded for an epoch without a capture (deferred) is
@@ -294,6 +310,23 @@ func (w *walk) step(k uint64, f, recycled *uint256.Int, draw *Draw, coldkey func
 				// ranks.
 				if len(winners) == Ranks && uint64(a.Rank) <= r.Uint64() {
 					a.Pot.AddUint64(&a.Pot, 1)
+				}
+				if !e.AwardCap.IsZero() {
+					// A slot amount held back joins the pot; a pot share held
+					// back never leaves it.
+					var heldSlot, heldPot, room uint256.Int
+					if a.Slot.Gt(&e.AwardCap) {
+						heldSlot.Sub(&a.Slot, &e.AwardCap)
+						a.Slot = e.AwardCap
+					}
+					room.Sub(&e.AwardCap, &a.Slot)
+					if a.Pot.Gt(&room) {
+						heldPot.Sub(&a.Pot, &room)
+						a.Pot = room
+					}
+					pot.Out.Add(&pot.Out, &heldSlot)
+					e.Held.Add(&e.Held, &heldSlot)
+					e.Held.Add(&e.Held, &heldPot)
 				}
 				pot.Out.Sub(&pot.Out, &a.Pot)
 				w.pay(a.Coldkey, &a.Slot)

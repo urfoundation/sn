@@ -73,7 +73,7 @@ type ReleaseAmendmentEntry struct {
 }
 
 // ReleaseCaptureTheFlag is capture the flag as a decision applied it. Entries
-// are the amendment entries v2 in force for the decision epoch, one for each
+// are the capture the flag entries (v2 or v3) in force for the decision epoch, one for each
 // active operator with one, by no_id. Support is the validator's `ctf` setting.
 // Pools are the CTF pools it resolved, by no_id: with support, every operator
 // with an entry whose CTF pool resolves (settlement_v2_resolver.go); without
@@ -106,7 +106,7 @@ func newReleaseAmendmentEntry(entry *amendment.Entry) (ReleaseAmendmentEntry, er
 }
 
 // verifiedReleaseAmendmentEntry authenticates a carried capture the flag entry:
-// a version 2 line for this deployment, in force at epoch, and signed by the
+// a version 2 or 3 line for this deployment, in force at epoch, and signed by the
 // deployment's pinned signer. An entry without a signature is the validator's
 // own configured line, which replay finds in the decision's configuration
 // (verifyReleaseCtfConfiguration); a signature on a deployment with no pinned
@@ -117,7 +117,7 @@ func verifiedReleaseAmendmentEntry(wire ReleaseAmendmentEntry, chainID uint64, n
 		return nil, err
 	}
 	if entry.Kind() != amendment.KindCaptureTheFlag || entry.Ctf == nil {
-		return nil, fmt.Errorf("capture the flag carries %s, not a version 2 entry", entry)
+		return nil, fmt.Errorf("capture the flag carries %s, not a capture the flag entry", entry)
 	}
 	if entry.ChainID != chainID || entry.Netuid != netuid {
 		return nil, fmt.Errorf("capture the flag %s is for chain %d sn %d, not chain %d sn %d", entry, entry.ChainID, entry.Netuid, chainID, netuid)
@@ -156,7 +156,7 @@ type releaseCtfDecision struct {
 // per operator, by no_id; every CTF pool is for an operator with an entry, by
 // no_id, at a UID no provider pool or other CTF pool holds; and an artifact
 // that does not support capture the flag resolves no CTF pool. The shares are
-// every entry's, which a version 2 line fixes.
+// every entry's, which a version 2 or 3 line fixes.
 func verifiedReleaseCaptureTheFlag(artifact *ReleaseMeasurementArtifact) (*releaseCtfDecision, error) {
 	ctf := artifact.CaptureTheFlag
 	if ctf == nil {

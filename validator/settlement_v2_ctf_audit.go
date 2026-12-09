@@ -286,6 +286,11 @@ func (self *settlementV2CtfChain) ctfInput(ctx context.Context, state *settlemen
 		if entry != nil && entry.Ctf.Carry != carry {
 			return nil, fmt.Errorf("the capture the flag entries of operator %d name another carry contract at epoch %d than at epoch %d: one root cannot be audited against two", noID, k, pending.Epoch)
 		}
+		// The epoch's own entry decides its draw and award cap: a version 3
+		// entry mixes the draw and caps the awards (CAPTURETHEFLAG-DRAW-MIX.md).
+		if entry != nil {
+			facts.Rules = ctf.NewRules(entry.Ctf.MixedDraw, entry.Ctf.AwardCapRao)
+		}
 		// Every committed census is drawn as committed, before E_c too.
 		census, err := view(self.settlement, &stabi.STSettlement2MetaData, "ctfCensus", new(big.Int).SetUint64(noID), epoch)
 		if err != nil {

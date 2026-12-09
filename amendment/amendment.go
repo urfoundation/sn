@@ -12,13 +12,18 @@
 //
 //	UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
 //	UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the flag, ctf pool 4294967297, carry 0x…, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census
+//	UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x…, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
 //
 // Version 1 is the extender pool (WHITEPAPER.md §8.6.7), version 2 capture the flag
-// (CAPTURETHEFLAG.md §2.4). A line states every term it binds, and the terms the
-// owner decided are part of its version: a line that differs in any of them is not a
-// line of that version, so a change to one is a new version, with readers built for
-// it. What a line varies is its deployment (chain, sn), its network operator (no),
-// its first epoch (from epoch) and, in version 2, the carry contract.
+// (CAPTURETHEFLAG.md §2.4), and version 3 capture the flag whose draw mixes the
+// operator's draw secret with drand and whose awards are capped
+// (CAPTURETHEFLAG-DRAW-MIX.md). Versions 2 and 3 are one kind, so a version 3 entry
+// replaces a version 2 entry from its first epoch. A line states every term it binds,
+// and the terms the owner decided are part of its version: a line that differs in any
+// of them is not a line of that version, so a change to one is a new version, with
+// readers built for it. What a line varies is its deployment (chain, sn), its network
+// operator (no), its first epoch (from epoch), in versions 2 and 3 the carry contract,
+// and in version 3 the award cap, whole α or none ("no award cap").
 //
 // An entry applies from its first epoch until a later entry of the same kind for the
 // same operator takes effect. Where no signed entry of a kind is in force, the
@@ -57,6 +62,12 @@ const (
 	// ctfPoolBase puts an operator's CTF pool above every operator id, which stays
 	// below 2^32 (CAPTURETHEFLAG.md §3.1).
 	ctfPoolBase uint64 = 1 << 32
+
+	// raoPerAlpha is the rao in one α, the unit of a version 3 award cap.
+	raoPerAlpha = 1_000_000_000
+	// MaxAwardCapAlpha bounds a version 3 award cap, in whole α, so that its rao
+	// fit 64 bits.
+	MaxAwardCapAlpha = 1_000_000_000
 )
 
 // SignerFor is the pinned signer of a deployment's amendments: the price sheet's,
@@ -91,8 +102,13 @@ type Version uint8
 const (
 	// V1 amends settlement with the extender pool (WHITEPAPER.md §8.6).
 	V1 Version = 1
-	// V2 amends it with capture the flag (CAPTURETHEFLAG.md).
+	// V2 amends it with capture the flag (CAPTURETHEFLAG.md), drawn by drand alone.
 	V2 Version = 2
+	// V3 amends capture the flag: its draw mixes the operator's draw secret,
+	// committed in the census, with drand's round, and each award is at most its
+	// cap (CAPTURETHEFLAG-DRAW-MIX.md). It replaces version 2, which the signing
+	// tool no longer signs.
+	V3 Version = 3
 )
 
 // Kind is what an amendment changes. An entry stays in force until a later entry of
@@ -102,7 +118,7 @@ type Kind uint8
 const (
 	// KindExtenders is the extender pool, stated by version 1 lines.
 	KindExtenders Kind = 1
-	// KindCaptureTheFlag is capture the flag, stated by version 2 lines.
+	// KindCaptureTheFlag is capture the flag, stated by version 2 and 3 lines.
 	KindCaptureTheFlag Kind = 2
 )
 
@@ -152,8 +168,9 @@ type Shares struct {
 	Pool, Ctf, Head Ratio
 }
 
-// CtfTerms are what a version 2 line binds: capture the flag as CAPTURETHEFLAG.md
-// designs it under the owner's decisions of §12.1.
+// CtfTerms are what a version 2 or 3 line binds: capture the flag as
+// CAPTURETHEFLAG.md designs it under the owner's decisions of §12.1, and for
+// version 3 its mixed draw and award cap (CAPTURETHEFLAG-DRAW-MIX.md).
 type CtfTerms struct {
 	// CtfPool is the operator's CTF pool, the vault2 pool 2^32 + no (§3.1).
 	CtfPool uint64
@@ -179,6 +196,14 @@ type CtfTerms struct {
 	// DrawDelay is how long after the census commitment's block the draw's drand
 	// quicknet round must be (§4.4).
 	DrawDelay time.Duration
+	// MixedDraw seeds the draw from the drand round and the operator's draw secret
+	// together, the secret committed in the census before the round exists
+	// (version 3). Without it, as in version 2, drand alone seeds it.
+	MixedDraw bool
+	// AwardCapRao is the most one winner takes from one draw, its slot amount and
+	// its pot share together, in rao; zero for no cap. What the cap holds back stays
+	// in the pot. A version 3 line states it in whole α; version 2 has none.
+	AwardCapRao uint64
 }
 
 // The words each version states after its operator and first epoch, and the terms
@@ -202,6 +227,19 @@ var (
 		"units egress prefix",
 		"draw drand quicknet 60s after census",
 	}
+	// The clauses of a version 3 line after its carry contract, before its award
+	// cap: version 2's, with the draw mixed.
+	ctfMixedClauses = append(slices.Clone(ctfClauses[:len(ctfClauses)-1]),
+		"draw drand quicknet 60s after census mixed with operator secret committed in census",
+	)
+)
+
+// The award cap clause of a version 3 line: "award cap N alpha", N whole α from 1 to
+// MaxAwardCapAlpha, or noAwardCap.
+const (
+	awardCapPrefix = "award cap "
+	awardCapSuffix = " alpha"
+	noAwardCap     = "no award cap"
 )
 
 func extenderTerms() ExtenderTerms {
@@ -223,6 +261,19 @@ func ctfTerms(noID uint64, carry common.Address) CtfTerms {
 	}
 }
 
+// ctfMixedTerms are a version 3 line's terms: version 2's, the mixed draw and the
+// award cap, awardCapAlpha whole α or 0 for none.
+func ctfMixedTerms(noID uint64, carry common.Address, awardCapAlpha uint64) CtfTerms {
+	terms := ctfTerms(noID, carry)
+	terms.MixedDraw, terms.AwardCapRao = true, awardCapAlpha*raoPerAlpha
+	return terms
+}
+
+// AwardCapAlpha is the award cap in whole α, 0 for none.
+func (t *CtfTerms) AwardCapAlpha() uint64 {
+	return t.AwardCapRao / raoPerAlpha
+}
+
 // Entry is one amendment: the terms its line states and, once signed, the signature
 // over that line.
 type Entry struct {
@@ -235,7 +286,7 @@ type Entry struct {
 	FromEpoch uint64
 	// Extender holds a version 1 line's terms, and is nil for any other.
 	Extender *ExtenderTerms
-	// Ctf holds a version 2 line's terms, and is nil for any other.
+	// Ctf holds a version 2 or 3 line's terms, and is nil for any other.
 	Ctf *CtfTerms
 	// Signature is the pinned signer's EIP-191 signature of the line, as a hardware
 	// wallet returns it. A configured entry has none.
@@ -250,10 +301,19 @@ func NewExtenders(chainID uint64, netuid uint16, noID, fromEpoch uint64) *Entry 
 	return &Entry{Version: V1, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Extender: &terms}
 }
 
-// NewCaptureTheFlag is a version 2 entry, unsigned.
+// NewCaptureTheFlag is a version 2 entry, unsigned: drawn by drand alone, with no
+// award cap. Version 3 replaces it (NewCaptureTheFlagMixed).
 func NewCaptureTheFlag(chainID uint64, netuid uint16, noID, fromEpoch uint64, carry common.Address) *Entry {
 	terms := ctfTerms(noID, carry)
 	return &Entry{Version: V2, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Ctf: &terms}
+}
+
+// NewCaptureTheFlagMixed is a version 3 entry, unsigned: drawn from drand and the
+// operator's draw secret together, each award at most awardCapAlpha whole α, or
+// uncapped for 0.
+func NewCaptureTheFlagMixed(chainID uint64, netuid uint16, noID, fromEpoch uint64, carry common.Address, awardCapAlpha uint64) *Entry {
+	terms := ctfMixedTerms(noID, carry, awardCapAlpha)
+	return &Entry{Version: V3, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Ctf: &terms}
 }
 
 // Kind is what the entry amends, zero for a version this package does not read.
@@ -261,7 +321,7 @@ func (e *Entry) Kind() Kind {
 	switch e.Version {
 	case V1:
 		return KindExtenders
-	case V2:
+	case V2, V3:
 		return KindCaptureTheFlag
 	}
 	return 0
@@ -320,6 +380,17 @@ func (e *Entry) validate() error {
 		if *e.Ctf != ctfTerms(e.NoID, e.Ctf.Carry) {
 			return fmt.Errorf("amendment: %s has terms a v2 line does not state: %+v", e, *e.Ctf)
 		}
+	case V3:
+		if e.Ctf == nil || e.Extender != nil {
+			return fmt.Errorf("amendment: %s holds other terms than capture the flag's", e)
+		}
+		if e.Ctf.Carry == (common.Address{}) {
+			return fmt.Errorf("amendment: %s names no carry contract", e)
+		}
+		capAlpha := e.Ctf.AwardCapAlpha()
+		if capAlpha > MaxAwardCapAlpha || *e.Ctf != ctfMixedTerms(e.NoID, e.Ctf.Carry, capAlpha) {
+			return fmt.Errorf("amendment: %s has terms a v3 line does not state: %+v", e, *e.Ctf)
+		}
 	default:
 		return fmt.Errorf("amendment: version %d is not a line format this release reads", e.Version)
 	}
@@ -342,7 +413,14 @@ func (e *Entry) clauses() []string {
 		"ctf pool "+strconv.FormatUint(e.Ctf.CtfPool, 10),
 		"carry "+e.Ctf.Carry.Hex(),
 	)
-	return append(clauses, ctfClauses...)
+	if e.Version == V2 {
+		return append(clauses, ctfClauses...)
+	}
+	clauses = append(clauses, ctfMixedClauses...)
+	if capAlpha := e.Ctf.AwardCapAlpha(); capAlpha != 0 {
+		return append(clauses, awardCapPrefix+strconv.FormatUint(capAlpha, 10)+awardCapSuffix)
+	}
+	return append(clauses, noAwardCap)
 }
 
 // Line is the exact line the signer approves. It names everything the entry binds,
@@ -419,6 +497,8 @@ func ParseLine(line string) (*Entry, error) {
 		count = 4 + len(extenderClauses)
 	case V2:
 		count = 7 + len(ctfClauses)
+	case V3:
+		count = 7 + len(ctfMixedClauses) + 1
 	default:
 		return nil, fmt.Errorf("amendment: version %s is not a line format this release reads", versionText)
 	}
@@ -459,10 +539,21 @@ func ParseLine(line string) (*Entry, error) {
 		value(3, "from epoch ", whole(&entry.FromEpoch, 0, ^uint64(0))),
 	}
 	entry.Netuid = uint16(netuid)
-	if entry.Version == V2 {
+	if entry.Version == V2 || entry.Version == V3 {
 		reads = append(reads, value(6, "carry ", func(text string) (err error) {
 			carry, err = parseCarry(text)
 			return err
+		}))
+	}
+	// A version 3 line ends with its award cap: whole α, or none.
+	var capAlpha uint64
+	if last := count - 1; entry.Version == V3 && clauses[last] != noAwardCap {
+		reads = append(reads, value(last, awardCapPrefix, func(text string) error {
+			number, ok := strings.CutSuffix(text, awardCapSuffix)
+			if !ok {
+				return fmt.Errorf("want %q, a whole number of α from 1 to %d, or %q", awardCapPrefix+"N"+awardCapSuffix, MaxAwardCapAlpha, noAwardCap)
+			}
+			return whole(&capAlpha, 1, MaxAwardCapAlpha)(number)
 		}))
 	}
 	if err := errors.Join(reads...); err != nil {
@@ -474,6 +565,9 @@ func ParseLine(line string) (*Entry, error) {
 		entry.Extender = &terms
 	case V2:
 		terms := ctfTerms(entry.NoID, carry)
+		entry.Ctf = &terms
+	case V3:
+		terms := ctfMixedTerms(entry.NoID, carry, capAlpha)
 		entry.Ctf = &terms
 	}
 	// Every other clause is words the version fixes, or the operator's own CTF pool.

@@ -53,7 +53,7 @@ func runWalk(t *testing.T, state *State, epochs ...walkEpoch) ([]*EpochResult, [
 	w := newWalk(state)
 	var results []*EpochResult
 	for i := range epochs {
-		e, err := w.step(uint64(8+i), &epochs[i].f, &epochs[i].recycled, epochs[i].draw, winnerKey)
+		e, err := w.step(uint64(8+i), &epochs[i].f, &epochs[i].recycled, epochs[i].draw, winnerKey, nil)
 		if err != nil {
 			t.Fatalf("epoch %d: %v", 8+i, err)
 		}
@@ -289,7 +289,7 @@ func TestDeferredEpoch(t *testing.T) {
 
 	// A return cannot roll past the root's last epoch: vault2 captures it.
 	w = newWalk(state)
-	if _, err := w.step(8, &uint256.Int{}, &owed, nil, winnerKey); err != nil {
+	if _, err := w.step(8, &uint256.Int{}, &owed, nil, winnerKey, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.finish(carryKey); !errors.Is(err, ErrReturnRolls) {
@@ -360,7 +360,7 @@ func TestCarryArithmetic(t *testing.T) {
 		s := &State{Pending: []PendingAward{{Epoch: 7, Role: RoleProvider, Country: cc("de"), Rank: 1, Coldkey: key(1), Amount: u(3)}}}
 		s.Pots[small] = u(1)
 		w := newWalk(s)
-		e, err := w.step(8, &uint256.Int{}, &uint256.Int{}, nil, winnerKey)
+		e, err := w.step(8, &uint256.Int{}, &uint256.Int{}, nil, winnerKey, nil)
 		if err != nil || !e.Matured || e.Shortfall.Uint64() != 4 || e.PaidPending.Uint64() != 0 || !e.Pots[small].In.IsZero() {
 			t.Fatalf("%v: %+v", err, e)
 		}
@@ -448,7 +448,7 @@ func TestCarryAcrossRoots(t *testing.T) {
 			f.SubUint64(&f, 1)
 		}
 		w := newWalk(state)
-		e, err := w.step(k, &f, &recycled, draw, winnerKey)
+		e, err := w.step(k, &f, &recycled, draw, winnerKey, nil)
 		if err != nil {
 			t.Fatalf("epoch %d: %v", k, err)
 		}

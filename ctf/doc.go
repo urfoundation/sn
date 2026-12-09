@@ -70,6 +70,17 @@
 // canonical bytes, decoding the header with unknown fields refused and
 // requiring that re-encoding reproduce it.
 //
+// The census of a mixed draw (CAPTURETHEFLAG-DRAW-MIX.md) has the header
+// schema "urnetwork-ctf-census-v2" and one more key, last:
+//
+//	… ,"excluded":"sha256:…","secret":"sha256:…"}
+//
+// naming the operator's draw secret, an object of DrawSecretBytes (32)
+// bytes. The commitment therefore binds the secret before the draw's round
+// exists. The secret is not among the census objects published before the
+// commitment (CensusObjects.Secret names it); the root that covers the epoch
+// publishes it.
+//
 // # The draw (§4.4)
 //
 //	ρ_k        = DrawRound(ts(B_k)): the first quicknet round with
@@ -104,6 +115,29 @@
 // decide. The auditor reads an over-long object through its hash, within its
 // byte budget. Objects served with other bytes are missing, never a reason to
 // cancel a draw.
+//
+// # The rules of an epoch: the mixed draw and the award cap
+//
+// Each covered epoch has Rules, from the capture the flag amendment entry in
+// force for it (EpochInput.Rules, EpochFacts.Rules). The zero Rules are a
+// version 2 entry's, and an epoch's with none: the draw above, with no award
+// cap. A version 3 entry (CAPTURETHEFLAG-DRAW-MIX.md) mixes the draw:
+//
+//	σ_k = keccak256("urnetwork/ctf-draw/v2" ‖ chain_id:u64 ‖ netuid:u16 ‖
+//	      pool_id:u64 ‖ k:u64 ‖ censusHash ‖ rand_k ‖ secret_k)   (SeedMixed)
+//
+// secret_k the census's draw secret, read after the exclusion object; and it
+// caps each award (Rules.AwardCap). The rules hold the census to its schema:
+// a mixed draw's census must be v2 and any other v1, and a census of the
+// other schema, or a draw secret that is not 32 bytes, gives no draw, as a
+// census that is not canonical does. Build reads the secret from the census
+// objects it is given and adds it to the objects it publishes; Verify fetches
+// it as any published object, so a withheld secret is missing.
+//
+// Under an award cap a winner's award takes its slot amount first, then its
+// pot share, together at most the cap; what the cap holds back of either
+// stays in the winner's pot and carries (EpochResult.Held), and a pending
+// award is capped when made. The walk below is otherwise unchanged.
 //
 // # Amounts (§4.5 to §4.7)
 //
