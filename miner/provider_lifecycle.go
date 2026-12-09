@@ -31,6 +31,9 @@ type providerRunSettings struct {
 	// the waits between registration attempts after an availability failure;
 	// nil uses defaultProviderRegistrationRetrySettings
 	registrationRetry *providerRegistrationRetrySettings
+	// the udp check of each proxy slot (proxy_slot_udp.go); nil uses
+	// defaultProxySlotUdpSettings
+	proxyUdp *proxySlotUdpSettings
 	// an operator child of provide --all-operators --auto-register: a network
 	// sign-in the renewal call rejects is set aside and the child exits
 	quarantineRejectedSignIn bool

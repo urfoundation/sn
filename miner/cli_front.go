@@ -155,7 +155,7 @@ var cliCommandHelp = map[string]struct {
 		summary: "Prepare this machine for mainnet fleet writes: two private journal directories below\nthe state directory, and the one declaration that names them. Every\nfleet register, publish, bind and revoke takes it as --durable-volumes and\n--durable-volumes-sha256. Nothing here reads a key or touches the chain.\nEach step takes the exact file and digest the last one printed:\n\n    request  says what to prepare, from what you state about this machine\n    plan     checks that against the filesystem; the journal directories don't change\n    apply    prepares them durably; if interrupted, run the same command again",
 	},
 	"proxy": {
-		summary: "Add or remove SOCKS5 exits. Each exit gets its own provider slot.",
+		summary: "Add or remove SOCKS5 exits. Each exit gets its own provider slot. A slot carries\nUDP through a proxy that supports UDP ASSOCIATE, and TCP only through one that doesn't.",
 		examples: []string{
 			"provider proxy add 203.0.113.7:1080:user:pass",
 			"provider proxy add --proxy_file=proxies.txt",
