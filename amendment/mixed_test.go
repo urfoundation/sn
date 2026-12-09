@@ -53,12 +53,15 @@ func TestTheMixedLineParses(t *testing.T) {
 	if v2 := mustParse(t, ctfLine); v2.Ctf.MixedDraw || v2.Ctf.AwardCapRao != 0 {
 		t.Fatalf("%+v", v2.Ctf)
 	}
-	raw, err := os.ReadFile("../CAPTURETHEFLAG-DRAW-MIX.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), strings.Replace(ctfMixedLine, testCarry, "0x<carry contract>", 1)) {
-		t.Fatal("CAPTURETHEFLAG-DRAW-MIX.md does not give the line")
+	// And it is the line the design documents give, the carry contract aside.
+	for _, document := range []string{"../CAPTURETHEFLAG-DRAW-MIX.md", "../CAPTURETHEFLAG.md"} {
+		raw, err := os.ReadFile(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), strings.Replace(ctfMixedLine, testCarry, "0x<carry contract>", 1)) {
+			t.Fatalf("%s does not give the line", document)
+		}
 	}
 }
 

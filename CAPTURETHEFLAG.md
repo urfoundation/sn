@@ -12,6 +12,10 @@ first draft, the text follows the code and gives the reason, and §12.2 records 
 resolution. The owner accepted them on 2026‑11‑12 (§12.1, item 20). The parts are merged (§11.1); what
 remains is the deployment (§11.2).
 
+Updated 2026‑12‑09: under the version 3 amendment entry that starts it, the draw mixes the operator's draw
+secret, committed with the census, into drand's round, and each award is capped at 5 α
+(`CAPTURETHEFLAG-DRAW-MIX.md`; the owner's decisions of 2026‑12‑09, §12.1, items 31 to 36).
+
 ## Summary
 
 - **A new pool per network operator, with its own UID.** Each NO gets a second vault2 pool, the **CTF pool**.
@@ -25,8 +29,9 @@ remains is the deployment (§11.2).
   slots. Each slot is worth the same amount: the CTF pool's fresh funding for the epoch divided by 2,490.
 - **The operator nominates, a public draw picks.** At the end of each epoch the NO lists the providers and
   extenders that its own data shows online, passing its checks and in one country for at least half of the
-  epoch. It commits that census on chain. A drand round published after the commitment then seeds a draw of
-  up to 5 winners per country and role.
+  epoch. It commits that census on chain, and with it a draw secret of its own. A drand round published
+  after the commitment, mixed with that secret, then seeds a draw of up to 5 winners per country and role,
+  so the draw does not rest on drand alone. A winner takes at most 5 α from one draw.
 - **One ticket per subnet.** Candidates are grouped by the keyed /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6.
   A unit is one ticket, and its members are equivalent.
 - **Unfilled slots carry forward.** A slot with no winner adds its amount to its country's pot for that role.
@@ -146,8 +151,8 @@ No CTF‑specific measurement is needed:
 - **The audit is separate.** vault2 finalizes a CTF root only with auditor approval, and at launch the auditor
   key is the validator's. That audit recomputes the draw and the arithmetic from public objects and chain
   state (§8), with each drawn epoch's pulse from a drand relay (`--drand_url`, by default
-  `https://api.drand.sh`). It is the same kind of check the validator runs on the extender census, not a
-  measurement.
+  `https://api.drand.sh`) and the draw secret the root publishes. It is the same kind of check the validator
+  runs on the extender census, not a measurement.
 
 ### 2.4 How the split is fixed: a signed amendment entry
 
@@ -158,19 +163,25 @@ same hash. A successor policy would leave every existing payout consent outside 
 
 So `E_c`, the shares and the CTF parameters are fixed by a signed amendment entry, published beside the price
 sheet with its pinned key. This is the mechanism §8.6.7 introduced for `E_x`, and its readers in the server,
-the validator and `snclaim` are extended to read it:
+the validator and `snclaim` are extended to read it. Capture the flag starts under version 3, for example:
+
+```
+UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+```
+
+The owner signs it before `E_c` starts, because the signing tool refuses an entry for an epoch that has
+already started. Version 2, the line first designed, draws by drand alone with no award cap. It was never
+signed, and the signing tool no longer signs it (§12.1, item 34); readers still read it:
 
 ```
 UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census
 ```
 
-The owner signs it before `E_c` starts, because the signing tool refuses an entry for an epoch that has
-already started.
-
 The entry is a line of `amendments.yml`, beside `price.yml`, published at `https://ur.xyz/amendments.yml` and
 signed over its text with the price sheet's pinned key. The `amendment` package reads it, and `cli/amendment`
-signs it (`mainnet/SETTLEMENT-AMENDMENTS.md`). Only the chain, sn, operator, first epoch and carry vary: the
-carry must be in EIP‑55 checksum form, and the ctf pool must be `2^32 + no`.
+signs it (`mainnet/SETTLEMENT-AMENDMENTS.md`). Only the chain, sn, operator, first epoch, carry and, in
+version 3, the award cap vary: the carry must be in EIP‑55 checksum form, the ctf pool must be `2^32 + no`,
+and the cap is whole α or `no award cap`.
 
 - **Who reads it.** The server's CTF driver, the validator and `snclaim v2 check` read the file and verify it
   against the pinned key. ur.xyz publishes sn's file byte for byte (web `scripts/sync-amendments.mjs`, with a
@@ -383,9 +394,13 @@ at `end(k)`, sorted by role, country, unit and client id:
 census row (52 bytes):  role (1: 1 provider, 2 extender) ‖ country (2, ASCII) ‖ unit (32) ‖ unit family (1: 4 or 6) ‖ client_id (16)
 census header (JSON):   {"schema":"urnetwork-ctf-census-v1","no_id":N,"pool_id":P,"epoch":K,"countries":"sha256:…",
                          "rows":["sha256:…",…],"candidates":C,"excused_samples":[…],"excluded":"sha256:…"}
+version 3 (JSON):       {"schema":"urnetwork-ctf-census-v2", …the v1 fields…, "excluded":"sha256:…","secret":"sha256:…"}
 ```
 
 - **Rows** are in chunks of 131,072.
+- **`secret`**, under a version 3 entry, names the operator's 32-byte draw secret for the epoch, which the
+  server derives from st.yml's `ctf.draw_secret_key` and nobody else can compute. The census objects published
+  before the commitment do not include the secret; the root that covers `k` publishes it (§4.4).
 - **`excluded`** names an object of counts by country at `end(k)` (`zz` for none), role and reason. Each member
   the census left out is counted once, under the lowest‑numbered reason that excludes it: 1 revoked or
   inactive, 2 not online at the end, 3 not Public, 4 no valid location (a member with no unit counts here),
@@ -394,7 +409,8 @@ census header (JSON):   {"schema":"urnetwork-ctf-census-v1","no_id":N,"pool_id":
 - **No coldkeys and no addresses** are in the census.
 - **The commitment.** Within 600 blocks of `end(k)` the root signer commits `censusHash = sha256(census
   header)` with `commitCtfCensus(k, n, censusHash)` at some block `B_k`. The commitment is write‑once, so the
-  candidates are fixed on chain before any randomness for the draw exists. The server's driver commits it as
+  candidates, and under version 3 the draw secret, are fixed on chain before any randomness for the draw
+  exists. The server's driver commits it as
   soon as the census is published. It alerts once a quarter of the window has passed (`ctf_census_late`), and
   when the window passes with none (`ctf_census_missed`: no draw for `k`, §4.7).
 - **Canonical, or no draw.** A committed census that is not canonical gives no draw for `k`, exactly as an
@@ -408,6 +424,8 @@ census header (JSON):   {"schema":"urnetwork-ctf-census-v1","no_id":N,"pool_id":
 ρ_k        = the first drand quicknet round whose time is ≥ ts(B_k) + 60 s     time(r) = 1692803367 + 3·(r − 1)
 rand_k     = that round's randomness: sha256 of its BLS signature, verified against quicknet's public key
 σ_k        = keccak256("urnetwork/ctf-draw/v1" ‖ chain_id:u64 ‖ netuid:u16 ‖ pool_id:u64 ‖ k:u64 ‖ censusHash ‖ rand_k)
+             under version 3: keccak256("urnetwork/ctf-draw/v2" ‖ … ‖ censusHash ‖ rand_k ‖ secret_k), secret_k the
+             census's draw secret, which the root publishes
 ticket(u)  = keccak256(σ_k ‖ role:u8 ‖ country:2 ‖ unit:32)                     one per unit, per role and country
 winners    = the min(5, |U_{c,r}|) units with the smallest tickets, ranked 1… by ticket ascending
 member     = in each winning unit, the candidate with the smallest keccak256(σ_k ‖ role:u8 ‖ unit:32 ‖ client_id:16)
@@ -430,11 +448,14 @@ member     = in each winning unit, the candidate with the smallest keccak256(σ_
   units, and the member hash picks a uniform member within each.
 - **Nobody can steer it.** The operator fixed the candidates at `B_k`, at least a minute before `ρ_k`
   existed. Block producers cannot bias drand. A second commitment is refused.
+- **It does not rest on drand alone (version 3).** The seed also takes the operator's draw secret, which the
+  census commits before the round exists and the root reveals. Without the secret nobody can predict or steer
+  the draw, even someone who could compute drand's rounds early; and the operator, which holds the secret,
+  committed it before the round existed. A later block hash of a proof‑of‑work chain would also cover an
+  operator that could compute drand's rounds; the owner chose to add it before a second network operator is
+  admitted (§12.1, item 33). `CAPTURETHEFLAG-DRAW-MIX.md` gives the reasoning.
 - **Withholding gains nothing.** An operator that withholds its commitment gets no draw, and everything
   carries forward (§4.7).
-- **A second source, from version 3.** Under a version 3 amendment entry the census also commits the
-  operator's draw secret, which the seed mixes with `rand_k`, so the draw no longer rests on drand alone;
-  and each award is capped. `CAPTURETHEFLAG-DRAW-MIX.md` gives the rules and the line.
 
 ### 4.5 Amounts
 
@@ -470,6 +491,10 @@ O_k      = Σ pots + Σ pending awards                                  what the
     whoever arrives first.
   - A lone winner that stays settles where the pot holds twenty slot amounts, and it then takes five slot
     amounts per epoch.
+- **The award cap (version 3).** A winner takes at most the entry's cap from one draw, 5 α (§12.1, item 32):
+  its slot amount first, then its pot share up to what is left. What the cap holds back of either stays in
+  the winner's pot and carries, as an unfilled slot does, so every rao is still allocated. A pending award is
+  capped when it is made. Version 2 has no cap.
 - **Fresh amounts only.** Slot amounts come from fresh funding only. Returned carry pays obligations, never
   new slots.
 - **Exactness.** All amounts are exact integers in rao. Rounding goes to the lowest slot positions and the
@@ -845,17 +870,21 @@ and approves nothing that does not reproduce exactly:
    does: the commitment is write‑once, so refusing the root would leave the epoch, and every root after it,
    unbuildable. Canonical means sorted and unique, one country per client per role, unit families
    consistent, countries in `L`, a header for this pool and epoch, and no object longer than a canonical
-   census holds (a 256 KiB header, 131,072‑row chunks, 5,000 exclusion rows). If `ctfCensus(n, k)` is not
-   set, the epoch has no draw.
-2. **Seed.** `ρ_k` follows from the timestamp of `B_k`. The pulse verifies against quicknet's key, and `σ_k`
-   follows.
+   census holds (a 256 KiB header, 131,072‑row chunks, 5,000 exclusion rows). The census must be of the
+   schema its epoch's entry draws, v2 with a draw secret under version 3 and v1 otherwise, and a committed
+   secret must be 32 bytes; a census that fails either gives no draw too. If `ctfCensus(n, k)` is not set,
+   the epoch has no draw.
+2. **Seed.** `ρ_k` follows from the timestamp of `B_k`. The pulse verifies against quicknet's key. Under
+   version 3 the draw secret the root publishes matches the census's reference; a secret that is missing,
+   or served with other bytes, is a missing object, never a reason to cancel the draw. `σ_k` follows.
 3. **Draw.** Leave out every candidate with a fleet binding at either boundary (`bindingAt`), from the same
    chain bindings the builder reads, then recompute the winning units, ranks and members. They must equal the
    award rows. A bound candidate is left out before the draw rather than refusing a root with a bound
    winner: a committed census cannot be rebuilt (§4.4).
 4. **Amounts.** Take `f_k` from vault2 and `recycledFor[k]` from the carry contract. Walk §4.5 from the
    previous root's pot and pending rows: `R_k`, `M_k`, `F_k`, any shortfall, the slot amounts, the pots, the
-   pending awards and the payments. The pot and pending rows of both roots must be published.
+   pending awards and the payments, each award within the epoch's award cap. The pot and pending rows of both
+   roots must be published.
 5. **Accounts.** Check the deltas, positions, coldkeys and the carry account, then rebuild the root, its
    total `fundedThrough[e]` and its leaf count.
 
@@ -867,8 +896,10 @@ and rebuilt only on the operator's explicit act, by hand today (§5).
 objects, and UR's watcher runs it beside the provider pool's (the example units
 `mainnet/settlement-v2-ctf-watcher.example.service` and `.timer`, hourly at :30).
 
-- **The same inputs.** It reads the signed entry (`--amendments_url`) and each drawn epoch's pulse
-  (`--drand_url`) as the validator does. It fails closed: an input it cannot read or verify never approves.
+- **The same inputs.** It reads the signed entry (`--amendments_url`), each drawn epoch's pulse
+  (`--drand_url`) and, under version 3, the draw secret from the published objects, as the validator does,
+  and takes each epoch's draw and award cap from that epoch's own entry. It fails closed: an input it cannot
+  read or verify never approves.
 - **A refusal fails the run.** Unlike the provider pool's check, a refusal with nothing to challenge or
   demand exits 1, since a wrong draw or wrong amounts fault no account. The failed run is the watcher's
   alert.
@@ -1227,6 +1258,7 @@ Every part landed between 2026‑11‑11 and 2026‑11‑13, each merged to its 
 | web: wording and /mainnet | The draw as a random selection in every language, never drawing lots; the /mainnet notices collapsed, epoch 8 and capture the flag on its timeline | web `53d2c034`, `9463f2cb`, `4b6842d5` |
 | apps, fourth pass | The claim reads in the order they started: an answer from before a claim's Done never replaces the read after it; Claim of a kind waits for a read that started after that kind's last Done, and nothing starts a claim from an older read; a sheet left open across its own claim's end offers no Claim from the rows it opened with | android `826deb13e`, apple `5ce25e9f`, windows `46cb24f2`, linux `dd0be47` |
 | web: Gamma and the loop gate | /mainnet's Gamma milestone links ur.io's page on paying with Gamma; the redirect‑loops gate still fails a loop at once, runs a case that only ran out of time again, alone, and runs fewer cases at a time under load | web `8dbb3a97` |
+| a second random source and the award cap (2026‑12‑09) | Census v2 commits the operator's draw secret, the seed mixes it with drand's round, `Build` and `Verify` take each epoch's rules from its entry, and the walk caps each award; amendment version 3, which the signing tool signs in place of version 2; the validator and `snclaim` read each epoch's rules; the server derives each secret from st.yml's `ctf.draw_secret_key`, commits it with the census, and reveals it with the root (`CAPTURETHEFLAG-DRAW-MIX.md`) | sn `cf0812ca`; server `77fc2677e` |
 
 vault2, the provider pool's ledger and the extender pool did not change. Some of it has run only in tests:
 
@@ -1246,6 +1278,20 @@ vault2, the provider pool's ledger and the extender pool did not change. Some of
 The owner set `E_c = 8` on 2026‑11‑11. It is also the extender pool's first epoch, `E_x` (§8.6.7), so
 extenders compete from the first CTF epoch. CTF's extender conditions use E1 and E3–E5 of the extender
 census, whose shadow runs in epochs 6 and 7 exercise them.
+
+*Update, 2026‑12‑09.* Capture the flag did not start with epoch 8; its first epoch is announced once its pool
+is registered. Where this plan says the entry v2, read the entry v3, with `award cap 5 alpha` (§2.4; §12.1,
+items 31 to 36). Before it is signed:
+
+- the server, validator and `snclaim` releases that read version 3 are out, since a reader that predates it
+  cannot read a file that holds one;
+- st.yml's `ctf.draw_secret_key` is in the vault and the taskworker has restarted onto it, since the driver
+  refuses a version 3 entry without it;
+- the site's amendments gate (web `scripts/amendments-gate.mjs`) reads version 3, so ur.xyz can publish the
+  file.
+
+The launch notice and the `/ctf` pages then say that the draw mixes the operator's draw secret with drand's
+round and that each award is capped (§12.1, item 36).
 
 *The dates,* at the measured 12.0 s per block. The site's projection (ur.xyz `/mainnet`) puts each boundary a
 few minutes earlier, epoch 8's start at about 2026‑11‑27 18:25Z, so the deadlines below take the earlier
@@ -1483,6 +1529,21 @@ coordinator's pause guardian, and it holds nothing else.
     mention URnetwork as an easy alternative to mine from an app": the pages' Start mining links open
     `/docs/miner`, and the guide names URnetwork's apps, with a link to ur.io (§9.2).
 
+*2026‑12‑09, a draw that does not rest on drand alone (`CAPTURETHEFLAG-DRAW-MIX.md`):*
+
+31. **A second random source.** "Build now, in parallel": the census commits the operator's draw secret, the
+    seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
+32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
+    The version 3 line states `award cap 5 alpha`.
+33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
+    joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).
+34. **Version 2 is not signed.** The signing tool refuses version 2 lines, so capture the flag starts under
+    version 3. Readers still read version 2.
+35. **The draw secret's key.** "New vault key": st.yml's `ctf.draw_secret_key`, held in the vault only, from
+    which the server derives each epoch's secret.
+36. **The notice.** "At CTF launch": the launch notice and the `/ctf` pages describe the mixed draw and the
+    cap when capture the flag starts.
+
 ### 12.2 Resolved in this design
 
 Rows 9, 17 and 19 on record where the build departed from the first draft. The owner accepted every one of
@@ -1500,7 +1561,7 @@ them on 2026‑11‑12 (§12.1, item 20).
 | 8 | Who is excluded? | Head‑bound clients, non‑Public providers, the NO's own networks, duplicate addresses | One tier per client, public coverage only, and no self‑dealing (E3–E5). |
 | 9 | Which country for a unit? | Its lowest candidate client id's, one country per client per role. The census keeps each candidate's own country, and the draw places the unit | A unit is one ticket, and the auditor can check the rule from the census. |
 | 10 | Can one client win both roles? | Yes | Every miner can be a provider and an extender (§8.6 decision 9). |
-| 11 | How is the draw kept honest? | The census committed on chain, then a drand round at least 60 s later | The candidates are fixed before randomness exists, and drand cannot be biased. |
+| 11 | How is the draw kept honest? | The census committed on chain, then a drand round at least 60 s later; from version 3, mixed with the operator's draw secret, which the census commits and the root reveals | The candidates are fixed before randomness exists, and drand cannot be biased. The secret keeps the draw unpredictable even to someone who could compute drand's rounds early (§12.1, item 31). |
 | 12 | What if no census is committed? | No draw, and everything carries | Withholding gains the operator nothing. |
 | 13 | What if the carry is late? | Pending awards, paid when it returns (§4.5) | A winner never loses its pot to a delay. |
 | 14 | What does the census publish? | Candidates' client ids, units and countries. Coldkeys only for winners, counts for exclusions. | The audit needs no more. |
@@ -1535,7 +1596,9 @@ These are only options, each needing its own signed entry:
 - a derived‑location requirement for large pots;
 - a wind‑down rule for ending CTF, which must say where the outstanding pots go, since CTF α can leave only
   through CTF accounts;
-- CTF pools for operators other than UR.
+- CTF pools for operators other than UR;
+- a later block hash of a proof‑of‑work chain as a third input to the draw, which the owner wants before a
+  second operator is admitted (§12.1, item 33).
 
 ### 12.4 Open questions
 

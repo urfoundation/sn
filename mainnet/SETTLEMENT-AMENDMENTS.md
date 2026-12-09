@@ -44,6 +44,19 @@ UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the fl
 Only the chain, sn, operator, first epoch and carry contract can vary. Every other term is fixed by the owner's
 decisions, and the tool refuses a line that differs from them in any character.
 
+**Capture the flag is signed as version 3 (2026-12-09).** Its draw mixes the operator's draw secret with drand's
+round, and each award is capped ([CAPTURETHEFLAG-DRAW-MIX.md](../CAPTURETHEFLAG-DRAW-MIX.md)). Capture the flag did
+not start with epoch 8, and the tool no longer signs the version 2 line above. Its line, from the epoch the owner
+announces, with the owner's cap of 5 α:
+
+```text
+UR settlement amendment v3: chain 964, sn 25, no 1, from epoch <E_c>, capture the flag, ctf pool 4294967297, carry <the carry contract's address>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+```
+
+Before it is signed: the server, validator and `snclaim` releases that read version 3 are out; st.yml's
+`ctf.draw_secret_key` is in the vault and the taskworker has restarted onto it; and the site's amendments gate
+reads version 3 ([CAPTURETHEFLAG.md](../CAPTURETHEFLAG.md) §11.2).
+
 The extender pool's line binds the owner's split of 2026-11-16, "half by unit half by relay bytes" (WHITEPAPER.md
 §8.6.8, decision 17): every reader must run a build that reads it before the owner signs, since a reader built for
 the line without it refuses it, and a line without it is not one this release reads.
@@ -107,7 +120,7 @@ Configuration is the fallback (WHITEPAPER.md §8.6.7).
   | Line | Network operator's server | Each validator |
   | --- | --- | --- |
   | Extender pool (`v1`) | st.yml `amendments:` | the file named by the run flag `--amendments-fallback` ([VALIDATOR.md](../VALIDATOR.md) §11.6); on UR's validator, xops `sn_validator_amendments_fallback` |
-  | Capture the flag (`v2`) | st.yml `ctf.amendment_lines` | the release configuration's `amendment_fallback` ([VALIDATOR.md](../VALIDATOR.md) §11.5) |
+  | Capture the flag (`v3`; `v2` is not signed) | st.yml `ctf.amendment_lines` | the release configuration's `amendment_fallback` ([VALIDATOR.md](../VALIDATOR.md) §11.5) |
 
   For the extender pool, a reader without the line builds or audits those epochs without the component, so the
   roots of a mismatched pair are refused ([VALIDATOR.md](../VALIDATOR.md) §11.6).

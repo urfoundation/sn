@@ -2,6 +2,7 @@
 
 Design, 2026-12-09. It amends the draw (`CAPTURETHEFLAG.md` §4.4), the amounts (§4.5) and the audit (§8) from
 the first epoch of a signed version 3 amendment entry. Nothing changes for an epoch under a version 2 entry.
+The owner's decisions of 2026-12-09 are in §10.
 
 ## 1. Why
 
@@ -48,7 +49,8 @@ So the draw mixes in a second source that does not depend on drand, and until th
 
 ## 4. The award cap
 
-- A version 3 line states the cap in whole α, `award cap N alpha`, or `no award cap`.
+- A version 3 line states the cap in whole α, `award cap N alpha`, or `no award cap`. The owner chose 5 α
+  (§10).
 - Under a cap, a winner's award takes its slot amount first, then its pot share, together at most the cap. What the cap
   holds back stays in the winner's pot and carries, as an unfilled slot does. A pending award (§4.5) is capped when it is
   made. Every rao is still allocated: the root's total stays `fundedThrough[e]`.
@@ -62,7 +64,8 @@ So the draw mixes in a second source that does not depend on drand, and until th
 | A later block hash of a proof-of-work chain | Also an operator that can compute drand's rounds | A new data source and header checks for every verifier, about an hour's wait for confirmations, and roots that may miss their window |
 | Both | The same as the block hash | Both costs |
 
-The block hash stays a later option, decided by a new version of the entry.
+The owner's decision (§10): not now; the block hash joins the draw, by a new version of the entry, before a
+second network operator is admitted.
 
 ## 6. The terms: amendment version 3
 
@@ -72,7 +75,8 @@ UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the f
 
 - Version 3 is capture the flag's kind, so from its first epoch it replaces a version 2 entry. Its other terms are
   version 2's. What varies: the deployment, the operator, the first epoch, the carry contract and the cap.
-- `cli/amendment` signs version 3 only. Readers still read version 2.
+- `cli/amendment` signs version 3 only, and capture the flag starts under version 3. Readers still read
+  version 2.
 - Readers that predate version 3 cannot read a file that holds one, and keep their last verified copy. So the server,
   the validator and `snclaim` are released before a version 3 line is signed.
 
@@ -103,8 +107,19 @@ UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the f
 - `amendment`: `V3`, `NewCaptureTheFlagMixed`, and `CtfTerms.MixedDraw` and `AwardCapRao`.
 - `cli/amendment`: refuses to sign a version 2 line.
 - The validator and `snclaim v2 check`: each covered epoch's rules come from its own entry.
-- The server: each epoch's secret, the v2 census, the reveal with the root, and the report.
+- The server: each epoch's secret, derived from st.yml's `ctf.draw_secret_key`, the v2 census, the reveal
+  with the root, and the shadow report.
 
 Tests: `ctf/mix_test.go` (a party that can compute drand's rounds picks every winner with drand alone and wins only at
 chance with the mix; the auditor reproduces a mixed draw from the published objects alone; the rules bind the census
 schema; the cap holds, above and below the slot amount and for pending awards) and `amendment/mixed_test.go`.
+
+## 10. Owner decisions, 2026-12-09
+
+1. **Build it now,** in parallel with the rest of the plan.
+2. **The cap:** 5 α per winner per draw. The version 3 line states `award cap 5 alpha`.
+3. **A block hash:** not now; before a second network operator is admitted (§5).
+4. **Version 2:** the signing tool keeps refusing it.
+5. **The secret's key:** a new key in the vault, st.yml's `ctf.draw_secret_key`.
+6. **The notice:** at capture the flag's launch, with the `/ctf` pages. No draw has run, so no past draw needs
+   one.
