@@ -1,8 +1,9 @@
 package miner
 
 // A synthetic operator for the operator list commands: it serves the list
-// itself, the wallet sign-in as hotkeyauth's tests model it, and the auth
-// code and password logins of "provider auth".
+// itself, the wallet sign-in as hotkeyauth's tests model it (challenges bound
+// to the operator the request names), and the auth code and password logins
+// of "provider auth".
 
 import (
 	"crypto/sha256"
@@ -35,6 +36,8 @@ type testWalletOperator struct {
 	passwords  []string
 	// answers a password login without a network
 	passwordNoNetwork bool
+	// the operator each challenge request named
+	challengeOperators []string
 }
 
 func newTestWalletOperator(t *testing.T, hotkey *crv4.Keypair) *testWalletOperator {
@@ -70,6 +73,31 @@ func (self *testWalletOperator) setList(t *testing.T, operators ...operatorlist.
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// The serial of the list served now.
+func (self *testWalletOperator) servedSerial(t *testing.T) uint64 {
+	t.Helper()
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	_, signature, err := operatorlist.ParseSigned([]byte(self.listYaml))
+	if err != nil || signature == nil {
+		t.Fatalf("the served list is not signed: %v", err)
+	}
+	return signature.Serial
+}
+
+// Serves these exact bytes as the published list.
+func (self *testWalletOperator) setListRaw(raw string) {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	self.listYaml = raw
+}
+
+func (self *testWalletOperator) requestedChallengeOperators() []string {
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	return append([]string(nil), self.challengeOperators...)
+}
+
 func (self *testWalletOperator) setListOnline(online bool) {
 	self.stateLock.Lock()
 	defer self.stateLock.Unlock()
@@ -95,6 +123,7 @@ func (self *testWalletOperator) ServeHTTP(writer http.ResponseWriter, request *h
 		return
 	}
 	var body struct {
+		Operator   string `json:"operator"`
 		WalletAuth *struct {
 			WalletAddress   string `json:"wallet_address"`
 			WalletSignature string `json:"wallet_signature"`
@@ -138,7 +167,12 @@ func (self *testWalletOperator) ServeHTTP(writer http.ResponseWriter, request *h
 	}
 	switch request.URL.Path {
 	case "/auth/wallet-challenge":
-		challenge := fmt.Sprintf("SyntheticChallenge%04d", len(self.challenges))
+		self.challengeOperators = append(self.challengeOperators, body.Operator)
+		domain := body.Operator
+		if !operatorlist.ValidDomain(domain) {
+			domain = "operator.example"
+		}
+		challenge := fmt.Sprintf("SyntheticChallenge%04d for %s", len(self.challenges), domain)
 		self.challenges[challenge] = false
 		answer(http.StatusOK, map[string]any{"message_template": fmt.Sprintf("Sign in to URnetwork\nChallenge: %s\nTimestamp: %d", challenge, 1791244800)})
 	case "/auth/login":
@@ -181,8 +215,16 @@ func testListedOperator(domain string) operatorlist.Operator {
 	return operatorlist.Operator{Domain: domain, ApiUrl: "https://api." + domain, ConnectUrl: "wss://connect." + domain}
 }
 
-// A valid published list, so every fixture passes the client's own checks.
+// A valid published list, signed at a later serial than any before it, so
+// every fixture passes the client's own checks.
 func testOperatorListYaml(t *testing.T, operators ...operatorlist.Operator) string {
+	t.Helper()
+	signed, _ := signOperatorTestList(t, testUnsignedOperatorListYaml(t, operators...))
+	return signed
+}
+
+// The list as published before lists were signed.
+func testUnsignedOperatorListYaml(t *testing.T, operators ...operatorlist.Operator) string {
 	t.Helper()
 	var raw strings.Builder
 	raw.WriteString("schema: " + operatorlist.Schema + "\noperators:\n")

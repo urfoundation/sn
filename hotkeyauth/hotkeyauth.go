@@ -8,7 +8,11 @@
 //
 // The hotkey only ever signs a challenge in the exact sign-in format, wrapped
 // in <Bytes></Bytes> as polkadot-js does, so an operator cannot obtain a
-// hotkey signature over a transaction or over another statement.
+// hotkey signature over a transaction or over another statement. The
+// challenge names the operator it was issued by, and the hotkey signs only one
+// that names the operator this sign-in is for, so an operator (or whoever
+// answers at its address) cannot pass another operator's challenge on and use
+// the signature to sign in there as the hotkey.
 package hotkeyauth
 
 import (
@@ -21,11 +25,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/operatorlist"
 )
 
 // The wallet sign-in chain name for sr25519 keys with ss58 prefix 42.
@@ -41,7 +47,14 @@ var ErrRefused = errors.New("operator refused the hotkey sign-in")
 type Settings struct {
 	// The operator API, for example https://api.bringyour.com.
 	ApiUrl string
-	Hotkey *crv4.Keypair
+	// The operator's domain as the operator list names it, for example
+	// bringyour.com. The challenge must name exactly this operator, and the
+	// API host must be under it unless the host is loopback. Empty for an API
+	// URL that has no list entry (a validator's release config): the challenge
+	// must then name a domain the API host is under, or for a loopback API
+	// host (a local operator) any operator.
+	Operator string
+	Hotkey   *crv4.Keypair
 	// Names a network created at the first sign-in; NetworkName(hotkey) when
 	// empty.
 	NetworkName string
@@ -64,6 +77,9 @@ func SignIn(ctx context.Context, settings Settings) (*Network, error) {
 	}
 	if strings.TrimSpace(settings.ApiUrl) == "" {
 		return nil, errors.New("hotkey sign-in needs an operator api url")
+	}
+	if _, err := settings.challengeOperator(); err != nil {
+		return nil, err
 	}
 	if settings.Client == nil {
 		settings.Client = &http.Client{Timeout: 30 * time.Second}
@@ -188,15 +204,66 @@ func createNetwork(ctx context.Context, settings Settings, name string) (byJwt s
 	return *result.Network.ByJwt, false, nil
 }
 
-// Requests a fresh single-use challenge and signs it, after checking that it
-// is exactly a sign-in challenge.
+// The host of the API URL.
+func (self Settings) apiHost() (string, error) {
+	u, err := url.Parse(self.ApiUrl)
+	if err != nil || u.Hostname() == "" {
+		return "", fmt.Errorf("hotkey sign-in api url %q has no host", self.ApiUrl)
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), nil
+}
+
+// What the challenge request names: the operator's domain, or the API host
+// when no domain is given. It checks that the two can be bound: a domain must
+// be a DNS name the API host is under, unless the host is loopback.
+func (self Settings) challengeOperator() (string, error) {
+	host, err := self.apiHost()
+	if err != nil {
+		return "", err
+	}
+	loopback := operatorlist.LoopbackHost(host)
+	switch {
+	case self.Operator == "":
+		return host, nil
+	case !operatorlist.ValidDomain(self.Operator):
+		return "", fmt.Errorf("hotkey sign-in operator %q is not a lowercase DNS name", self.Operator)
+	case !loopback && !operatorlist.HostInDomain(host, self.Operator):
+		return "", fmt.Errorf("hotkey sign-in api url %s is not under the operator's domain %s", self.ApiUrl, self.Operator)
+	}
+	return self.Operator, nil
+}
+
+// Whether a challenge naming operator may be signed for this sign-in: exactly
+// the configured operator, and in any case a domain the API host is under,
+// unless that host is loopback. A loopback API named by a release config, with
+// no domain, is a local operator: any bound challenge is signed for it.
+func (self Settings) checkChallengeOperator(operator string) error {
+	host, err := self.apiHost()
+	if err != nil {
+		return err
+	}
+	if self.Operator != "" && operator != self.Operator {
+		return fmt.Errorf("%w: the challenge is for the operator %s, not %s; signing it could sign in to %s as this hotkey", ErrRefused, operator, self.Operator, operator)
+	}
+	if !operatorlist.LoopbackHost(host) && !operatorlist.HostInDomain(host, operator) {
+		return fmt.Errorf("%w: the challenge is for the operator %s, and the api url %s is not under it; signing it could sign in to %s as this hotkey", ErrRefused, operator, self.ApiUrl, operator)
+	}
+	return nil
+}
+
+// Requests a fresh single-use challenge bound to the operator and signs it,
+// after checking that it is exactly a sign-in challenge naming this operator.
 func signedChallenge(ctx context.Context, settings Settings) (*walletAuth, error) {
+	operator, err := settings.challengeOperator()
+	if err != nil {
+		return nil, err
+	}
 	address := settings.Hotkey.Address()
 	var result struct {
 		MessageTemplate string       `json:"message_template"`
 		Error           *resultError `json:"error,omitempty"`
 	}
-	status, err := post(ctx, settings, "/auth/wallet-challenge", map[string]any{"wallet_address": address, "blockchain": Blockchain}, &result)
+	status, err := post(ctx, settings, "/auth/wallet-challenge", map[string]any{"wallet_address": address, "blockchain": Blockchain, "operator": operator}, &result)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +273,11 @@ func signedChallenge(ctx context.Context, settings Settings) (*walletAuth, error
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("%w: challenge status %d", ErrRefused, status)
 	}
-	if err := ValidateChallenge(result.MessageTemplate); err != nil {
+	named, err := ParseChallenge(result.MessageTemplate)
+	if err != nil {
+		return nil, err
+	}
+	if err := settings.checkChallengeOperator(named); err != nil {
 		return nil, err
 	}
 	signature, err := settings.Hotkey.Sign(wrapBytes(result.MessageTemplate))
@@ -221,27 +292,43 @@ func signedChallenge(ctx context.Context, settings Settings) (*walletAuth, error
 	}, nil
 }
 
-// A sign-in challenge is exactly three lines: the fixed title, a challenge
-// token and a decimal timestamp. Anything else is refused unsigned.
-func ValidateChallenge(message string) error {
+// ParseChallenge checks that message is exactly a sign-in challenge bound to
+// an operator, and returns the operator's domain. A sign-in challenge is three
+// lines: the fixed title, a challenge token and the operator it was issued
+// by, and a decimal timestamp:
+//
+//	Sign in to URnetwork
+//	Challenge: <token> for <operator domain>
+//	Timestamp: <unix seconds>
+//
+// Anything else is refused unsigned. That includes a challenge that names no
+// operator, which an operator's server from before bound challenges issues: a
+// signature over it could be relayed to any operator.
+func ParseChallenge(message string) (string, error) {
 	lines := strings.Split(message, "\n")
 	if len(message) > 512 || len(lines) != 3 || lines[0] != "Sign in to URnetwork" || !strings.HasPrefix(lines[1], "Challenge: ") || !strings.HasPrefix(lines[2], "Timestamp: ") {
-		return fmt.Errorf("%w: the operator challenge is not a sign-in challenge", ErrRefused)
+		return "", fmt.Errorf("%w: the operator challenge is not a sign-in challenge", ErrRefused)
 	}
-	token := strings.TrimPrefix(lines[1], "Challenge: ")
+	token, operator, bound := strings.Cut(strings.TrimPrefix(lines[1], "Challenge: "), " for ")
+	if !bound {
+		return "", fmt.Errorf("%w: the operator challenge names no operator, so a signature over it could be used to sign in to another operator; the operator's server must issue challenges bound to it", ErrRefused)
+	}
 	if len(token) < 16 {
-		return fmt.Errorf("%w: the operator challenge token is too short", ErrRefused)
+		return "", fmt.Errorf("%w: the operator challenge token is too short", ErrRefused)
 	}
 	for _, character := range token {
 		if !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune("+/=-_", character)) {
-			return fmt.Errorf("%w: the operator challenge token is not base64 or hex", ErrRefused)
+			return "", fmt.Errorf("%w: the operator challenge token is not base64 or hex", ErrRefused)
 		}
+	}
+	if !operatorlist.ValidDomain(operator) {
+		return "", fmt.Errorf("%w: the operator challenge names %q, which is not an operator domain", ErrRefused, operator)
 	}
 	timestamp := strings.TrimPrefix(lines[2], "Timestamp: ")
 	if value, err := strconv.ParseInt(timestamp, 10, 64); err != nil || value <= 0 || strconv.FormatInt(value, 10) != timestamp {
-		return fmt.Errorf("%w: the operator challenge timestamp is not a decimal time", ErrRefused)
+		return "", fmt.Errorf("%w: the operator challenge timestamp is not a decimal time", ErrRefused)
 	}
-	return nil
+	return operator, nil
 }
 
 // The <Bytes> wrapper keeps a signed message from ever being a valid

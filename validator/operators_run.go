@@ -132,6 +132,8 @@ func (self allOperatorsSettings) run(ctx context.Context, output io.Writer, hook
 		Url:       self.list.url,
 		Interval:  self.list.interval,
 		CachePath: filepath.Join(self.measurement.stateDir, "operators.yml"),
+		Signer:    operatorListSigner,
+		Log:       hooks.logLine(),
 	})
 	if err != nil {
 		return err
@@ -209,6 +211,8 @@ func startProductionOperatorList(ctx context.Context, cfg *ReleaseConfig, settin
 		Url:       settings.list.url,
 		Interval:  settings.list.interval,
 		CachePath: filepath.Join(cfg.StateDir, "operators.yml"),
+		Signer:    operatorListSigner,
+		Log:       hooks.logLine(),
 	})
 	if err != nil {
 		return nil, err

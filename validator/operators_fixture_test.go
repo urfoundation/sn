@@ -54,6 +54,8 @@ func (self operatorTestSource) publish(operators ...operatorlist.Operator) {
 		List:      operatorlist.List{Schema: operatorlist.Schema, Operators: operators},
 		Sha256:    "sha256:" + strings.Repeat("ab", 32),
 		FetchedAt: time.Date(2026, 10, 6, 11, 0, 0, 0, time.UTC),
+		Signed:    true,
+		Serial:    1,
 	})
 }
 
@@ -251,6 +253,7 @@ func newOperatorTestListServer(t *testing.T, operators ...operatorlist.Operator)
 	if _, err := operatorlist.Parse([]byte(raw)); err != nil {
 		t.Fatal(err)
 	}
+	raw = signOperatorTestList(t, raw, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/yaml")
 		_, _ = writer.Write([]byte(raw))
@@ -260,8 +263,10 @@ func newOperatorTestListServer(t *testing.T, operators ...operatorlist.Operator)
 }
 
 // A fake operator's wallet sign-in, modeled on hotkeyauth's test operator:
-// single-use challenges, sr25519 signatures in the substrate context over the
-// <Bytes>-wrapped message, and "jwt:" plus the network name as the JWT.
+// single-use challenges bound to the operator the request names (or to
+// one.example when it names an address), sr25519 signatures in the substrate
+// context over the <Bytes>-wrapped message, and "jwt:" plus the network name
+// as the JWT.
 type operatorTestSignIn struct {
 	stateLock  sync.Mutex
 	challenges map[string]bool
@@ -289,6 +294,7 @@ func (self *operatorTestSignIn) ServeHTTP(writer http.ResponseWriter, request *h
 	self.stateLock.Lock()
 	defer self.stateLock.Unlock()
 	var body struct {
+		Operator    string                  `json:"operator"`
 		WalletAuth  *operatorTestWalletAuth `json:"wallet_auth"`
 		NetworkName string                  `json:"network_name"`
 		Terms       bool                    `json:"terms"`
@@ -306,7 +312,11 @@ func (self *operatorTestSignIn) ServeHTTP(writer http.ResponseWriter, request *h
 	case "/auth/wallet-challenge":
 		value := make([]byte, 24)
 		_, _ = rand.Read(value)
-		challenge := hex.EncodeToString(value)
+		domain := body.Operator
+		if !operatorlist.ValidDomain(domain) {
+			domain = "one.example"
+		}
+		challenge := hex.EncodeToString(value) + " for " + domain
 		self.challenges[challenge] = false
 		answer(http.StatusOK, map[string]any{"message_template": fmt.Sprintf("Sign in to URnetwork\nChallenge: %s\nTimestamp: %d", challenge, 1791244800)})
 	case "/auth/login":

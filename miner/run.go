@@ -356,7 +356,9 @@ Options:
 	                                   With --hotkey_seed_file and a hotkey wallet chain, every authenticated
 	                                   operator gets the chain and a delegation to its head at start and hourly.
 	--operators-url=<url>              The operator list (https, or http only for loopback); default %[3]s.
-	                                   The last good copy is kept as operators.yml in the provider state directory.
+	                                   Only a list signed by the subnet owner's key is taken, never one older than
+	                                   the list held. The last good copy is kept as operators.yml in the provider
+	                                   state directory, and each operator's endpoints are pinned at first use.
 	--operators-refresh=<duration>     How often --all-operators refetches the operator list, as a Go duration
 	                                   of at least 1m; default 1h. Providers follow the list as it changes.
 	--auto-register                    With --all-operators: sign in with the hotkey of --hotkey_seed_file to each
