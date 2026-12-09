@@ -168,7 +168,12 @@ type validatorUploadRefreshReport struct {
 	retained           int
 	validUntil         time.Time
 	activationFailures map[[32]byte]error
-	err                error
+	// Closed ranges still to read for newly permitted hotkeys, those hotkeys,
+	// and why this refresh's backfill stopped short.
+	backfillLeft   int
+	pendingHotkeys int
+	backfillCause  error
+	err            error
 }
 
 // Safe for concurrent requests. The constructor owns its refresh goroutine;
@@ -193,11 +198,16 @@ type ValidatorUploadAdmission struct {
 	lastRefreshDuration time.Duration
 	// Closed discovery ranges' rows by range start, owned by the refresh loop
 	// like verifiedHistory. A process starts empty and scans cold once.
-	closedRanges         map[uint64]*validatorUploadClosedRange
-	closedRangeRows      int
-	closedRangeRowBudget int
-	// The start delay of a large cold scan.
-	coldScanJitter     func() time.Duration
+	closedRanges    map[uint64]*validatorUploadClosedRange
+	closedRangeRows int
+	// The pacing of discovery reads, fixed before startup.
+	discovery *validatorUploadDiscoverySettings
+	// The start delays of a large cold scan and of a backfill.
+	coldScanJitter func() time.Duration
+	backfillJitter func() time.Duration
+	// The earliest start of a pending backfill, owned by the refresh loop;
+	// zero when no backfill is pending.
+	backfillNotBefore  time.Time
 	activationFailures map[[32]byte]error
 	stateLock          sync.Mutex
 	entries            map[[32]byte]*validatorUploadAdmissionEntry
@@ -207,8 +217,11 @@ type ValidatorUploadAdmission struct {
 	// Set when the last publish's permit census was unavailable, so its
 	// discovery followed only the admitted hotkeys.
 	censusUnavailable error
-	closed            bool
-	leases            sync.WaitGroup
+	// Set when the last publish had not yet read the whole history of some
+	// newly permitted hotkey, so it admitted no new owner.
+	historyPending bool
+	closed         bool
+	leases         sync.WaitGroup
 }
 
 // File custody and canonical context syntax precede the first RPC. The API
@@ -292,7 +305,9 @@ func newValidatorUploadAdmissionState(ctx context.Context, chain *ChainClient, n
 		discoveryDigests: digests, clock: time.Now, refreshReport: printValidatorUploadRefreshReport,
 		verifiedHistory: make(map[[32]byte]VerifiedReleaseActivationV2, len(digests)), activationFailures: make(map[[32]byte]error, len(digests)),
 		entries: make(map[[32]byte]*validatorUploadAdmissionEntry), ownerSlots: make(map[ValidatorUploadOwner]*validatorUploadOwnerSlots), lastError: errors.New("validator staging admission has not refreshed"),
-		closedRanges: make(map[uint64]*validatorUploadClosedRange), closedRangeRowBudget: maximumValidatorUploadKeptRows, coldScanJitter: validatorUploadColdScanJitter}
+		closedRanges: make(map[uint64]*validatorUploadClosedRange), discovery: defaultValidatorUploadDiscoverySettings()}
+	owner.coldScanJitter = func() time.Duration { return validatorUploadRandomDelay(owner.discovery.MaximumColdScanJitter) }
+	owner.backfillJitter = func() time.Duration { return validatorUploadRandomDelay(owner.discovery.MaximumBackfillJitter) }
 	if config.ProvisionalRetainedContextAuthority {
 		if err := owner.installProvisionalRetainedContextAuthority(retainedContexts); err != nil {
 			cancel()
@@ -432,6 +447,11 @@ func (self *ValidatorUploadAdmission) recordActivationFailure(digest [32]byte, e
 // never an unavailable read that may keep an earlier admission.
 var errValidatorUploadHistoryChanged = errors.New("verified historical canonical block changed")
 
+// An activation this instance has not judged yet, because the history of a
+// newly permitted hotkey is still being read. It says nothing about the
+// validator, so a request for it is not current (503), not refused (403).
+var errValidatorUploadHistoryPending = errors.New("its activation is judged once that history is read")
+
 // Cache only successful exact configured activation proofs for this owner
 // lifecycle. A finalized anchor's original runtime, record and historical
 // eligibility cannot change, so later refreshes recheck only that both chains
@@ -505,6 +525,12 @@ func (self *ValidatorUploadAdmission) invalidate(err error) {
 // its owner or a changed anchor, it keeps only the expiry of its last complete
 // verification. A refresh that finishes after its own freshness window
 // publishes nothing and fails with the measured cause.
+//
+// A newly permitted hotkey's backfill does not hold up the publish
+// (validator_upload_range_cache.go). Until it completes, that hotkey's
+// activations are treated as unread and no new owner is admitted, so the
+// refresh publishes exactly what a complete one would for the owners already
+// admitted, and nothing more.
 func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time) (resultErr error) {
 	report := validatorUploadRefreshReport{started: now}
 	// The census and every eligibility read authenticate the runtime at the
@@ -610,11 +636,28 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 	// refresh. Its metadata and resolved UID come from the actual current hash.
 	current := make(map[[32]byte]bool)
 	currentErrors := make(map[[32]byte]error)
+	// Hotkeys whose history discovery has not read completely (set below). A
+	// range not read yet could hold a later publication of any of their
+	// owners, so none of their activations is admitted or renewed: one already
+	// admitted keeps only its own expiry, as through a failed read.
+	pendingHotkeys := make(map[[32]byte]bool)
 	admit := func(digest [32]byte, event *ValidatorUploadActivationEvent) error {
 		if seen[digest] {
 			return nil
 		}
 		seen[digest] = true
+		pending := func(hotkey [32]byte) bool {
+			if !pendingHotkeys[hotkey] {
+				return false
+			}
+			self.recordActivationFailure(digest, fmt.Errorf("validator staging has not yet read every closed range for this hotkey's new permit: %w", errValidatorUploadHistoryPending))
+			unobserved[digest] = true
+			return true
+		}
+		// A discovered activation of such a hotkey needs no reads at all.
+		if event != nil && pending(event.Hotkey) {
+			return nil
+		}
 		eligibilityStarted := time.Now()
 		defer func() { report.eligibilityTook += time.Since(eligibilityStarted) }()
 		verified, err := self.authenticateRefreshCandidate(ctx, digest, observer, nativeObserver)
@@ -632,6 +675,9 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 		}
 		owner := ValidatorUploadOwner{Hotkey: record.Hotkey, OperatorNoID: record.NoID}
 		latestPublishedOwnerBlocks[owner] = max(latestPublishedOwnerBlocks[owner], verified.Publication.PublishedBlock)
+		if pending(record.Hotkey) {
+			return nil
+		}
 		eligible, checked := current[record.Hotkey]
 		if !checked {
 			observation, err := crv4.ReadValidatorScheduleAtContext(ctx, self.native, crv4.ValidatorScheduleQuery{GenesisHash: types.Hash(self.config.Deployment.GenesisHash), BlockHash: nativeObserver.Hash,
@@ -683,15 +729,23 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 			return err
 		}
 	}
+	// The admitted owners' hotkeys: their history is read on the refresh's own
+	// path, never deferred behind a backfill.
+	requiredHotkeys := make(map[[32]byte]bool, len(admittedOwners))
+	for owner := range admittedOwners {
+		requiredHotkeys[owner.Hotkey] = true
+	}
 	discoveryStarted := time.Now()
-	rangeEvents, rangeReads, rangesKept, err := self.discoverValidatorUploadRanges(ctx, ranges, permitted.hotkeys, observer)
+	discovered, err := self.discoverValidatorUploadRanges(ctx, ranges, permitted.hotkeys, requiredHotkeys, observer)
 	report.discoveryTook = time.Since(discoveryStarted)
 	if err != nil {
 		return err
 	}
-	report.rangeReads, report.rangesKept = uint64(rangeReads), uint64(rangesKept)
+	report.rangeReads, report.rangesKept = uint64(discovered.rangeReads), uint64(discovered.rangesKept)
+	report.backfillLeft, report.pendingHotkeys, report.backfillCause = discovered.backfillLeft, len(discovered.pendingHotkeys), discovered.backfillCause
+	pendingHotkeys = discovered.pendingHotkeys
 	for rangeIndex, scanned := range ranges {
-		start, end, events := scanned.from, scanned.to, rangeEvents[rangeIndex]
+		start, end, events := scanned.from, scanned.to, discovered.events[rangeIndex]
 		report.ranges++
 		report.events += uint64(len(events))
 		for index := range events {
@@ -771,6 +825,22 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 		defer self.stateLock.Unlock()
 		if self.closed || self.ctx.Err() != nil {
 			return errors.New("validator staging cache is closed")
+		}
+		// With some hotkey's history still unread, a range's bound could rank
+		// an unread activation above one read so far, so this refresh admits
+		// only owners the last publish admitted, and their rotations. A new
+		// owner waits until the history is complete. Admitted owners always
+		// rank first, and their own hotkeys' history was read in full.
+		if len(pendingHotkeys) != 0 {
+			for owner, value := range next {
+				if admittedOwners[owner] {
+					continue
+				}
+				if digest, err := value.Publication.Record.Digest(); err == nil {
+					self.activationFailures[digest] = fmt.Errorf("validator staging admits no new owner until it has read every closed range for %d newly permitted hotkeys: %w", len(pendingHotkeys), errValidatorUploadHistoryPending)
+				}
+				delete(next, owner)
+			}
 		}
 		// An earlier entry whose reads failed keeps its own expiry unless the
 		// same owner's equal or later activation was admitted now, or a later
@@ -869,6 +939,7 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 		report.admitted, report.retained = len(entries)-len(retainedOwnerDigests), len(retainedOwnerDigests)
 		report.activationFailures = maps.Clone(self.activationFailures)
 		self.entries, self.validUntil, self.lastError, self.censusUnavailable = entries, validUntil, nil, censusUnavailable
+		self.historyPending = len(pendingHotkeys) != 0
 		return nil
 	}()
 	for _, cancel := range retired {
@@ -1169,12 +1240,19 @@ func validatorUploadRefreshReportLine(report validatorUploadRefreshReport) strin
 	if report.err != nil {
 		outcome = "failed: " + report.err.Error()
 	}
+	backfill := "none"
+	if report.backfillLeft != 0 {
+		backfill = fmt.Sprintf("%d ranges left for %d newly permitted hotkeys", report.backfillLeft, report.pendingHotkeys)
+		if report.backfillCause != nil {
+			backfill += " (" + report.backfillCause.Error() + ")"
+		}
+	}
 	line := fmt.Sprintf("validator staging refresh %s; took %s, EVM head age %s, native head age %s, %d ranges (%d read), %d events, %d admitted, %d retained, valid until %s; "+
-		"phases: census %s, discovery %s with %d ranges kept, eligibility %s, runtime %s in %d authentications, %d reused, %d metadata fetches; not admitted [%s]",
+		"phases: census %s, discovery %s with %d ranges kept, eligibility %s, runtime %s in %d authentications, %d reused, %d metadata fetches; backfill %s; not admitted [%s]",
 		outcome, report.finished.Sub(report.started).Round(time.Millisecond), report.evmHeadAge.Round(time.Millisecond), report.nativeHeadAge.Round(time.Millisecond),
 		report.ranges, report.rangeReads, report.events, report.admitted, report.retained, report.validUntil.UTC().Format(time.RFC3339),
 		report.censusTook.Round(time.Millisecond), report.discoveryTook.Round(time.Millisecond), report.rangesKept, report.eligibilityTook.Round(time.Millisecond),
-		report.runtime.Took.Round(time.Millisecond), report.runtime.Authenticated, report.runtime.Reused, report.runtime.MetadataFetches, strings.Join(causes, "; "))
+		report.runtime.Took.Round(time.Millisecond), report.runtime.Authenticated, report.runtime.Reused, report.runtime.MetadataFetches, backfill, strings.Join(causes, "; "))
 	return strings.ReplaceAll(line, "\n", " | ")
 }
 
@@ -1216,16 +1294,17 @@ func (self *ValidatorUploadAdmission) admittedEntryLocked(activationHash [32]byt
 		validUntil = entry.validUntil
 	}
 	expired := !self.config.ProvisionalRetainedContextAuthority && !now.Before(validUntil)
-	// Two refusals say nothing about the validator: an admitted activation
-	// whose verification expired with no fresh one, and an activation this
+	// Three refusals say nothing about the validator: an admitted activation
+	// whose verification expired with no fresh one; an activation this
 	// instance did not look for, because its permit census was unavailable and
-	// discovery followed only the admitted hotkeys. A sibling instance, or this
-	// one after its next refresh, may admit either.
+	// discovery followed only the admitted hotkeys; and one it has not judged,
+	// because a newly permitted hotkey's history is still being read. A
+	// sibling instance, or this one after a later refresh, may admit any.
 	notCurrent := func(err error) error { return fmt.Errorf("%w; %w", err, ErrValidatorUploadAuthorityNotCurrent) }
 	if entry == nil || expired {
 		if err := self.activationFailures[activationHash]; err != nil {
 			err = fmt.Errorf("validator staging activation %x is unavailable: %w", activationHash[:8], err)
-			if entry != nil {
+			if entry != nil || errors.Is(err, errValidatorUploadHistoryPending) {
 				err = notCurrent(err)
 			}
 			return nil, time.Time{}, err
@@ -1236,7 +1315,7 @@ func (self *ValidatorUploadAdmission) admittedEntryLocked(activationHash [32]byt
 		return nil, time.Time{}, errors.New("validator staging activation is absent, stale or superseded: admission is closed")
 	case entry == nil:
 		err := fmt.Errorf("validator staging activation is absent, stale or superseded: activation %x is not admitted", activationHash[:8])
-		if self.censusUnavailable != nil {
+		if self.censusUnavailable != nil || self.historyPending {
 			err = notCurrent(err)
 		}
 		return nil, time.Time{}, err

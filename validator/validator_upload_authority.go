@@ -249,7 +249,16 @@ const maximumValidatorUploadDiscoveryHotkeys = 4096
 // census, are read and counted. An empty census reads nothing. More rows than
 // maximumEvents is still an error: it bounds this reader's work and memory,
 // and only permitted hotkeys can produce the rows.
-func (self *ChainClient) ValidatorUploadActivationEventsContext(ctx context.Context, deployment ValidatorUploadDeployment, from, to, maximumBlocks, maximumEvents uint64, hotkeys [][32]byte, observer ValidatorUploadObserver) (result []ValidatorUploadActivationEvent, resultErr error) {
+func (self *ChainClient) ValidatorUploadActivationEventsContext(ctx context.Context, deployment ValidatorUploadDeployment, from, to, maximumBlocks, maximumEvents uint64, hotkeys [][32]byte, observer ValidatorUploadObserver) ([]ValidatorUploadActivationEvent, error) {
+	return self.validatorUploadActivationEventsInQueriesContext(ctx, deployment, from, to, maximumBlocks, maximumEvents, maximumBlocks, hotkeys, observer)
+}
+
+// The same complete read of from..to, asked in log queries of at most
+// blocksPerQuery blocks. A node scans a query's blocks one by one against its
+// own time limit, so smaller queries finish under load that cuts a whole
+// range. Every row must lie in its own query's blocks; the answers join in
+// canonical order and pass every check of one read.
+func (self *ChainClient) validatorUploadActivationEventsInQueriesContext(ctx context.Context, deployment ValidatorUploadDeployment, from, to, maximumBlocks, maximumEvents, blocksPerQuery uint64, hotkeys [][32]byte, observer ValidatorUploadObserver) (result []ValidatorUploadActivationEvent, resultErr error) {
 	if ctx == nil || self == nil || self.client == nil || self.chainId == nil {
 		return nil, errors.New("validator staging event reader is unavailable")
 	}
@@ -264,7 +273,7 @@ func (self *ChainClient) ValidatorUploadActivationEventsContext(ctx context.Cont
 	}
 	if self.contractAddr != common.Address(deployment.Coordinator) || self.chainId.Cmp(new(big.Int).SetUint64(deployment.ChainID)) != 0 ||
 		maximumBlocks == 0 || maximumBlocks > math.MaxInt64 || maximumEvents == 0 || maximumEvents > 65536 || from < deployment.DeploymentBlock || to < from || to-from >= maximumBlocks ||
-		to > observer.Number || observer.Hash == ([32]byte{}) || observer.Number > math.MaxInt64 {
+		blocksPerQuery == 0 || blocksPerQuery > maximumBlocks || to > observer.Number || observer.Hash == ([32]byte{}) || observer.Number > math.MaxInt64 {
 		return nil, errors.New("validator staging discovery range exceeds its approved domain or bounds")
 	}
 	if len(hotkeys) > maximumValidatorUploadDiscoveryHotkeys {
@@ -299,39 +308,56 @@ func (self *ChainClient) ValidatorUploadActivationEventsContext(ctx context.Cont
 	var rows []row
 	for first := 0; first < len(ordered); first += maximumValidatorUploadDiscoveryHotkeysPerQuery {
 		chunk := ordered[first:min(len(ordered), first+maximumValidatorUploadDiscoveryHotkeysPerQuery)]
-		filter := map[string]any{"address": common.Address(deployment.Journal), "fromBlock": hexutil.EncodeUint64(from), "toBlock": hexutil.EncodeUint64(to), "topics": []any{topic, nil, chunk}}
-		var chunkRows []row
-		if err := self.retryChainRead(ctx, func(callCtx context.Context) error {
-			chunkRows = nil
-			return self.client.Client().CallContext(callCtx, &chunkRows, "eth_getLogs", filter)
-		}); err != nil {
-			return nil, err
-		}
-		// JSON null is not an authenticated empty range. Geth leaves a nonnil
-		// empty array nonnil, while null and a missing result are both refused.
-		if chunkRows == nil {
-			return nil, errors.New("validator staging event result is absent or exceeds its bound")
-		}
+		// A chunk's queries cover from..to in order, so its rows stay in one
+		// canonical order across them.
 		kept := 0
-		for _, value := range chunkRows {
-			// Only an unfiltered node returns another hotkey's row. It is not
-			// counted, read or admitted; a malformed row still refuses below.
-			if len(value.Topics) == 4 && value.Topics[0] == topic && !requested[[32]byte(value.Topics[2])] {
-				continue
+		for queryFrom := from; ; {
+			queryTo := to
+			if to-queryFrom >= blocksPerQuery {
+				queryTo = queryFrom + blocksPerQuery - 1
 			}
-			// Each answer keeps its own canonical order; merging chunks below
-			// must not hide an answer that was out of order.
-			if kept != 0 && value.BlockNumber != nil && value.LogIndex != nil && rows[len(rows)-1].BlockNumber != nil && rows[len(rows)-1].LogIndex != nil {
-				prior := rows[len(rows)-1]
-				if *value.BlockNumber < *prior.BlockNumber || *value.BlockNumber == *prior.BlockNumber && *value.LogIndex <= *prior.LogIndex {
-					return nil, errors.New("validator staging events are not a strict canonical order")
+			filter := map[string]any{"address": common.Address(deployment.Journal), "fromBlock": hexutil.EncodeUint64(queryFrom), "toBlock": hexutil.EncodeUint64(queryTo), "topics": []any{topic, nil, chunk}}
+			var chunkRows []row
+			if err := self.retryChainRead(ctx, func(callCtx context.Context) error {
+				chunkRows = nil
+				return self.client.Client().CallContext(callCtx, &chunkRows, "eth_getLogs", filter)
+			}); err != nil {
+				return nil, err
+			}
+			// JSON null is not an authenticated empty range. Geth leaves a nonnil
+			// empty array nonnil, while null and a missing result are both refused.
+			if chunkRows == nil {
+				return nil, errors.New("validator staging event result is absent or exceeds its bound")
+			}
+			for _, value := range chunkRows {
+				// Only an unfiltered node returns another hotkey's row. It is not
+				// counted, read or admitted; a malformed row still refuses below.
+				if len(value.Topics) == 4 && value.Topics[0] == topic && !requested[[32]byte(value.Topics[2])] {
+					continue
 				}
+				// A row outside its own query's blocks would join the next
+				// query's answer out of place.
+				if value.BlockNumber != nil && (uint64(*value.BlockNumber) < queryFrom || uint64(*value.BlockNumber) > queryTo) {
+					return nil, errors.New("validator staging event is outside its query's blocks")
+				}
+				// Each answer keeps its own canonical order; merging chunks below
+				// must not hide an answer that was out of order.
+				if kept != 0 && value.BlockNumber != nil && value.LogIndex != nil && rows[len(rows)-1].BlockNumber != nil && rows[len(rows)-1].LogIndex != nil {
+					prior := rows[len(rows)-1]
+					if *value.BlockNumber < *prior.BlockNumber || *value.BlockNumber == *prior.BlockNumber && *value.LogIndex <= *prior.LogIndex {
+						return nil, errors.New("validator staging events are not a strict canonical order")
+					}
+				}
+				rows = append(rows, value)
+				kept++
 			}
-			rows = append(rows, value)
-			kept++
-		}
-		if uint64(len(rows)) > maximumEvents {
-			return nil, errors.New("validator staging event result is absent or exceeds its bound")
+			if uint64(len(rows)) > maximumEvents {
+				return nil, errors.New("validator staging event result is absent or exceeds its bound")
+			}
+			if queryTo == to {
+				break
+			}
+			queryFrom = queryTo + 1
 		}
 	}
 	// Several chunks merge into one canonical order, which is checked below.
