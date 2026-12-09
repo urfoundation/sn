@@ -101,6 +101,8 @@ type settlement2Governance struct {
 	timelock common.Address
 	salt     common.Hash
 	execute  bool
+	// how the Safe's transaction is signed (evm_v2_safe_signatures.go)
+	signing settlement2SafeSigning
 }
 
 func (self settlement2Governance) timelocked() bool {
@@ -429,20 +431,15 @@ func reviewSettlement2Timelock(ctx context.Context, chain *upgradeChain, governa
 		data = executeData
 		function, args = "execute(address,uint256,bytes,bytes32,bytes32)", map[string]string{"target": settlement.Hex(), "value": value.String(), "payload": call.Data, "predecessor": zero, "salt": governance.salt.Hex()}
 	}
-	safe, owner, nonce, err := readUpgradeSafe(ctx, chain, governance.safe)
+	step, err := reviewSettlement2SafeStep(ctx, chain, governance, governance.timelock, data, function, args)
 	if err != nil {
 		return result, err
 	}
-	safeTx, ownerTx, execData, err := buildOwnerSafeCall(ctx, chain, governance.safe, owner, nonce, governance.timelock, data, function, args)
-	if err != nil {
-		return result, err
-	}
-	if preflight {
-		if err := preflightOwnerCall(ctx, chain, owner, governance.safe, execData); err != nil {
+	if preflight || step.ownerTx == nil {
+		if result.preflight, err = step.preflight(ctx, chain, governance.safe); err != nil {
 			return result, err
 		}
-		result.preflight = settlement2UpgradePreflight{Ran: true, Result: "execTransaction from the owner returns true at the head"}
 	}
-	result.timelock, result.safe, result.safeTx, result.ownerTx = timelock, &safe, &safeTx, &ownerTx
+	result.timelock, result.safe, result.safeTx, result.ownerTx = timelock, &step.safe, &step.safeTx, step.ownerTx
 	return result, nil
 }
