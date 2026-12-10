@@ -57,7 +57,9 @@ const (
 // All of them encode zero bytes on the wire except
 // ChargeTransactionPaymentWrapper, which wraps the standard
 // ChargeTransactionPayment (compact tip). gsrpc resolves the extension name
-// from the last path segment of the extension type.
+// from the last path segment of the extension type. Runtime500 inserts
+// CheckPqBinding before CheckMetadataHash: a runtime that lists it can sign
+// nothing until it has a mutator, and a runtime that does not never calls it.
 func init() {
 	fns := extrinsic.PayloadMutatorFns
 	fns[extensions.SignedExtensionName("ChargeTransactionPaymentWrapper")] =
@@ -66,6 +68,7 @@ func init() {
 		"SudoTransactionExtension",                                                                                        // runtime/src/sudo_wrapper.rs: PhantomData
 		"CheckShieldedTxValidity",                                                                                         // pallets/shield/src/extension.rs: PhantomData
 		"SubtensorTransactionExtension" /* pallets/subtensor/src/extensions/subtensor.rs: PhantomData */, "DrandPriority", // pallets/drand/src/drand_priority.rs: PhantomData
+		"CheckPqBinding", // pallets/pq-keys/src/extension.rs: PhantomData, Implicit = ()
 	} {
 		fns[extensions.SignedExtensionName(name)] = func(payload *extrinsic.Payload) {}
 	}
