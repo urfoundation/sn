@@ -56,8 +56,9 @@ func runtimeSuccessorStorageTestMetadata(t *testing.T, name string, size int, sh
 // production on 2026-11-06; runtime490 (2026-11-10), runtime491 (2026-11-16),
 // runtime492 (2026-11-19), runtime493 (2026-11-20), runtime494 (2026-11-23, transaction version 2), runtime495
 // (2026-11-24, transaction version 2), runtime497 (2026-11-25, transaction version 2), runtime498 (proposed
-// 2026-12-02, SubnetInfoRuntimeApi version 4) and runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4) must pass it
-// too, or the reviewed API tuple alone would still leave the validator refusing them.
+// 2026-12-02, SubnetInfoRuntimeApi version 4), runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4) and runtime500
+// (proposed 2026-12-09, transaction version 3) must pass it too, or the reviewed API tuple alone would still leave the
+// validator refusing them.
 func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 	for _, runtime := range []struct {
 		name, sha256, hash string
@@ -73,6 +74,7 @@ func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 		{name: "runtime497-metadata.scale.gz.base64", size: 409264, sha256: "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecdd4e", hash: "0x9a042e5c8bb2864af87d97cfa6739ad4d3d1a852de901df51e6a8d843bc76451"},
 		{name: "runtime498-metadata.scale.gz.base64", size: 412195, sha256: "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6", hash: "0xe3648787aefc118777ec623e31f42709a28eb9542d839026042f93067bab23eb"},
 		{name: "runtime499-metadata.scale.gz.base64", size: 413082, sha256: "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22", hash: "0xd1b08ab87bedcdc2e7a17eb582b245db9bc646e9f3f766d8cec9363010e1d23d"},
+		{name: "runtime500-metadata.scale.gz.base64", size: 433073, sha256: "e5af815bf97a3c12d87f6f91adfbe34ec1726128e36b92edadc6bd4bdeae7acd", hash: "0xf6da4ad0270036af9f33d3367ca2ff155bc59d0a593f49e504b7a567e7d11b16"},
 	} {
 		t.Run(runtime.name, func(t *testing.T) {
 			metadata := runtimeSuccessorStorageTestMetadata(t, runtime.name, runtime.size, runtime.sha256, runtime.hash)
