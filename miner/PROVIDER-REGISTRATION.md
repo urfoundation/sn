@@ -13,10 +13,27 @@ comes from the configured server and its network principal.
 
 ## Operator decisions
 
-- A known new installation or new proxy member requires
-  `--allow-client-registration`. New key creation also requires no retained
-  provider history. This flag never clears an operation, first-send anchor,
-  existing-client marker, rejection or key-identity mismatch.
+- A signed-in device that never sent a registration registers by itself on a
+  bare `provide` (owner 2026-12-10, "Let the miner self-register"). The
+  2026.3.23 miner kept only the network sign-in token and made a new client on
+  every start, and its installs run `urnetwork provide` with no flag. So a
+  state directory that holds the sign-in token (`jwt`, naming a network
+  principal and no client) and no provider file but `.provider.key`, its
+  `.provider.key.identity` and the owner lock creates its key and registers
+  every slot, as `--allow-client-registration` would
+  (`clientauth.ProviderClientKeyOptions.SelfRegister`). A first start stopped
+  after it published the key and before any request finishes the same way.
+  Everything else keeps the rules below: no sign-in, a sign-in that names a
+  client, any client history (a credential, request, first-send anchor,
+  existing-client marker, rejection, slot lock, certificate or unknown
+  `.provider` file) without its key, a key that differs from its marker, and
+  unsafe custody. Capture launches and `--adopt-legacy-provider-key` never
+  self-register.
+- A new installation that isn't signed in, or a new proxy member of a device
+  that has registered, requires `--allow-client-registration`. New key
+  creation also requires no retained provider history. This flag never clears
+  an operation, first-send anchor, existing-client marker, rejection or
+  key-identity mismatch.
 - An ordinary restart with retained key/marker and operation or credential
   needs no creation flag. A persisted request can resume without the flag even
   if it has not received its first reply.
@@ -37,7 +54,8 @@ comes from the configured server and its network principal.
 
 Keep the key, identity marker, per-slot credentials and all registration side
 files together in a private backup. Complete deletion of all local history is
-indistinguishable from a fresh directory. Losing every trace for one proxy slot
+indistinguishable from a fresh directory, and since 2026-12-10 a signed-in
+fresh directory registers a new client by itself. Losing every trace for one proxy slot
 is likewise indistinguishable locally from a genuinely new slot. Explicit
 creation is an operator assertion about new work, not proof that no earlier
 allocation exists. Never use it as an automatic lost-key recovery policy.

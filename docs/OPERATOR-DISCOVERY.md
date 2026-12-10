@@ -291,7 +291,8 @@ provider operators [--operators-url=<url>] [-v...]
   - The supervisor forwards SIGINT/SIGTERM to every child and waits for them.
 - **Auto mode.** With `--auto-register`, every child also gets `--allow-client-registration`, so a new operator directory
   can create its first provider client. The flag never replaces a retained identity. Without `--auto-register`, a child
-  gets it only when the user passed it. The one-line auto mode is
+  gets it only when the user passed it; a signed-in operator directory that never registered registers by itself
+  anyway (2026-12-10, miner `PROVIDER-REGISTRATION.md`). The one-line auto mode is
   `provider provide --all-operators --auto-register --hotkey_seed_file=<path>`.
 - **Missing JWT** for an operator:
   - with `--auto-register`, `hotkeyauth.SignIn` runs and writes it;
