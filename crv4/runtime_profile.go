@@ -255,7 +255,7 @@ func runtimeProfileSelectedShape(metadata *types.Metadata, storageNamesKVs, call
 		return out, nil
 	}
 	extensions := make([]any, 0, len(metadata.AsMetadataV14.Extrinsic.SignedExtensions))
-	for _, extension := range metadata.AsMetadataV14.Extrinsic.SignedExtensions {
+	for index, extension := range metadata.AsMetadataV14.Extrinsic.SignedExtensions {
 		value, err := shape(extension.Type)
 		if err != nil {
 			return nil, err
@@ -264,10 +264,33 @@ func runtimeProfileSelectedShape(metadata *types.Metadata, storageNamesKVs, call
 		if err != nil {
 			return nil, err
 		}
+		if runtimeProfileWireInertExtension(metadata, index, value, additional) {
+			continue
+		}
 		extensions = append(extensions, []any{string(extension.Identifier), value, additional})
 	}
 	out["signed-extensions"] = []any{uint8(metadata.AsMetadataV14.Extrinsic.Version), extensions}
 	return out, nil
+}
+
+// Runtime500 (subtensor v500) inserts pallet_pq_keys' CheckPqBinding directly
+// before the final CheckMetadataHash. Its explicit and implicit types are both
+// empty, so a classical signer's extrinsic and signing payload keep every byte
+// (chain.go gives it a no-op mutator). It only refuses a classical signature
+// from an account bound to a post-quantum key, and, while root holds EcFrozen
+// set, a classical call outside the freeze allowlist. Exactly that empty entry
+// at that position leaves the consumed wire profile; any other name, path,
+// shape or position still changes it.
+func runtimeProfileWireInertExtension(metadata *types.Metadata, index int, value, additional any) bool {
+	extensions := metadata.AsMetadataV14.Extrinsic.SignedExtensions
+	if index < 0 || index+2 != len(extensions) || string(extensions[index].Identifier) != "CheckPqBinding" || string(extensions[index+1].Identifier) != "CheckMetadataHash" {
+		return false
+	}
+	lookup := metadata.AsMetadataV14.EfficientLookup[extensions[index].Type.Int64()]
+	if lookup == nil || len(lookup.Path) != 3 || string(lookup.Path[0]) != "pallet_pq_keys" || string(lookup.Path[1]) != "extension" || string(lookup.Path[2]) != "CheckPqBinding" {
+		return false
+	}
+	return reflect.DeepEqual(value, []any{"composite", []any{}}) && reflect.DeepEqual(additional, []any{"tuple", []any{}})
 }
 
 // Only compatibility of the consumed wire interfaces is claimed. The complete
@@ -397,6 +420,24 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // here. Its consumed metadata interfaces and signed extensions are unchanged, so
 // it is admitted as node-subtensor/499/2/1 at version4
 // (runtime_transaction_version.go). Pinned in runtime499_metadata_test.go.
+// Runtime500 (subtensor v500, 305feb21; proposed on Finney at block 9687346,
+// 2026-12-09, and reviewed before it was enacted from the release's srtool Wasm,
+// SHA-256 77f2aa32, :code hash 0x31d3fbe9) declares runtime499's 26 runtime
+// APIs at their versions, SubnetInfoRuntimeApi version4 included, and adds two
+// consensus APIs (PqConsensusApi, PqGrandpaConsensusApi) that nothing here
+// calls. It raises the transaction version from 2 to 3 because swap_coldkey
+// moves from 7/71 to 7/200 with a new argument list. v499..v500 adds the
+// PqKeys pallet (post-quantum account bindings, an emergency EcFrozen freeze
+// that is off until root sets it) and dormant post-quantum consensus
+// authorities, so the Aura, Grandpa and MEV-shield authority types, the
+// extrinsic signature type (MultiSignature becomes SubtensorSignature, whose
+// Ed25519, Sr25519 and Ecdsa variants keep indices 0-2 and their encodings) and
+// a few admin and drand calls change shape. None of it is read here. Its one
+// consumed change is the zero-size CheckPqBinding signed extension before
+// CheckMetadataHash (runtimeProfileWireInertExtension); every consumed call,
+// event and storage item keeps its index and encoding, so it is admitted as
+// node-subtensor/500/3/1 at version4 (runtime_transaction_version.go). Pinned
+// in runtime500_metadata_test.go.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
@@ -421,7 +462,7 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		value, err := decodeRuntimeVersionUint("SubnetInfoRuntimeApi", pair[1], 32)
 		if found || err != nil || value != 2 && value != 3 && value != 4 {
-			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499 version4")
+			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499/500 version4")
 		}
 		if value == 3 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
@@ -431,8 +472,8 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		if value == 4 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
-			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) {
-				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 tuple"), err)
+			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1}) {
+				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 tuple"), err)
 			}
 		}
 		found = true
