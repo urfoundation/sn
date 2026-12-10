@@ -12,7 +12,7 @@ says how one comes to exist.
 | `node-subtensor` 497/2/1, `:code` `0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15`, source `24e1fc7b` | [`runtime-497.json`](runtime-497.json) | `12ed60d088a9402ea5edfeeb023ffa8f916c4f9f0dd12d98366fa27fe5b2b9f1` | 2026-11-27 |
 | `node-subtensor` 498/2/1, `:code` `0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d`, source `24df82f1` | [`runtime-498.json`](runtime-498.json) | `2e7608700cad1080f38031802fd1ecbb0ebe8b9297c6b598155d1296aebd64ba` | 2026-12-03 |
 | `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78` | [`runtime-499.json`](runtime-499.json) | `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7` | 2026-12-09 |
-| Catalog of `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78`, and 500/3/1, `:code` `0x31d3fbe96013edee4ab51753224548f171fc7e2f9ceca873f7d3d43000f27288`, source `305feb21` | [`catalog-499-500.json`](catalog-499-500.json) | `PENDING_SHA256_OF_APPROVED_CATALOG_499_500_DOCUMENT` | PENDING |
+| Catalog of `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78`, and 500/3/1, `:code` `0x31d3fbe96013edee4ab51753224548f171fc7e2f9ceca873f7d3d43000f27288`, source `305feb21` | [`catalog-499-500.json`](catalog-499-500.json) | `6284d11ffd43ea65bd9e48a3bb8bf6e03d7b1d0f3b3daff1fbd695a3113e7238` | 2026-12-10 |
 
 Fetch the current document's exact bytes with
 `curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/catalog-499-500.json`,

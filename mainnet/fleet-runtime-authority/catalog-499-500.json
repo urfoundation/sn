@@ -29,7 +29,7 @@
     },
     {
       "runtime_source_commit": "305feb21d0b8762ae62a45b790bcd77cca9e500a",
-      "runtime_review_sha256": "PENDING_SHA256_OF_SIGNED_OFF_RUNTIME_500_REVIEW_________________",
+      "runtime_review_sha256": "efa88e76e9edd3dc1c2a8f4f6e5db6a55007e78be5fed9944ef719639f7ab00a",
       "runtime_version": {
         "specName": "node-subtensor",
         "specVersion": 500,

@@ -12,7 +12,7 @@ The provider ships no mainnet genesis, runtime pin, or approval: the approved
 documents and their SHA-256 are published in
 [`mainnet/fleet-runtime-authority/`](../mainnet/fleet-runtime-authority/README.md#published)
 (runtimes 499 and 500: [`catalog-499-500.json`](../mainnet/fleet-runtime-authority/catalog-499-500.json),
-SHA-256 `PENDING_SHA256_OF_APPROVED_CATALOG_499_500_DOCUMENT`; runtime 499 alone:
+SHA-256 `6284d11ffd43ea65bd9e48a3bb8bf6e03d7b1d0f3b3daff1fbd695a3113e7238`; runtime 499 alone:
 [`runtime-499.json`](../mainnet/fleet-runtime-authority/runtime-499.json),
 SHA-256 `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7`). An endpoint
 observation, testnet release lock, testnet profile receipt, or successful dry
