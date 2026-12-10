@@ -217,7 +217,7 @@ func TestOperatorAuthWritesTheOperatorJwtWithTheHotkey(t *testing.T) {
 	for _, line := range []string{
 		"Created the hotkey's network on local.example",
 		"Jwt written to " + jwtPath,
-		"its first run needs: provider provide --all-operators --allow-client-registration",
+		"This operator has no provider client yet; its first run registers one",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("output %q lacks %q", out.String(), line)

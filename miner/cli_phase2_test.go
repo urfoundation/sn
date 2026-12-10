@@ -95,8 +95,9 @@ func TestProvidePreflight(t *testing.T) {
 	}
 	writeState(t, dir, "jwt", fakeJwt(map[string]any{"network_name": "kitchen-pi"}))
 	errOut.Reset()
-	// start outside a terminal never registers on its own
-	if providePreflight(docopt.Opts{}, true, nil, &out, &errOut) || !strings.Contains(errOut.String(), "--allow-client-registration") {
+	// start outside a terminal (a service) lets the miner register a signed-in
+	// device by itself, as provide does
+	if !providePreflight(docopt.Opts{}, true, nil, &out, &errOut) || errOut.Len() != 0 {
 		t.Fatalf("fresh device: %q", errOut.String())
 	}
 	// provide keeps its own behaviour once signed in
