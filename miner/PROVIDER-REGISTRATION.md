@@ -28,7 +28,9 @@ comes from the configured server and its network principal.
   existing-client marker, rejection, slot lock, certificate or unknown
   `.provider` file) without its key, a key that differs from its marker, and
   unsafe custody. Capture launches and `--adopt-legacy-provider-key` never
-  self-register.
+  self-register. `provider start` in a terminal still asks first; outside one
+  (the service `provider service install` makes) it starts and the device
+  registers by itself.
 - A new installation that isn't signed in, or a new proxy member of a device
   that has registered, requires `--allow-client-registration`. New key
   creation also requires no retained provider history. This flag never clears

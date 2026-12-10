@@ -105,7 +105,7 @@ var cliCommandHelp = map[string]struct {
 		},
 	},
 	"provide": {
-		summary: "Run the miner in this terminal until it is stopped (Ctrl-C). On a new device,\nprovider start asks before registering it; provide registers a signed-in\ndevice that never registered by itself.",
+		summary: "Run the miner in this terminal until it is stopped (Ctrl-C). On a new device,\nprovider start in a terminal asks before registering it; otherwise the miner\nregisters a signed-in device that never registered by itself.",
 		alias:   "start",
 		examples: []string{
 			"provider start                               # in a terminal: plain progress, logs in miner.log",
