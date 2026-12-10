@@ -39,9 +39,11 @@ import (
 // A download is checked against the sha256 digest the release lists for it,
 // and against the release's signed SHA256SUMS (connect/releasesig): the
 // Ed25519 SHA256SUMS.sig and SHA256SUMS.sigs, which adds an ML-DSA-87
-// signature. What is demanded is built in (minerUpdatePolicy). For now a
-// missing or bad ML-DSA-87 signature is only logged, and while the Ed25519
-// check is staged (requireUpdateSignature) an unsigned release still installs.
+// signature. What is demanded is built in (minerUpdatePolicy), the same as
+// every Go updater's: a release without a good Ed25519 signature is refused,
+// and a missing or bad ML-DSA-87 signature is only logged until the release
+// date the policy names, from which both are demanded. provider check-release
+// applies the same policy for the install scripts.
 
 const minerUpdateFileName = "miner-update.json"
 const minerUpdateDefaultSource = "https://api.github.com/repos/urfoundation/sn/releases/latest"
@@ -447,24 +449,11 @@ func installMinerRelease(ctx context.Context, release *minerRelease, executable 
 // tests can sign.
 var minerUpdateKeys = releasesig.ReleaseKeys
 
-// minerUpdateBasePolicy is what this build demands (releasesig.DefaultPolicy).
-// A package var so tests can try every state.
-var minerUpdateBasePolicy = releasesig.DefaultPolicy
-
-// requireUpdateSignature refuses a release without a good Ed25519 signature
-// (state 1). Off while signed releases roll out: an unsigned release warns
-// and keeps the digest check. A signature that is there must always verify.
-var requireUpdateSignature = false
-
-// minerUpdatePolicy is minerUpdateBasePolicy, raised to state 1 once
-// requireUpdateSignature is on.
-func minerUpdatePolicy() releasesig.Policy {
-	policy := minerUpdateBasePolicy
-	if requireUpdateSignature && policy.State < releasesig.State1 {
-		policy.State = releasesig.State1
-	}
-	return policy
-}
+// minerUpdatePolicy is what this build demands: releasesig.DefaultPolicy, the
+// apps' too (through the sdk). Since release A+1 that is a good Ed25519
+// signature (state 1), and both signatures for a release dated its
+// RequireBothFrom or later. A package var so tests can try every state.
+var minerUpdatePolicy = releasesig.DefaultPolicy
 
 // minerUpdateWarn is where an unsigned release, or a bad ML-DSA-87
 // signature that is only logged, is reported.
@@ -532,9 +521,10 @@ func minerReleaseSignedSum(ctx context.Context, release *minerRelease, name stri
 
 // minerCheckRelease applies this build's policy to a release and reports
 // what it found: one log line, and a warning when the release is unsigned
-// or its ML-DSA-87 signature is bad but only logged.
+// (only a state 0 policy lets one through) or its ML-DSA-87 signature is bad
+// but only logged.
 func minerCheckRelease(tag string, release releasesig.Release, name string, warn io.Writer, log io.Writer) (string, error) {
-	verdict, err := releasesig.Check(minerUpdatePolicy(), minerUpdateKeys, release, name)
+	verdict, err := releasesig.Check(minerUpdatePolicy, minerUpdateKeys, release, name)
 	if err != nil {
 		return "", fmt.Errorf("release %s: %w; nothing was changed", tag, err)
 	}

@@ -19,10 +19,12 @@ import (
 // Ed25519. The installed provider was itself checked when it was installed.
 //
 // Exit codes: 0 the file is the one the signed list names; 3 the release is
-// not signed, and this build lets that through on the digest alone (the
-// script warns); 10 refused, don't use the file. A script first runs
-// `provider check-release --probe`: a provider older than this command fails
-// it, and the script falls back to its own Ed25519 check.
+// not signed, and the policy lets that through on the digest alone (the
+// script warns), which only a state 0 policy does: this build's demands
+// Ed25519, so it answers 10 for an unsigned release; 10 refused, don't use
+// the file. A script first runs `provider check-release --probe`: a provider
+// older than this command fails it, and the script falls back to its own
+// Ed25519 check.
 const (
 	checkReleaseOk       = 0
 	checkReleaseUnsigned = 3

@@ -90,7 +90,7 @@ var cliCommandHelp = map[string]struct {
 		},
 	},
 	"check-release": {
-		summary: "Check a file from a release against the release's signed SHA256SUMS, with the\nsame rule provider update uses. The install scripts run it on the installed\nprovider. Exit code: 0 checked, 3 the release isn't signed (only its digest\ncounts), 10 refused.",
+		summary: "Check a file from a release against the release's signed SHA256SUMS, with the\nsame rule provider update uses. The install scripts run it on the installed\nprovider. Exit code: 0 checked, 10 refused, including a release that isn't\nsigned (providers before release A+1 answered 3 and let its digest count).",
 		examples: []string{
 			"provider check-release --release=2026.12.4-1112000000 --name=<file> --file=<path> --sums=SHA256SUMS --sig=SHA256SUMS.sig --sigs=SHA256SUMS.sigs",
 		},

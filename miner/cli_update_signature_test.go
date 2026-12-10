@@ -9,11 +9,14 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,18 +26,58 @@ import (
 	"github.com/urnetwork/connect/releasesig"
 )
 
+// The keys the update tests' fixture releases are signed with: throwaway
+// keys from fixed seeds, trusted in place of the release keys while a test
+// runs (signFixtureRelease). Every release a miner installs is signed, so
+// the fixtures are too, and the tests run this build's own policy.
+var (
+	fixtureEd25519Key    = ed25519.NewKeyFromSeed(bytes.Repeat([]byte("e"), ed25519.SeedSize))
+	fixtureMlDsa87Key, _ = mldsa.NewPrivateKey(mldsa.MLDSA87(), bytes.Repeat([]byte("m"), 32))
+)
+
+// signFixtureRelease trusts the fixture keys for the rest of the test and
+// returns the files that sign a release of files (name to contents), as the
+// release program makes them: SHA256SUMS with a line for each file,
+// SHA256SUMS.sig (Ed25519) and SHA256SUMS.sigs (Ed25519 and ML-DSA-87).
+func signFixtureRelease(t *testing.T, files map[string][]byte) map[string][]byte {
+	t.Helper()
+	edPublic := fixtureEd25519Key.Public().(ed25519.PublicKey)
+	previous := minerUpdateKeys
+	minerUpdateKeys = releasesig.Keys{Ed25519: []ed25519.PublicKey{edPublic}, MlDsa87: []*mldsa.PublicKey{fixtureMlDsa87Key.PublicKey()}}
+	t.Cleanup(func() { minerUpdateKeys = previous })
+
+	var sums bytes.Buffer
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(files[name]), name)
+	}
+	edSig := ed25519.Sign(fixtureEd25519Key, sums.Bytes())
+	mlSig, err := fixtureMlDsa87Key.SignDeterministic(sums.Bytes(), &mldsa.Options{Context: releasesig.ReleaseContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string][]byte{
+		releasesig.Sha256SumsName: sums.Bytes(),
+		releasesig.SigName:        []byte(base64.StdEncoding.EncodeToString(edSig) + "\n"),
+		releasesig.SigsName: releasesig.RenderSigs([]releasesig.SigLine{
+			{Name: releasesig.Ed25519Name, KeyId: releasesig.KeyId(releasesig.Ed25519Name, edPublic), Signature: edSig},
+			{Name: releasesig.MlDsa87Name, KeyId: releasesig.KeyId(releasesig.MlDsa87Name, fixtureMlDsa87Key.PublicKey().Bytes()), Signature: mlSig},
+		}),
+	}
+}
+
 // signedReleaseCase serves a release over httptest: the archive, and
 // optionally SHA256SUMS, SHA256SUMS.sig and SHA256SUMS.sigs, signed by keys
 // made here.
 type signedReleaseCase struct {
-	sums     func(name string, archive []byte) string // nil: no SHA256SUMS
-	sign     bool                                     // false: no SHA256SUMS.sig
-	badSig   bool
-	required bool
+	sums   func(name string, archive []byte) string // nil: no SHA256SUMS
+	sign   bool                                     // false: no SHA256SUMS.sig
+	badSig bool
 	// sigs: "" no SHA256SUMS.sigs; "both"; "ed25519" (ML-DSA-87 stripped);
-	// "other-ml-dsa" (an ML-DSA-87 signature from another key under ours)
+	// "ml-dsa-87" (no Ed25519 line); "other-ml-dsa" (an ML-DSA-87 signature
+	// from another key under ours)
 	sigs   string
 	policy *releasesig.Policy // nil: this build's
+	tag    string             // "": updaterTestNewerTag
 }
 
 // signedReleaseResult is what a case printed.
@@ -60,19 +103,25 @@ func runSignedReleaseCase2(t *testing.T, c signedReleaseCase) signedReleaseResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousKeys, previousRequired, previousWarn, previousLog, previousPolicy := minerUpdateKeys, requireUpdateSignature, minerUpdateWarn, minerUpdateLog, minerUpdateBasePolicy
+	previousKeys, previousWarn, previousLog, previousPolicy := minerUpdateKeys, minerUpdateWarn, minerUpdateLog, minerUpdatePolicy
 	warn, log := &bytes.Buffer{}, &bytes.Buffer{}
 	minerUpdateKeys = releasesig.Keys{Ed25519: []ed25519.PublicKey{public}, MlDsa87: []*mldsa.PublicKey{mlKey.PublicKey()}}
-	requireUpdateSignature, minerUpdateWarn, minerUpdateLog = c.required, warn, log
+	minerUpdateWarn, minerUpdateLog = warn, log
 	if c.policy != nil {
-		minerUpdateBasePolicy = *c.policy
+		minerUpdatePolicy = *c.policy
 	}
 	t.Cleanup(func() {
-		minerUpdateKeys, requireUpdateSignature, minerUpdateWarn, minerUpdateLog, minerUpdateBasePolicy = previousKeys, previousRequired, previousWarn, previousLog, previousPolicy
+		minerUpdateKeys, minerUpdateWarn, minerUpdateLog, minerUpdatePolicy = previousKeys, previousWarn, previousLog, previousPolicy
 	})
 
-	name := "urnetwork-provider-" + strings.TrimPrefix(updaterTestNewerTag, "v") + ".tar.gz"
-	archive := updaterTestArchive(t, updaterTestNewerStamp)
+	tag := c.tag
+	if tag == "" {
+		tag = updaterTestNewerTag
+	}
+	// the binary is stamped "<base>+<code>" for the tag v<base>-<code>
+	stamp := strings.Replace(strings.TrimPrefix(tag, "v"), "-", "+", 1)
+	name := "urnetwork-provider-" + strings.TrimPrefix(tag, "v") + ".tar.gz"
+	archive := updaterTestArchive(t, stamp)
 	files := map[string][]byte{"/" + name: archive}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := files[r.URL.Path]
@@ -106,7 +155,10 @@ func runSignedReleaseCase2(t *testing.T, c signedReleaseCase) signedReleaseResul
 			add("SHA256SUMS.sig", []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, signed))+"\n"))
 		}
 		if c.sigs != "" {
-			lines := []releasesig.SigLine{{Name: releasesig.Ed25519Name, KeyId: releasesig.KeyId(releasesig.Ed25519Name, public), Signature: ed25519.Sign(private, sums)}}
+			var lines []releasesig.SigLine
+			if c.sigs != "ml-dsa-87" {
+				lines = append(lines, releasesig.SigLine{Name: releasesig.Ed25519Name, KeyId: releasesig.KeyId(releasesig.Ed25519Name, public), Signature: ed25519.Sign(private, sums)})
+			}
 			signer := mlKey
 			if c.sigs == "other-ml-dsa" {
 				signer, _ = mldsa.GenerateKey(mldsa.MLDSA87())
@@ -122,7 +174,7 @@ func runSignedReleaseCase2(t *testing.T, c signedReleaseCase) signedReleaseResul
 		}
 	}
 	feed, _ := json.Marshal(map[string]any{
-		"tag_name":     updaterTestNewerTag,
+		"tag_name":     tag,
 		"published_at": time.Now().UTC().Format(time.RFC3339),
 		"assets":       assets,
 	})
@@ -136,7 +188,7 @@ func runSignedReleaseCase2(t *testing.T, c signedReleaseCase) signedReleaseResul
 	executable := fakeExecutable(t)
 	err = installMinerRelease(t.Context(), release, executable)
 	raw, _ := os.ReadFile(executable)
-	if installed := strings.Contains(string(raw), updaterTestNewerStamp); installed != (err == nil) {
+	if installed := strings.Contains(string(raw), stamp); installed != (err == nil) {
 		t.Fatalf("installed=%v but err=%v", installed, err)
 	}
 	return signedReleaseResult{err: err, warn: warn.String(), log: log.String()}
@@ -155,7 +207,7 @@ func skipOnWindows(t *testing.T) {
 
 func TestUpdateSignedReleaseInstalls(t *testing.T) {
 	skipOnWindows(t)
-	err, warn := runSignedReleaseCase(t, signedReleaseCase{sums: goodSums, sign: true, required: true})
+	err, warn := runSignedReleaseCase(t, signedReleaseCase{sums: goodSums, sign: true})
 	if err != nil || warn != "" {
 		t.Fatalf("a signed release: err=%v warn=%q", err, warn)
 	}
@@ -164,8 +216,13 @@ func TestUpdateSignedReleaseInstalls(t *testing.T) {
 func TestUpdateBadSignatureRefused(t *testing.T) {
 	skipOnWindows(t)
 	err, _ := runSignedReleaseCase(t, signedReleaseCase{sums: goodSums, sign: true, badSig: true})
-	if err == nil || !strings.Contains(err.Error(), "does not verify") {
+	if err == nil || !strings.Contains(err.Error(), "Ed25519 signature of SHA256SUMS is bad") {
 		t.Fatalf("a bad signature: err=%v", err)
+	}
+	// state 0 refused it too, in its own words
+	err, _ = runSignedReleaseCase(t, signedReleaseCase{sums: goodSums, sign: true, badSig: true, policy: &releasesig.Policy{State: releasesig.State0}})
+	if err == nil || !strings.Contains(err.Error(), "does not verify") {
+		t.Fatalf("a bad signature, state 0: err=%v", err)
 	}
 }
 
@@ -190,30 +247,36 @@ func TestUpdateSignedMissingLineRefused(t *testing.T) {
 	}
 }
 
-func TestUpdateUnsignedWarnsWhenNotRequired(t *testing.T) {
+// State0, which builds before release A+1 run: an unsigned release warns and
+// installs on its digest.
+func TestUpdateUnsignedWarnsInState0(t *testing.T) {
 	skipOnWindows(t)
-	err, warn := runSignedReleaseCase(t, signedReleaseCase{sums: goodSums})
+	err, warn := runSignedReleaseCase(t, signedReleaseCase{sums: goodSums, policy: &releasesig.Policy{State: releasesig.State0}})
 	if err != nil || !strings.Contains(warn, "isn't signed") {
-		t.Fatalf("an unsigned release, not required: err=%v warn=%q", err, warn)
+		t.Fatalf("an unsigned release, state 0: err=%v warn=%q", err, warn)
 	}
 }
 
-func TestUpdateUnsignedRefusedWhenRequired(t *testing.T) {
+// This build's policy demands Ed25519 (state 1, since release A+1): a release
+// without the signature is refused, SHA256SUMS or not, and nothing changes.
+func TestUpdateUnsignedRefusedByBuiltInPolicy(t *testing.T) {
 	skipOnWindows(t)
-	err, _ := runSignedReleaseCase(t, signedReleaseCase{required: true})
-	if err == nil || !strings.Contains(err.Error(), "Ed25519 signature of SHA256SUMS is missing") {
-		t.Fatalf("an unsigned release, required: err=%v", err)
+	for _, c := range []signedReleaseCase{{}, {sums: goodSums}, {sums: goodSums, sigs: "ml-dsa-87"}} {
+		err, _ := runSignedReleaseCase(t, c)
+		if err == nil || !strings.Contains(err.Error(), "Ed25519 signature of SHA256SUMS is missing") {
+			t.Fatalf("an unsigned release (SHA256SUMS %v, sigs %q): err=%v", c.sums != nil, c.sigs, err)
+		}
 	}
 }
 
-func TestUpdateSignatureDefaultIsNotRequired(t *testing.T) {
-	if requireUpdateSignature {
-		t.Fatal("requireUpdateSignature should start false (staged rollout)")
+func TestUpdateUsesBuiltInPolicy(t *testing.T) {
+	if minerUpdatePolicy != releasesig.DefaultPolicy || minerUpdatePolicy.State < releasesig.State1 || minerUpdatePolicy.RequireBothFrom == "" {
+		t.Fatalf("the provider must demand connect/releasesig's built-in policy, Ed25519 and a date for both: %+v", minerUpdatePolicy)
 	}
-	if minerUpdateBasePolicy != releasesig.DefaultPolicy || len(minerUpdateKeys.Ed25519) == 0 ||
+	if len(minerUpdateKeys.Ed25519) == 0 ||
 		base64.StdEncoding.EncodeToString(minerUpdateKeys.Ed25519[0]) != "Qm4V/UTZcuIRMFJuAzDhxf2CK6ycwxF0HFOcFhXBIYQ=" ||
 		len(minerUpdateKeys.MlDsa87) != len(releasesig.ReleaseKeys.MlDsa87) {
-		t.Fatal("the provider must use connect/releasesig's built-in policy and keys, with today's Ed25519 key first")
+		t.Fatal("the provider must use connect/releasesig's built-in keys, with today's Ed25519 key first")
 	}
 }
 
@@ -225,11 +288,12 @@ func TestUpdateBothSignaturesInstall(t *testing.T) {
 	}
 }
 
-// Now (state 0): a stripped ML-DSA-87 signature is logged, and installs.
+// Now (state 1, a release before RequireBothFrom): a stripped ML-DSA-87
+// signature is logged, and installs.
 func TestUpdateMlDsaStrippedIsLoggedNow(t *testing.T) {
 	skipOnWindows(t)
 	r := runSignedReleaseCase2(t, signedReleaseCase{sums: goodSums, sign: true, sigs: "ed25519"})
-	if r.err != nil || r.warn != "" || !strings.Contains(r.log, "ml-dsa-87 missing (state 0)") {
+	if r.err != nil || r.warn != "" || !strings.Contains(r.log, "ml-dsa-87 missing (state 1)") {
 		t.Fatalf("stripped, now: %+v", r)
 	}
 }
@@ -260,12 +324,42 @@ func TestUpdateMlDsaStrippedIsRefusedLater(t *testing.T) {
 	}
 }
 
+// This build's policy demands both signatures from its RequireBothFrom on
+// (release A's date plus 28 days): a miner refuses a release of that date or
+// later without ML-DSA-87 and keeps its binary, and takes one from before it.
+// connect/releasesig holds the exact day.
+func TestUpdateMlDsaStrippedIsRefusedFromTheBuiltInDate(t *testing.T) {
+	skipOnWindows(t)
+	from := "v" + releasesig.DefaultPolicy.RequireBothFrom + "-1130100000"
+	for _, c := range []struct {
+		tag     string
+		sigs    string
+		refused bool
+		state   string
+	}{
+		{tag: "v2026.12.24-1121000000", sigs: "ed25519", refused: false, state: "(state 1)"},
+		{tag: from, sigs: "ed25519", refused: true},
+		{tag: from, sigs: "both", refused: false, state: "(state 2)"},
+	} {
+		r := runSignedReleaseCase2(t, signedReleaseCase{sums: goodSums, sign: true, sigs: c.sigs, tag: c.tag})
+		if c.refused {
+			if r.err == nil || !strings.Contains(r.err.Error(), "both signatures are demanded") {
+				t.Fatalf("%s with %s: %+v", c.tag, c.sigs, r)
+			}
+			continue
+		}
+		if r.err != nil || !strings.Contains(r.log, c.state) {
+			t.Fatalf("%s with %s: %+v", c.tag, c.sigs, r)
+		}
+	}
+}
+
 // provider check-release, as the install scripts run it.
 func TestCheckReleaseCommand(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
-	previousKeys, previousPolicy := minerUpdateKeys, minerUpdateBasePolicy
-	minerUpdateKeys, minerUpdateBasePolicy = releasesig.Keys{Ed25519: []ed25519.PublicKey{public}}, releasesig.Policy{State: releasesig.State0}
-	t.Cleanup(func() { minerUpdateKeys, minerUpdateBasePolicy = previousKeys, previousPolicy })
+	previousKeys, previousPolicy := minerUpdateKeys, minerUpdatePolicy
+	minerUpdateKeys, minerUpdatePolicy = releasesig.Keys{Ed25519: []ed25519.PublicKey{public}}, releasesig.Policy{State: releasesig.State0}
+	t.Cleanup(func() { minerUpdateKeys, minerUpdatePolicy = previousKeys, previousPolicy })
 
 	dir := t.TempDir()
 	write := func(name string, body []byte) string {
@@ -307,5 +401,72 @@ func TestCheckReleaseCommand(t *testing.T) {
 	}
 	if code, _ := run("--release=2026.11.28-1111314070", "--name="+name, "--sums="+write("SHA256SUMS", sums), "--file="+write("good.sh", script), "--sig="+write("SHA256SUMS.sig", sig)); code != checkReleaseRefused {
 		t.Fatalf("a name without the release version: %d", code)
+	}
+}
+
+// provider check-release under this build's policy, which the install scripts
+// defer to (they are not flipped themselves): an unsigned release is refused
+// (exit 10, where state 0 answered 3 and the scripts went on with a warning),
+// and from RequireBothFrom on a release without ML-DSA-87 is refused too.
+func TestCheckReleaseCommandBuiltInPolicy(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	mlKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousKeys := minerUpdateKeys
+	minerUpdateKeys = releasesig.Keys{Ed25519: []ed25519.PublicKey{public}, MlDsa87: []*mldsa.PublicKey{mlKey.PublicKey()}}
+	t.Cleanup(func() { minerUpdateKeys = previousKeys })
+
+	dir := t.TempDir()
+	write := func(name string, body []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	script := []byte("#!/bin/sh\necho hello\n")
+	sum := sha256.Sum256(script)
+	from := releasesig.DefaultPolicy.RequireBothFrom + "-1130100000"
+	for _, c := range []struct {
+		version string
+		ed      bool
+		ml      bool
+		want    int
+	}{
+		{version: "2026.12.24-1121000000", ed: false, ml: false, want: checkReleaseRefused},
+		{version: "2026.12.24-1121000000", ed: false, ml: true, want: checkReleaseRefused},
+		{version: "2026.12.24-1121000000", ed: true, ml: false, want: checkReleaseOk},
+		{version: from, ed: true, ml: false, want: checkReleaseRefused},
+		{version: from, ed: true, ml: true, want: checkReleaseOk},
+	} {
+		name := "Provider_Install_Linux-" + c.version + ".sh"
+		sums := []byte(hex.EncodeToString(sum[:]) + "  " + name + "\n")
+		argv := []string{"check-release", "--release=" + c.version, "--name=" + name, "--file=" + write("script.sh", script), "--sums=" + write("SHA256SUMS", sums)}
+		var lines []releasesig.SigLine
+		if c.ed {
+			edSig := ed25519.Sign(private, sums)
+			argv = append(argv, "--sig="+write("SHA256SUMS.sig", []byte(base64.StdEncoding.EncodeToString(edSig)+"\n")))
+			lines = append(lines, releasesig.SigLine{Name: releasesig.Ed25519Name, KeyId: releasesig.KeyId(releasesig.Ed25519Name, public), Signature: edSig})
+		}
+		if c.ml {
+			mlSig, err := mlKey.Sign(nil, sums, &mldsa.Options{Context: releasesig.ReleaseContext})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, releasesig.SigLine{Name: releasesig.MlDsa87Name, KeyId: releasesig.KeyId(releasesig.MlDsa87Name, mlKey.PublicKey().Bytes()), Signature: mlSig})
+		}
+		if lines != nil {
+			argv = append(argv, "--sigs="+write("SHA256SUMS.sigs", releasesig.RenderSigs(lines)))
+		}
+		opts, err := docopt.ParseArgs(mainUsage(), argv, "test")
+		if err != nil {
+			t.Fatalf("%v: %v", argv, err)
+		}
+		out := &bytes.Buffer{}
+		if code := checkReleaseCmd(opts, out, out); code != c.want {
+			t.Errorf("%s, ed25519 %v, ml-dsa-87 %v: exit %d, want %d\n%s", c.version, c.ed, c.ml, code, c.want, out)
+		}
 	}
 }

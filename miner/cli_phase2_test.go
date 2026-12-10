@@ -11,6 +11,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -272,7 +273,9 @@ func TestRolloutDelayIsStableAndInsideTheWindow(t *testing.T) {
 }
 
 // fakeRelease writes a feed, and an archive of every platform holding a
-// provider script that prints version, as the release pipeline lays it out.
+// provider script that prints version, as the release pipeline lays it out,
+// signed with both fixture keys (signFixtureRelease). corrupt changes the
+// digest GitHub lists, not the signed one.
 func fakeRelease(t *testing.T, version string, corrupt bool, digest bool) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -299,7 +302,13 @@ func fakeRelease(t *testing.T, version string, corrupt bool, digest bool) string
 	if digest {
 		asset["digest"] = "sha256:" + hex.EncodeToString(sum[:])
 	}
-	feed, _ := json.Marshal(map[string]any{"tag_name": "v" + version, "published_at": time.Now().UTC().Format(time.RFC3339), "assets": []any{asset}})
+	assets := []any{asset}
+	signed := signFixtureRelease(t, map[string][]byte{name: archive.Bytes()})
+	for _, signedName := range slices.Sorted(maps.Keys(signed)) {
+		os.WriteFile(filepath.Join(dir, signedName), signed[signedName], 0644)
+		assets = append(assets, map[string]any{"name": signedName, "browser_download_url": signedName, "size": len(signed[signedName])})
+	}
+	feed, _ := json.Marshal(map[string]any{"tag_name": "v" + version, "published_at": time.Now().UTC().Format(time.RFC3339), "assets": assets})
 	path := filepath.Join(dir, "release.json")
 	os.WriteFile(path, feed, 0644)
 	return path

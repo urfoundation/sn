@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -231,17 +233,23 @@ func updaterTestArchive(t *testing.T, stamp string) []byte {
 	return archive.Bytes()
 }
 
-func updaterTestFeed(tag string, publishedAt time.Time, name string, location string, archive []byte) []byte {
+// updaterTestFeed is a release feed: the archive at location, and the files
+// that sign the release (signFixtureRelease), each name at its location.
+func updaterTestFeed(tag string, publishedAt time.Time, name string, location string, archive []byte, signedLocations map[string]string) []byte {
 	sum := sha256.Sum256(archive)
+	assets := []any{map[string]any{
+		"name":                 name,
+		"digest":               "sha256:" + hex.EncodeToString(sum[:]),
+		"size":                 len(archive),
+		"browser_download_url": location,
+	}}
+	for _, signedName := range slices.Sorted(maps.Keys(signedLocations)) {
+		assets = append(assets, map[string]any{"name": signedName, "browser_download_url": signedLocations[signedName]})
+	}
 	feed, _ := json.Marshal(map[string]any{
 		"tag_name":     tag,
 		"published_at": publishedAt.UTC().Format(time.RFC3339),
-		"assets": []any{map[string]any{
-			"name":                 name,
-			"digest":               "sha256:" + hex.EncodeToString(sum[:]),
-			"size":                 len(archive),
-			"browser_download_url": location,
-		}},
+		"assets":       assets,
 	})
 	return feed
 }
@@ -265,7 +273,12 @@ func TestInstallAcceptsTheStampOfItsTag(t *testing.T) {
 		name := "urnetwork-provider-" + strings.TrimPrefix(updaterTestNewerTag, "v") + ".tar.gz"
 		archive := updaterTestArchive(t, stamp)
 		os.WriteFile(filepath.Join(dir, name), archive, 0644)
-		os.WriteFile(filepath.Join(dir, "release.json"), updaterTestFeed(updaterTestNewerTag, time.Now(), name, name, archive), 0644)
+		signedLocations := map[string]string{}
+		for signedName, body := range signFixtureRelease(t, map[string][]byte{name: archive}) {
+			os.WriteFile(filepath.Join(dir, signedName), body, 0644)
+			signedLocations[signedName] = signedName
+		}
+		os.WriteFile(filepath.Join(dir, "release.json"), updaterTestFeed(updaterTestNewerTag, time.Now(), name, name, archive, signedLocations), 0644)
 		t.Setenv("URNETWORK_UPDATE_URL", filepath.Join(dir, "release.json"))
 		release, err := fetchMinerRelease(t.Context())
 		if err != nil {
@@ -354,12 +367,17 @@ func updaterTestDevice(t *testing.T, connects func(version string) bool) (*updat
 
 	version := strings.TrimPrefix(updaterTestNewerTag, "v")
 	name := "urnetwork-provider-" + version + ".tar.gz"
-	location := "https://github.com/urfoundation/sn/releases/download/" + updaterTestNewerTag + "/" + name
+	base := "https://github.com/urfoundation/sn/releases/download/" + updaterTestNewerTag + "/"
+	location := base + name
 	archive := updaterTestArchive(t, updaterTestNewerStamp)
-	transport := &updaterTestTransport{t: t, files: map[string][]byte{
-		minerUpdateDefaultSource: updaterTestFeed(updaterTestNewerTag, time.Now().Add(-48*time.Hour), name, location, archive),
-		location:                 archive,
-	}}
+	files := map[string][]byte{location: archive}
+	signedLocations := map[string]string{}
+	for signedName, body := range signFixtureRelease(t, map[string][]byte{name: archive}) {
+		files[base+signedName] = body
+		signedLocations[signedName] = base + signedName
+	}
+	files[minerUpdateDefaultSource] = updaterTestFeed(updaterTestNewerTag, time.Now().Add(-48*time.Hour), name, location, archive, signedLocations)
+	transport := &updaterTestTransport{t: t, files: files}
 	client := minerUpdateClient
 	minerUpdateClient = &http.Client{Transport: transport, CheckRedirect: client.CheckRedirect}
 	t.Cleanup(func() { minerUpdateClient = client })
