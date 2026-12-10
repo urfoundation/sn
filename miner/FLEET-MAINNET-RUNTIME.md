@@ -11,7 +11,9 @@ require a separately reviewed authority document and its approved SHA-256:
 The provider ships no mainnet genesis, runtime pin, or approval: the approved
 documents and their SHA-256 are published in
 [`mainnet/fleet-runtime-authority/`](../mainnet/fleet-runtime-authority/README.md#published)
-(runtime 499: [`runtime-499.json`](../mainnet/fleet-runtime-authority/runtime-499.json),
+(runtimes 499 and 500: [`catalog-499-500.json`](../mainnet/fleet-runtime-authority/catalog-499-500.json),
+SHA-256 `PENDING_SHA256_OF_APPROVED_CATALOG_499_500_DOCUMENT`; runtime 499 alone:
+[`runtime-499.json`](../mainnet/fleet-runtime-authority/runtime-499.json),
 SHA-256 `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7`). An endpoint
 observation, testnet release lock, testnet profile receipt, or successful dry
 run cannot supply approval. The digest argument is the operator's explicit
@@ -48,7 +50,28 @@ The document is a strict JSON object, at most 16 KiB, with these fields:
 says how a document gets reviewed, approved and published, and which source
 checks each value, and lists the published ones. `urnetwork-mainnet-fleet-runtime-authority-v2`
 (`miner/fleet_runtime_catalog.go`) instead lists up to 8 reviewed runtimes, each with
-the purposes it is reviewed for.
+the purposes it is reviewed for:
+
+| Field | Required meaning |
+| --- | --- |
+| `schema` | `urnetwork-mainnet-fleet-runtime-authority-v2` |
+| `native_chain`, `genesis_hash`, `evm_chain_id`, `netuid`, `coordinator` | As in the table above |
+| `runtime_catalog` | 1 to 8 entries, no two with the same `runtime_version` |
+| each entry's `runtime_source_commit`, `runtime_review_sha256`, `runtime_version`, `runtime_code_hash`, `runtime_metadata_hash` | As in the table above, for that runtime |
+| each entry's `purposes` | 1 to 7 distinct fleet runtime purposes (`crv4/fleet_runtime_capability.go`) that the entry's review covers |
+
+A catalog has no `runtime_review_scope` and no runtime field at its top level. At
+every block it authenticates, the provider reads the runtime version and selects
+the entry with exactly that version: spec name, spec, transaction and state
+versions. The block's `:code` and metadata must then hash to that entry's values,
+the operation's purpose must be one the entry lists, and the metadata's consumed
+interface for that purpose must be one this provider implements. A runtime no
+entry lists is refused as it is with a v1 document. Two entries never make one
+signature: a native write's preparation, signing and execution must all run the
+same entry's runtime. A catalog can list a runtime upstream has proposed but
+Finney doesn't run yet. Under it, an operation needs a provider that implements
+that runtime's consumed interface for its purpose; a provider that doesn't refuses
+the operation before signing anything.
 
 The review must establish source-to-Wasm provenance and bind those exact code
 and metadata bytes. It must cover the consumed signed extensions, account and

@@ -12,13 +12,19 @@ says how one comes to exist.
 | `node-subtensor` 497/2/1, `:code` `0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15`, source `24e1fc7b` | [`runtime-497.json`](runtime-497.json) | `12ed60d088a9402ea5edfeeb023ffa8f916c4f9f0dd12d98366fa27fe5b2b9f1` | 2026-11-27 |
 | `node-subtensor` 498/2/1, `:code` `0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d`, source `24df82f1` | [`runtime-498.json`](runtime-498.json) | `2e7608700cad1080f38031802fd1ecbb0ebe8b9297c6b598155d1296aebd64ba` | 2026-12-03 |
 | `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78` | [`runtime-499.json`](runtime-499.json) | `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7` | 2026-12-09 |
+| Catalog of `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78`, and 500/3/1, `:code` `0x31d3fbe96013edee4ab51753224548f171fc7e2f9ceca873f7d3d43000f27288`, source `305feb21` | [`catalog-499-500.json`](catalog-499-500.json) | `PENDING_SHA256_OF_APPROVED_CATALOG_499_500_DOCUMENT` | PENDING |
 
 Fetch the current document's exact bytes with
-`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-499.json`,
+`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/catalog-499-500.json`,
 check them with `shasum -a 256 fleet-runtime-authority.json`, and compare the digest with
-its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. Only the
-current chain runtime's document works: when Finney upgrades its runtime, mainnet fleet
-commands refuse until the next document is published here.
+its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. A
+document works only while the chain runs a runtime it lists. `catalog-499-500.json`
+lists 499, which Finney runs, and 500, which upstream proposed on 2026-12-09, so fleet
+commands that use it keep working when Finney enacts 500. Register and publish under
+500 also need a provider release that signs 500's new `CheckPqBinding` extension: an
+older provider refuses them before signing. `runtime-499.json` stays here and works
+until 500. When Finney upgrades to a runtime no published document lists, mainnet
+fleet commands refuse until one that lists it is published here.
 
 ## What goes in it
 
@@ -33,20 +39,37 @@ commands refuse until the next document is published here.
 | `runtime_metadata_hash` | BLAKE2b-256 of `state_getMetadata` at finalized | `tools/runtime-metadata-probe` on upstream's Wasm |
 | `runtime_review_sha256` | SHA-256 of the signed-off review | the reviewer's own record |
 
+A catalog, `urnetwork-mainnet-fleet-runtime-authority-v2`, has the same `native_chain`,
+`genesis_hash`, `evm_chain_id`, `netuid` and `coordinator`, no other field of the table
+at its top level, and a `runtime_catalog` list of up to 8 runtimes. Each entry has
+`runtime_source_commit`, `runtime_review_sha256`, `runtime_version`, `runtime_code_hash`
+and `runtime_metadata_hash` from the same sources, and `purposes`: the fleet runtime
+purposes its review covers (`crv4/fleet_runtime_capability.go`). For a runtime the chain
+doesn't run yet, `runtime_version` and `runtime_metadata_hash` come from executing
+upstream's release Wasm (`Core_version` and `Metadata_metadata`), and
+`runtime_code_hash` is that Wasm's BLAKE2b-256, which is what the proposal sets as
+`:code`. The chain confirms them once the runtime is enacted. An entry for a runtime
+that also has its own document restates that document exactly.
+
 `check.py` compares a document with both endpoints and with upstream's release.
-Matching does not approve anything: an endpoint observation or a matching hash is
-not the review.
+For a catalog, each endpoint's runtime must be one the catalog lists, only that
+entry is compared with the chain, and an entry the chain doesn't run yet is not
+verified on the chain. Matching does not approve anything: an endpoint observation
+or a matching hash is not the review.
 
 Each check prints `ok` or `FAIL`, or `NOT VERIFIED` when it could not run because
 upstream did not publish what it reads: the release, its tag, or an asset.
-Upstream published no `deployment.json` with v488, v490, v491, v497, v498 or v499. For such a release
+Upstream published no `deployment.json` with v488, v490, v491, v497, v498, v499 or v500. For such a release
 `check.py` compares the release's `subtensor.wasm` with each endpoint's `:code`
 instead, and reports the spec version, commit and code hash it would have read
 from `deployment.json` as not verified, for the review to settle from the srtool
 digest and rebuild. It exits 0 only when every check ran and matched, 1 when a
 field differs, and 3 when no field differs but a check is not verified.
 `check_test.py` tests it offline:
-`python3 -I -B mainnet/fleet-runtime-authority/check_test.py`.
+`python3 -I -B mainnet/fleet-runtime-authority/check_test.py`. The provider's own
+loader reads every document here in `miner/fleet_runtime_authority_published_test.go`,
+which refuses a draft, a file named for other runtimes than it holds, and a catalog
+entry that differs from its runtime's own document.
 
 ## Who approves it
 
@@ -60,7 +83,8 @@ field differs, and 3 when no field differs but a check is not verified.
 
 Only after the owner's approval, and together:
 
-1. The document in this directory as `runtime-<spec>.json`, merged to sn `main`.
+1. The document in this directory as `runtime-<spec>.json`, or a catalog as
+   `catalog-<spec>-<spec>.json` with its spec versions in order, merged to sn `main`.
    It is not a draft in this tree until then.
 2. Its SHA-256 and link in `FLEET-MAINNET-RUNTIME.md`, the ur.xyz miner docs and
    the ur.io Top 200 page, so an operator can compare the digest they computed
@@ -71,13 +95,13 @@ An operator passes both with `--mainnet-runtime-authority=<absolute path>` and
 
 ## When the runtime changes
 
-Every runtime upgrade stops `provider fleet` writes and status until a new
-document is reviewed and published: no runtime is auto-adopted. Until then each
-command exits 1 with "no reviewed fleet runtime authority document is published
-for the chain's current runtime" and a link here, as it does before the first
-document is published. Mainnet went from
+A runtime upgrade stops `provider fleet` writes and status unless the operator's
+document already lists the new runtime: no runtime is auto-adopted. Until a document
+that lists it is reviewed and published, each command exits 1 with "no reviewed
+fleet runtime authority document is published for the chain's current runtime" and
+a link here, as it does before the first document is published. Mainnet went from
 runtime 475 at launch on 2026-10-08 to 486 by 2026-10-26, so plan the review to
-follow each upstream release. The `urnetwork-mainnet-fleet-runtime-authority-v2` catalog
-(`miner/fleet_runtime_catalog.go`) lists up to 8 reviewed runtimes with the
-purposes each is reviewed for, which is the form to use once more than one runtime
-matters.
+follow each upstream release. Upstream has proposed recent upgrades on chain, with
+their release Wasm, days before Finney enacted them. Reviewing a proposed upgrade
+then and publishing a catalog (`miner/fleet_runtime_catalog.go`) that lists the
+running runtime and the proposed one lets fleets cross the upgrade without a gap.
