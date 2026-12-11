@@ -81,7 +81,7 @@ func TestRuntime500SelectiveMetagraphApiRejectsForeignIdentity(t *testing.T) {
 		Field string
 		Value any
 	}{
-		{Field: "specVersion", Value: 497}, {Field: "specVersion", Value: 498}, {Field: "specVersion", Value: 499}, {Field: "specVersion", Value: 503},
+		{Field: "specVersion", Value: 497}, {Field: "specVersion", Value: 498}, {Field: "specVersion", Value: 499}, {Field: "specVersion", Value: 505},
 		{Field: "specName", Value: "synthetic-other-runtime"},
 		{Field: "transactionVersion", Value: 1}, {Field: "transactionVersion", Value: 2}, {Field: "transactionVersion", Value: 4}, {Field: "stateVersion", Value: 2},
 	} {
@@ -146,7 +146,7 @@ func TestRuntime500RaisedTransactionVersionIsExact(t *testing.T) {
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 4, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 3, StateVersion: 1},
-		{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1},
+		{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 2},
 		{SpecName: "synthetic-other-runtime", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1},
 	} {
