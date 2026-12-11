@@ -65,7 +65,7 @@ func TestCycleMirrorsPastLaggingCrossCheck(t *testing.T) {
 			if metrics.pending != 1 || metrics.inconsistent != 0 || !harness.log.contains("would send mirrorCommitment(hotkey=0x"+goldenHotkeyHex) {
 				t.Fatalf("pending %d inconsistent %d, want the mirror sent past the lagging endpoint; log %v", metrics.pending, metrics.inconsistent, harness.log.lines)
 			}
-			if metrics.crossChecksSkipped != 1 || metrics.sourceEndpoint != 1 || !harness.log.contains("substrate endpoint 2 is skipped as a cross-check") || !harness.log.contains("rests on substrate endpoint 1 alone") {
+			if metrics.crossChecksSkipped != 1 || metrics.sourceEndpoint != 1 || metrics.substrateEndpoints != 2 || !harness.log.contains("substrate endpoint 2 is skipped as a cross-check") || !harness.log.contains("rests on substrate endpoint 1 alone") {
 				t.Fatalf("skipped %d source %d log %v", metrics.crossChecksSkipped, metrics.sourceEndpoint, harness.log.lines)
 			}
 		})

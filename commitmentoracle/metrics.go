@@ -54,6 +54,8 @@ type metrics struct {
 	sourceEndpoint int
 	// Other endpoints skipped as cross-checks in the last cycle.
 	crossChecksSkipped int
+	// The --substrate endpoints configured.
+	substrateEndpoints int
 }
 
 func newMetrics(settings Settings, start time.Time) *metrics {
@@ -146,6 +148,7 @@ func (self *metrics) render(now time.Time) string {
 	if self.nativeFinalized != 0 {
 		gauge("native_finalized_block", "The native finalized head of the last cycle.", float64(self.nativeFinalized))
 		gauge("native_lag_blocks", "Native finalized blocks not yet covered by a complete cycle.", float64(self.lagBlocks))
+		gauge("substrate_endpoints", "The --substrate endpoints configured: the first is the source of truth, every other one a fallback and a cross-check.", float64(self.substrateEndpoints))
 		gauge("substrate_source_endpoint", "The --substrate endpoint, counted from 1, whose finalized state the last cycle read; above 1 while every endpoint before it fails.", float64(self.sourceEndpoint))
 		gauge("substrate_cross_checks_skipped", "Other --substrate endpoints skipped as cross-checks in the last cycle: behind the finalized head, without its state, or not answering.", float64(self.crossChecksSkipped))
 		gauge("commitments", "CommitmentOf entries of the netuid at the finalized head.", float64(self.commitments))

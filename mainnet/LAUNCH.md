@@ -975,10 +975,12 @@ health gauges use. Every name starts with `urnetwork_sn_commitment_oracle_`:
 `sample_timestamp_seconds`, `process_start_timestamp_seconds`, `dry_run`,
 `oracle_active`, `coordinator_paused`, `last_cycle_ok`, `cycle_failures`,
 `evm_finalized_block`, `native_finalized_block`, `native_lag_blocks` (finalized
-blocks not yet covered by a complete cycle), `substrate_source_endpoint` (the
-`--substrate` endpoint, counted from 1, the last cycle read),
-`substrate_cross_checks_skipped` (other endpoints skipped as cross-checks in
-the last cycle), `commitments`, `fleet_commitments`,
+blocks not yet covered by a complete cycle), `substrate_endpoints` (the
+`--substrate` endpoints configured), `substrate_source_endpoint` (the one,
+counted from 1, the last cycle read), `substrate_cross_checks_skipped` (other
+endpoints skipped as cross-checks in the last cycle; when it reaches
+`substrate_endpoints` minus 1, a mirror rests on one endpoint alone),
+`commitments`, `fleet_commitments`,
 `fleet_commitments_mirrored`, `fleet_commitments_expired`,
 `fleet_commitments_conflicting`, `fleet_commitments_inconsistent`,
 `legacy_sha256_commitments` (one-field `Sha256` commitments, never mirrored:

@@ -414,6 +414,7 @@ func (self *oracle) readSource(ctx context.Context) (int, nativeHead, []rawCommi
 		}
 		self.source = index
 		self.metrics.sourceEndpoint = index + 1
+		self.metrics.substrateEndpoints = len(self.connections.natives)
 		return index, head, entries, nil
 	}
 	return 0, nativeHead{}, nil, errors.Join(failures...)
