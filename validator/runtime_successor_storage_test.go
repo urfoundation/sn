@@ -56,9 +56,10 @@ func runtimeSuccessorStorageTestMetadata(t *testing.T, name string, size int, sh
 // production on 2026-11-06; runtime490 (2026-11-10), runtime491 (2026-11-16),
 // runtime492 (2026-11-19), runtime493 (2026-11-20), runtime494 (2026-11-23, transaction version 2), runtime495
 // (2026-11-24, transaction version 2), runtime497 (2026-11-25, transaction version 2), runtime498 (proposed
-// 2026-12-02, SubnetInfoRuntimeApi version 4), runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4) and runtime500
-// (proposed 2026-12-09, transaction version 3) must pass it too, or the reviewed API tuple alone would still leave the
-// validator refusing them.
+// 2026-12-02, SubnetInfoRuntimeApi version 4), runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4), runtime500
+// (proposed 2026-12-09, transaction version 3, never enacted), runtime501 (2026-12-10, transaction version 3) and
+// runtime502 (2026-12-10, transaction version 3) and the pre-admitted runtime504 (its CI try-runtime build) must pass
+// it too, or the reviewed API tuple alone would still leave the validator refusing them.
 func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 	for _, runtime := range []struct {
 		name, sha256, hash string
@@ -75,6 +76,9 @@ func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 		{name: "runtime498-metadata.scale.gz.base64", size: 412195, sha256: "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6", hash: "0xe3648787aefc118777ec623e31f42709a28eb9542d839026042f93067bab23eb"},
 		{name: "runtime499-metadata.scale.gz.base64", size: 413082, sha256: "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22", hash: "0xd1b08ab87bedcdc2e7a17eb582b245db9bc646e9f3f766d8cec9363010e1d23d"},
 		{name: "runtime500-metadata.scale.gz.base64", size: 433073, sha256: "e5af815bf97a3c12d87f6f91adfbe34ec1726128e36b92edadc6bd4bdeae7acd", hash: "0xf6da4ad0270036af9f33d3367ca2ff155bc59d0a593f49e504b7a567e7d11b16"},
+		{name: "runtime501-metadata.scale.gz.base64", size: 433073, sha256: "a06f730e1a78a677d3ade5ff4f88044078869bc3c8fe62410f6780c26642dc5b", hash: "0x8321ebac97880dd8c0dea6857b109ed1d63b79476e1858c3f6f781842f94e394"},
+		{name: "runtime502-metadata.scale.gz.base64", size: 433277, sha256: "df0562612bef33d6f1351366781be4868cd01b9182cac785d218f0aefa16263a", hash: "0x350d1a364cf005b648672589ec38b2e458d5131352a6012823a2cbe812b87b8c"},
+		{name: "runtime504-metadata.scale.gz.base64", size: 455830, sha256: "228188cdb9e3b0a717ee81497356da5999a4891911404545a4a5f31f6e0651f7", hash: "0xc1f3e3ad750718de802b53fabad2593b0505852b7d1f3da8930c6855e36ad351"},
 	} {
 		t.Run(runtime.name, func(t *testing.T) {
 			metadata := runtimeSuccessorStorageTestMetadata(t, runtime.name, runtime.size, runtime.sha256, runtime.hash)
