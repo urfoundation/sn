@@ -92,7 +92,7 @@ func TestRuntime504PreAdmittedTuplesAreExact(t *testing.T) {
 		{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 2, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 4, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 2},
-		{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1},
+		{SpecName: "node-subtensor", SpecVersion: 506, TransactionVersion: 3, StateVersion: 1},
 		{SpecName: "synthetic-other-runtime", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1},
 	} {
 		if reviewedRaisedTransactionVersion(foreign) {
@@ -146,7 +146,7 @@ func runtime504TestChangedMetadata(t *testing.T, fault string) string {
 }
 
 // The 473 anchor admits the CI build as 504/3/1 and, as the hedge, 503/3/1;
-// it refuses 505, 504 at another transaction or state version or API
+// it refuses 506, 504 at another transaction or state version or API
 // declaration, and any 504 whose consumed metadata differs: the tuple only
 // opens the check of the enacted block's own metadata.
 func TestRuntime504IsAPreAdmittedSuccessorOnlyWithItsConsumedInterfaces(t *testing.T) {
@@ -161,7 +161,7 @@ func TestRuntime504IsAPreAdmittedSuccessorOnlyWithItsConsumedInterfaces(t *testi
 	}{
 		{name: "runtime504", version: runtime504TestIdentity, api: 4},
 		{name: "runtime503", version: runtime503TestIdentity, api: 4},
-		{name: "spec505", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
+		{name: "spec506", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 506, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "transaction2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 2, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "transaction4", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 4, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 2}, api: 4, want: "not a successor"},
