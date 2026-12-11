@@ -449,7 +449,7 @@ func TestRuntime498IsAnAdmittedSuccessorAtTransactionVersion2(t *testing.T) {
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 2}, api: 4, want: "not a successor"},
 		{name: "api3", version: runtime498TestIdentity, api: 3, want: "is not an admitted successor"},
 		{name: "api5", version: runtime498TestIdentity, api: 5, want: "is not an admitted successor"},
-		{name: "runtime497-api4", version: runtime497TestIdentity, api: 4, want: "version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 tuple"},
+		{name: "runtime497-api4", version: runtime497TestIdentity, api: 4, want: "version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 tuple"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newRuntimeSuccessionTestFixture(t)
