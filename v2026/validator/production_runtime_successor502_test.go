@@ -171,7 +171,7 @@ func TestProductionRuntime502DoesNotHoldSteering(t *testing.T) {
 
 // What the review did not admit is still refused, and the refusal keeps the
 // type and text the hold and the operators rely on: the signed opt-in, the
-// unreviewed 503, transaction version 2 or 4, another state version, 501 or
+// unreviewed 505, transaction version 2 or 4, another state version, 501 or
 // 502 at the earlier API declaration, and 497 at version4.
 func TestProductionRuntime502RetainsAuthorityAndInterfaceRefusals(t *testing.T) {
 	for _, spec := range []int{501, 502} {
@@ -188,7 +188,7 @@ func TestProductionRuntime502RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 				want := ""
 				switch fault {
 				case "unreviewed-spec":
-					fixture.successorVersion["specVersion"], want = 503, "not a successor"
+					fixture.successorVersion["specVersion"], want = 505, "not a successor"
 				case "transaction-version-2":
 					fixture.successorVersion["transactionVersion"], want = 2, "not a successor"
 				case "transaction-version-4":
@@ -204,7 +204,7 @@ func TestProductionRuntime502RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 					want = "SubnetInfoRuntimeApi version3 requires the reviewed"
 				case "runtime497-api4":
 					fixture.successorVersion["specVersion"], fixture.successorVersion["transactionVersion"] = 497, 2
-					want = "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 tuple"
+					want = "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 or node-subtensor/503/3/1 or node-subtensor/504/3/1 tuple"
 				}
 				err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(170))
 				if err == nil || want != "" && !strings.Contains(err.Error(), want) {

@@ -164,7 +164,7 @@ func TestProductionRuntime500RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 			want := ""
 			switch fault {
 			case "next-spec":
-				fixture.successorVersion["specVersion"], want = 503, "not a successor"
+				fixture.successorVersion["specVersion"], want = 505, "not a successor"
 			case "transaction-version-2":
 				fixture.successorVersion["transactionVersion"], want = 2, "not a successor"
 			case "transaction-version-4":
@@ -180,7 +180,7 @@ func TestProductionRuntime500RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 				want = "SubnetInfoRuntimeApi version3 requires the reviewed"
 			case "runtime497-api4":
 				fixture.successorVersion["specVersion"], fixture.successorVersion["transactionVersion"] = 497, 2
-				want = "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 tuple"
+				want = "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 or node-subtensor/503/3/1 or node-subtensor/504/3/1 tuple"
 			}
 			err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(170))
 			if err == nil || want != "" && !strings.Contains(err.Error(), want) {
