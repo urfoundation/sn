@@ -13,7 +13,7 @@ says how one comes to exist.
 | `node-subtensor` 498/2/1, `:code` `0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d`, source `24df82f1` | [`runtime-498.json`](runtime-498.json) | `2e7608700cad1080f38031802fd1ecbb0ebe8b9297c6b598155d1296aebd64ba` | 2026-12-03 |
 | `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78` | [`runtime-499.json`](runtime-499.json) | `21ee32adcdbcd8a4ecca649cab9152183dd7ef184eeecae8ab0cca84d769cbb7` | 2026-12-09 |
 | Catalog of `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78`, and 500/3/1, `:code` `0x31d3fbe96013edee4ab51753224548f171fc7e2f9ceca873f7d3d43000f27288`, source `305feb21` | [`catalog-499-500.json`](catalog-499-500.json) | `6284d11ffd43ea65bd9e48a3bb8bf6e03d7b1d0f3b3daff1fbd695a3113e7238` | 2026-12-10 |
-| Catalog of `node-subtensor` 501/3/1, `:code` `0x5d6b4485af2db94738d748cbd66a01667e79cc4eb8ea62925b3dddac5c836902`, source `5e9fae3a`, and 502/3/1, `:code` `0x75c89480832a120dff0163a2abca837efd5b6ed6ea9da3e23ddb8efefff949d3`, source `5bc718c4` | [`catalog-501-502.json`](catalog-501-502.json) | `PENDING_SHA256_OF_APPROVED_CATALOG_501_502_DOCUMENT` | PENDING |
+| Catalog of `node-subtensor` 501/3/1, `:code` `0x5d6b4485af2db94738d748cbd66a01667e79cc4eb8ea62925b3dddac5c836902`, source `5e9fae3a`, and 502/3/1, `:code` `0x75c89480832a120dff0163a2abca837efd5b6ed6ea9da3e23ddb8efefff949d3`, source `5bc718c4` | [`catalog-501-502.json`](catalog-501-502.json) | `af9a2dcdc6cc6af115742c938c5da5d0cbe264e8cde060b374937ed4caf098c7` | 2026-12-11 |
 
 Fetch the current document's exact bytes with
 `curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/catalog-501-502.json`,
@@ -23,8 +23,9 @@ document works only while the chain runs a runtime it lists. Finney never ran 50
 went from 499 to 501 at block 9,693,957 on 2026-12-10 and to 502 at block 9,695,241
 the same day. `catalog-501-502.json` lists both, so fleet commands that use it work
 under 502, which Finney runs. Register and publish under 501 and 502 need a provider
-release that signs the `CheckPqBinding` extension, as under 500: an older provider
-refuses them before signing. The documents above it stay here, but they no longer
+release built from sn main at or after `1a15f43a`, which admits both runtimes and
+signs their `CheckPqBinding` extension: an older provider refuses them before
+signing. The documents above it stay here, but they no longer
 work: Finney runs none of their runtimes. When Finney upgrades to a runtime no
 published document lists, mainnet fleet commands refuse until one that lists it is
 published here.

@@ -8,7 +8,7 @@
   "runtime_catalog": [
     {
       "runtime_source_commit": "5e9fae3aaddeb94f1501307b49ec7f4edede1bfb",
-      "runtime_review_sha256": "PENDING_SHA256_OF_SIGNED_OFF_RUNTIME_501_REVIEW_________________",
+      "runtime_review_sha256": "84145760611cb0890073a3e2ffe05b6ff406f06f9a49741b3e11ec0a30542e6c",
       "runtime_version": {
         "specName": "node-subtensor",
         "specVersion": 501,
@@ -29,7 +29,7 @@
     },
     {
       "runtime_source_commit": "5bc718c48d93444b17787504affebda7999fd53a",
-      "runtime_review_sha256": "PENDING_SHA256_OF_SIGNED_OFF_RUNTIME_502_REVIEW_________________",
+      "runtime_review_sha256": "bd1e9156bb7298b96435d3619e14285c8dd909b06d523d3a6c08aaf0142b7419",
       "runtime_version": {
         "specName": "node-subtensor",
         "specVersion": 502,
