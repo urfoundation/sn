@@ -143,7 +143,7 @@ func TestProductionRuntime499RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 				}
 				want = "SubnetInfoRuntimeApi version3 requires the reviewed"
 			case "runtime497-api4":
-				fixture.successorVersion["specVersion"], want = 497, "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 tuple"
+				fixture.successorVersion["specVersion"], want = 497, "SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 tuple"
 			}
 			err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(170))
 			if err == nil || want != "" && !strings.Contains(err.Error(), want) {
