@@ -63,9 +63,12 @@ Options:
     --coordinator=<addr>         STCoordinator proxy address.
     --state_dir=<path>           Absolute directory for the durable transaction records
                                  (<state_dir>/mirror-sends); created 0700 when missing.
-    --substrate=<url>            Subtensor websocket endpoint, repeatable. The first is read; every
-                                 other one must report the same commitment bytes and block hash
-                                 before a mirror is sent.
+    --substrate=<url>            Subtensor websocket endpoint, repeatable, in order of preference. The
+                                 first is the source of truth; a later one is read only while every
+                                 one before it fails. Every other one cross-checks: one that holds
+                                 the finalized head must report the same commitment bytes and block
+                                 hash before a mirror is sent, and one that is behind it, lacks its
+                                 state or does not answer is skipped.
     --rpc=<url>                  EVM JSON-RPC endpoint, repeatable; the first that answers is used.
     --oracle_key_file=<path>     Hex secp256k1 key of the commitment oracle, owner-only mode.
     --oracle_address=<addr>      With --dry-run only: the oracle address, for a dry run without the key.
@@ -211,7 +214,8 @@ func parseRunOptions(opts docopt.Opts) (runOptions, error) {
 	return options, nil
 }
 
-// Dials the first answering EVM RPC and every substrate endpoint.
+// Dials the first answering EVM RPC. Each substrate endpoint is dialed on its
+// first read, so one that is down does not stop the oracle.
 func dialConnections(ctx context.Context, substrates []string, rpcs []string) (connections, error) {
 	var result connections
 	var dialErrs []error
@@ -229,17 +233,14 @@ func dialConnections(ctx context.Context, substrates []string, rpcs []string) (c
 	if result.evm == nil {
 		return connections{}, fmt.Errorf("no EVM RPC answered: %w", errors.Join(dialErrs...))
 	}
-	for index, endpoint := range substrates {
-		reader, err := dialSubstrateReader(ctx, endpoint)
-		if err != nil {
-			result.close()
-			return connections{}, err
-		}
-		if index == 0 {
-			result.primary = reader
-		} else {
-			result.secondaries = append(result.secondaries, reader)
-		}
+	for _, endpoint := range substrates {
+		result.natives = append(result.natives, &lazyNative{dial: func(ctx context.Context) (nativeReader, error) {
+			reader, err := dialSubstrateReader(ctx, endpoint)
+			if err != nil {
+				return nil, err
+			}
+			return reader, nil
+		}})
 	}
 	return result, nil
 }
