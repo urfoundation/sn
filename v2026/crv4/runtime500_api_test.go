@@ -75,13 +75,13 @@ func TestRuntime500KeepsEveryRuntimeApiOfRuntime499(t *testing.T) {
 
 // The reviewed tuple cannot authorize a sibling or altered encoding: not
 // runtime500 at transaction version 1, 2 or 4 or state version 2, and not an
-// earlier runtime or the next spec at the version4 declaration.
+// earlier runtime or an unreviewed later spec at the version4 declaration.
 func TestRuntime500SelectiveMetagraphApiRejectsForeignIdentity(t *testing.T) {
 	for _, test := range []struct {
 		Field string
 		Value any
 	}{
-		{Field: "specVersion", Value: 497}, {Field: "specVersion", Value: 498}, {Field: "specVersion", Value: 499}, {Field: "specVersion", Value: 501},
+		{Field: "specVersion", Value: 497}, {Field: "specVersion", Value: 498}, {Field: "specVersion", Value: 499}, {Field: "specVersion", Value: 503},
 		{Field: "specName", Value: "synthetic-other-runtime"},
 		{Field: "transactionVersion", Value: 1}, {Field: "transactionVersion", Value: 2}, {Field: "transactionVersion", Value: 4}, {Field: "stateVersion", Value: 2},
 	} {
@@ -146,7 +146,7 @@ func TestRuntime500RaisedTransactionVersionIsExact(t *testing.T) {
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 4, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 3, StateVersion: 1},
-		{SpecName: "node-subtensor", SpecVersion: 501, TransactionVersion: 3, StateVersion: 1},
+		{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 2},
 		{SpecName: "synthetic-other-runtime", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1},
 	} {
