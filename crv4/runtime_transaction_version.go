@@ -50,6 +50,11 @@ import "slices"
 // runtime500's calls, events, storage and signed extensions, so a producer
 // payload differs from runtime500's only in the signed spec version. Pinned in
 // runtime502_metadata_test.go.
+// Runtime504 (subtensor PR 3434, head f951bb0b; not yet proposed) and the
+// skipped 503 are pre-admitted at transaction version 3 from 504's CI
+// try-runtime build, whose consumed calls, events, storage and signed
+// extensions are runtime502's. The successor path still checks the enacted
+// block's own metadata. Pinned in runtime504_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -62,6 +67,8 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 501, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 502, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
