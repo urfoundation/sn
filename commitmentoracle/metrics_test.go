@@ -73,6 +73,8 @@ func TestMetricsFileAfterCycle(t *testing.T) {
 		"last_cycle_ok":                  "1",
 		"native_finalized_block":         "9286066",
 		"native_lag_blocks":              "0",
+		"substrate_source_endpoint":      "1",
+		"substrate_cross_checks_skipped": "0",
 		"fleet_commitments":              "1",
 		"pending_unmirrored":             "1",
 		"pending_min_blocks_to_expiry":   "74607",

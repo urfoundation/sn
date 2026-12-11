@@ -919,9 +919,18 @@ Every `--poll_interval` (30 s) it runs one cycle:
 4. For the rest it derives `mirrorCommitment(hotkey, commitmentHash,
    commitmentBlock, substrateHash(commitmentBlock))` from that same finalized
    state: `LastCommitment` must name the registration's block, and
-   `chain_getBlockHash(commitmentBlock)` must be a header of that height. Every
-   additional `--substrate` endpoint must return the same commitment bytes and
-   block hash. The block hash is the Substrate hash, never an EVM hash.
+   `chain_getBlockHash(commitmentBlock)` must be a header of that height. The
+   block hash is the Substrate hash, never an EVM hash. The `--substrate`
+   endpoints are in order of preference (owner, 2026-12-11: snow's own node
+   first, public endpoints as fallback). The first is the source of truth; a
+   later one is read only while every one before it fails or hangs past a
+   minute (`substrate_source_endpoint` above 1). Every other endpoint is a
+   cross-check: one that holds the finalized head must return the same
+   commitment bytes and block hash, and any disagreement stops the mirror. One
+   that is behind the head, lacks its state (`UnknownBlock`) or does not answer
+   is skipped, with a log line and `substrate_cross_checks_skipped`, so a
+   lagging public archive no longer stalls mirroring as it did from 11:07Z on
+   2026-12-11.
 5. It mirrors nearest expiry first, at most `--max_sends` per cycle, one
    transaction at a time: an `eth_call` preflight from the oracle address, an
    estimate plus 20% no higher than `--max_gas_limit` (250,000), a legacy gas
@@ -966,7 +975,10 @@ health gauges use. Every name starts with `urnetwork_sn_commitment_oracle_`:
 `sample_timestamp_seconds`, `process_start_timestamp_seconds`, `dry_run`,
 `oracle_active`, `coordinator_paused`, `last_cycle_ok`, `cycle_failures`,
 `evm_finalized_block`, `native_finalized_block`, `native_lag_blocks` (finalized
-blocks not yet covered by a complete cycle), `commitments`, `fleet_commitments`,
+blocks not yet covered by a complete cycle), `substrate_source_endpoint` (the
+`--substrate` endpoint, counted from 1, the last cycle read),
+`substrate_cross_checks_skipped` (other endpoints skipped as cross-checks in
+the last cycle), `commitments`, `fleet_commitments`,
 `fleet_commitments_mirrored`, `fleet_commitments_expired`,
 `fleet_commitments_conflicting`, `fleet_commitments_inconsistent`,
 `legacy_sha256_commitments` (one-field `Sha256` commitments, never mirrored:
