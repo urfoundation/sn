@@ -3121,8 +3121,12 @@ claiming the public UID *is* the consent. The long tail publishes no hotkey, but
 its `client_id` beside its payout coldkey and bytes. Every measured provider's trail hops carry its
 `client_id`, its `network_id`, their timings and the keyed hash of its egress prefix: the NO keeps them 30 days
 and serves them at `GET /verify/proofs` only to its own monitor and to admitted validators (`VALIDATOR.md`
-§3.3, §6.2), but the validators' own copies, with each hop's `client_id`, time and hash, are uploaded to the
-NO and served to anyone at its `GET /sn/attempt-artifact` by content hash, and nothing deletes them yet. The
+§3.3, §6.2). The validators' own copies, with each hop's `client_id`, time and hash, are uploaded to the NO,
+which serves them at `GET /sn/attempt-artifact` by content hash and lets no cache keep them. For now it serves
+them to anyone, and nothing deletes them: a validator still reads them back at every restart, its startup
+replay without credentials. Once every validator runs a release that signs those reads in and stops reading
+past epochs back, the NO serves them only to its own monitor and to admitted validators, and then deletes
+each once its epoch's 63-day claim window has closed. The
 v1 payout artifacts of the epochs before settlement v2 name each provider's `client_id`, `network_id` and
 coldkey and stay public as committed history, and anyone can read a client's `network_id` from its key
 registrations at `GET /key/<client_id>/history`. The extender census (§8.6) and capture the flag's census and
