@@ -40,6 +40,8 @@ The following are different signals:
 | `settlement.cursor_known`, `epoch` | A coherent durable cursor was copied from the actual runtime owner. This can remain known when later public publication fails. Unknown is distinct from epoch zero. |
 | `settlement.progress_at` | A previously known durable cursor advanced. An initial observation alone does not invent a progress time. |
 | `target_epoch`, `pending_publications`, `first_pending_epoch` | Bounded outstanding settlement publication work from the same owned operation. |
+| `startup.phase`, `stage`, `stages` | The process lifecycle from its first snapshot: `starting` while it passes its startup stages (EVM identity, native identity, activation history, server-key history, disk and intent history, native retained owner; `stage` is the 1-based index of the one entered last), then `steering` with every stage passed. A restart replays and verifies history for up to an hour, with the other domains not current. Never retained across a restart. |
+| `weights.last_success_at`, `uid`, `block`, `last_update`, `age_blocks` | The hotkey's own weight write, read every minute from the native identity stage on, through the startup: its UID's `LastUpdate` at an authenticated canonical finalized block and the age of that write. A failed read, a write after its read block, or a finalized head that did not advance since the last current read keeps the last good values with `current: false`. Telemetry only: the reader signs nothing and holds no protocol owner. |
 
 Intent observations are emitted after real custody closes and after releasing
 the intent owner. Settlement observations are copied under the existing gate
@@ -79,6 +81,11 @@ prior-file read, that failure retains the old good evidence. Fresh successful
 evidence wins, and a same-cursor observation preserves the old progress age.
 Clock rollback remains visible in the timestamps for an independently clocked
 consumer to diagnose.
+
+The strict decoder refuses unknown fields, and the publisher treats a file it
+cannot decode as foreign output. A producer from before the `startup` and
+`weights` observations therefore disables its publisher on a file that has
+them: a rollback past them moves the progress file aside first.
 
 ## Scope and qualification
 

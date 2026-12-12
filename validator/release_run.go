@@ -987,6 +987,7 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		}()
 	}
 	startupStage := func(stage string, operation func(context.Context) error) error {
+		progress.observeStartupStage(stage)
 		if production {
 			return awaitProductionStartupStage(ctx, cfg, progress, stage, operation)
 		}
@@ -1028,6 +1029,11 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	}); err != nil {
 		return err
 	}
+	// The hotkey's weight age is read from here on, through the hour-long
+	// history replay below. Its private view is copied while this goroutine
+	// still owns native alone, and the reader joins before native closes.
+	stopWeights := startReleaseWeightsObserver(ctx, progress, releaseNativeWeightsReader(cfg, *native, hotkey.PublicKey()))
+	defer stopWeights()
 
 	var settlementEpoch atomic.Uint64
 	var snapshot *ReleaseSnapshot
@@ -1240,6 +1246,7 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		},
 		running: func() {
 			releaseDiagnostic(ctx, "runtime", "runtime_active", 0, false, 0)
+			progress.observeStartupComplete()
 		},
 		trailReady: trailReady,
 	})

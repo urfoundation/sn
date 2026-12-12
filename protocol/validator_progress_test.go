@@ -4,6 +4,7 @@ package protocol
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,88 @@ func TestValidatorProgressRetainsClockRollbackForConsumer(t *testing.T) {
 	decoded, err := DecodeValidatorProgress(raw)
 	if err != nil || decoded.StartedAt != value.StartedAt || decoded.HeartbeatAt != value.HeartbeatAt {
 		t.Fatal("clock rollback was hidden", err)
+	}
+}
+
+// The startup phase and the hotkey's weight write have closed shapes. A phase
+// is starting or steering, and steering has passed every stage. A weights
+// read holds numbers only once one succeeded: a write no later than its read
+// block, and exactly that age. A file from before either existed still decodes.
+func TestValidatorProgressStartupAndWeightsShapes(t *testing.T) {
+	raw, err := validatorProgressTestValue().Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded, err := DecodeValidatorProgress(raw); err != nil || decoded.Startup != nil || decoded.Weights != nil {
+		t.Fatal("a file without startup or weights evidence gained some", err)
+	}
+	read := func(value *ValidatorWeightsObservation) *ValidatorWeightsObservation {
+		value.ObservedAt = "2026-01-01T00:00:01Z"
+		return value
+	}
+	for _, mutate := range []func(*ValidatorProgress){
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "starting", Stages: 6}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "starting", Stage: 5, Stages: 6}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "steering", Stage: 6, Stages: 6}
+		},
+		func(value *ValidatorProgress) { value.Weights = read(&ValidatorWeightsObservation{}) },
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{LastSuccessAt: value.HeartbeatAt, Current: true, Uid: 1, Block: 9701945, LastUpdate: 9701749, AgeBlocks: 196})
+		},
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{LastSuccessAt: value.HeartbeatAt, Block: 9701945, AgeBlocks: 9701945})
+		},
+	} {
+		value := validatorProgressTestValue()
+		mutate(&value)
+		raw, err := value.Encode()
+		if err != nil {
+			t.Fatal("complete startup or weights evidence was refused", err)
+		}
+		decoded, err := DecodeValidatorProgress(raw)
+		if err != nil || !reflect.DeepEqual(*decoded, value) {
+			t.Fatal("startup or weights evidence changed on the wire", err)
+		}
+	}
+	for _, mutate := range []func(*ValidatorProgress){
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "replaying", Stages: 6}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "steering", Stage: 5, Stages: 6}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "starting", Stage: 7, Stages: 6}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{ObservedAt: value.HeartbeatAt, Phase: "starting"}
+		},
+		func(value *ValidatorProgress) {
+			value.Startup = &ValidatorStartupObservation{Phase: "starting", Stages: 6}
+		},
+		func(value *ValidatorProgress) { value.Weights = read(&ValidatorWeightsObservation{Current: true}) },
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{Block: 9701945, AgeBlocks: 9701945})
+		},
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{LastSuccessAt: value.HeartbeatAt, Current: true, Block: 9701945, LastUpdate: 9701749, AgeBlocks: 7})
+		},
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{LastSuccessAt: value.HeartbeatAt, Current: true, Block: 9701749, LastUpdate: 9701945})
+		},
+		func(value *ValidatorProgress) {
+			value.Weights = read(&ValidatorWeightsObservation{LastSuccessAt: value.HeartbeatAt, Current: true})
+		},
+	} {
+		value := validatorProgressTestValue()
+		mutate(&value)
+		if _, err := value.Encode(); err == nil {
+			t.Fatal("incomplete startup or weights evidence became usable wire")
+		}
 	}
 }
