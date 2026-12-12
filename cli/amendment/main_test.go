@@ -64,7 +64,7 @@ func ctfV2Line(noID, epoch uint64) string {
 }
 
 // egressHashLine is version 4, the egress hash scheme, written out as the design
-// gives it (keys-and-ledger.md §1.5, mainnet/SETTLEMENT-AMENDMENTS.md).
+// gives it (provider sweep Q5, mainnet/SETTLEMENT-AMENDMENTS.md).
 func egressHashLine(noID, epoch uint64) string {
 	return fmt.Sprintf("UR settlement amendment v4: chain 964, sn 25, no %d, from epoch %d, egress hash scheme mainnet-epoch-v1, one random key per settlement epoch, units egress prefix, key deleted one day after its epoch", noID, epoch)
 }
