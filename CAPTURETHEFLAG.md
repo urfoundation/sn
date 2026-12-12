@@ -344,9 +344,11 @@ epoch. A sample records whether the miner is present (P1 or X1, below) and its c
   hashes of the verify index: the lowest client id among the members that pass every other rule.
 - **(P5) Payable (E4).** It has a payout coldkey under the wallet selection (§3.2), and no active fleet
   binding at either boundary. A head client earns in one tier only.
-- **(P6) Independent (E5).** It is not on one of `n`'s own networks: the gated, durable fleet
+- **(P6) Independent (E5).** It is not on one of `n`'s own networks: the operator's durable fleet
   (extender.yml's `directory.durable_network_ids`), the networks that host canary extenders, or any network
-  `n` declares it controls (ctf.yml's `census.own_network_ids`).
+  `n` declares it controls (ctf.yml's `census.own_network_ids`). The directory tier is no part of the
+  test: a volunteer's extender that the operator signs into the gated tier (`connect/EXTENDER.md` R1,
+  owner 2026‑12‑12) is independent.
 - **Its unit** is the egress prefix that the verify head model pins for it in epoch `k`: its IPv4 /29 first,
   else its IPv6 /48 (`server/model/verify_head_model.go`). It is keyed exactly as §8.4 keys it. The sampler
   pins it in the verify window `e<k>` where nothing has yet, as the SN Top board does. A provider the model
@@ -369,7 +371,9 @@ epoch. A sample records whether the miner is present (P1 or X1, below) and its c
   - The first draft required every activation in `c`. Since activations carry GeoLite2's country, that would
     have excluded every extender whose derived country GeoLite2 places elsewhere.
 - **(X4–X6)** E3, E4 and E5 of §8.6.2: distinct by provider client and address, payable with no fleet
-  binding, and independent: not on `n`'s own networks, and not published only on its own canary channel.
+  binding, and independent: not on `n`'s own networks (P6), and not published only on its own canary
+  channel. A volunteer's extender in the gated tier competes as an open one does; only the durable fleet
+  is `n`'s own.
 - **Its unit** is the /29 of its active IPv4 address, else the /48 of its active IPv6 address, keyed exactly
   as §8.6.2 keys it.
 

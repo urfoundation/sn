@@ -1539,8 +1539,11 @@ and the miner runs it on one slot per run. The operator probes an extender back 
 (`EXTENDER.md` C2a: today a public TCP challenge and a verified request through it), signs its record with
 the operator's root key, and challenges it every five minutes after that (C3: six failures in a row
 deactivate an address). The record names the network that first stored its key and the provider client of
-that network that activated it last. Extenders the operator runs on its own account networks form the
-*gated* tier (`directory.durable_network_ids`); every other extender is a volunteer in the *open* tier.
+that network that activated it last. Extenders the operator runs on its own account networks, its durable
+fleet (`directory.durable_network_ids`), are in the *gated* tier, which only a release reaches. Since
+2026‑12‑12 a share of volunteers' new extenders is gated too (`directory.volunteer_gated_share`,
+`EXTENDER.md` R1). Every other extender is in the *open* tier. Pay follows the network, not the tier: only
+the durable fleet is the operator's own (E5).
 
 Today an extender earns pool weight only as a **contract party** (`EXTENDER.md` J1–J3). When a contract is
 created, every active extender on either endpoint's connected connections joins the contract's
@@ -1640,7 +1643,7 @@ score, which pins its IPv4 hash first and is never doubled by a second family (`
 feature. The operator registers it, and it is recorded on the contract when the contract is created, never
 inferred from a missing participant.
 - **The test is "on an operator network"** (owner, 2026‑11‑12). The registry admits only an active client on
-  one of `n`'s own networks: its gated, durable fleet or a network it declares it controls, as in E5. It
+  one of `n`'s own networks: its durable fleet or a network it declares it controls, as in E5. It
   never admits one on a declared measurement network.
 - **The kinds are fixed by the signed entry.** At `E_x` they are sidecar's edge platform clients, its TLS,
   SMTP and MX edges: tlsedge, smtpedge and mxedge (§8.6.6). The registry refuses any other kind. A new kind
@@ -1740,8 +1743,10 @@ provider.
   hotkey delegation). It has no active fleet binding at either boundary, because a head client earns in one
   tier only (§8.4). The share accrues to that coldkey's v2 account in `n`'s pool. An extender without a
   wallet is not counted in `N`, so no share is stranded on it.
-- **(E5) Independent** (confirmed by the owner). Its network is not one of `n`'s own: not in `n`'s gated,
-  durable fleet (`durable_network_ids`), not a canary, and not any other network `n` declares it controls.
+- **(E5) Independent** (confirmed by the owner). Its network is not one of `n`'s own: not in `n`'s durable
+  fleet (`durable_network_ids`), not a canary, and not any other network `n` declares it controls. The
+  directory tier is no part of the test: a volunteer's extender the operator signs into the gated tier
+  (`EXTENDER.md` R1, owner 2026‑12‑12) is independent and earns as an open one does.
   This is the extender analogue of J3's rule that nothing on the payer's network earns: the NO does not pay
   itself.
 
@@ -1783,7 +1788,7 @@ census chunks:       98-byte rows, one per extender of n known in epoch k, eligi
                      extender_id (16) ‖ provider client_id (16) ‖ coldkey (32; zero without a wallet, E4) ‖
                      unit (32; the keyed /29 or /48 prefix hash, zero without an active address) ‖
                      unit family (1; 0 none, 4 IPv4, 6 IPv6) ‖
-                     flags (1; active at end(k) 0x01, gated 0x02, canary 0x04, declared own 0x08,
+                     flags (1; active at end(k) 0x01, gated (on a durable network) 0x02, canary 0x04, declared own 0x08,
                             revoked 0x10, duplicate 0x20, head-bound 0x40);
                      a row is eligible when its flags are exactly "active" and it has a coldkey;
                      captured at the end boundary, operator-attested, never with an address
@@ -1942,8 +1947,9 @@ already requires for the deposit audit.
   already down at `end(k)`.
 - Revocation loops inflate nothing: the census is one snapshot, so an extender counts once however often it
   re‑activates.
-- The census carries keyed prefix hashes, never addresses. Gated (operator) extenders are excluded (E5), so
-  no hidden address needs to be published.
+- The census carries keyed prefix hashes, never addresses, for open and gated extenders alike, so paying
+  the volunteers in the gated tier publishes no hidden address. The durable fleet is excluded (E5). A holder
+  of the hash key can still test every IPv4 /29 against a census row, a gated extender's as an open one's.
 
 #### 8.6.4 Verification and evidence
 
@@ -2293,8 +2299,8 @@ split on 2026‑11‑16).** The question numbers are those of the first draft.
 2. **Free bytes count (Q2).** Free and paid bytes count toward `Z` exactly as they count toward provider
    usage, symmetrically everywhere. This reverses the earlier paid‑only decision. M2 now means funded bytes
    (decision 12).
-3. **E5 (Q4).** The NO's own extenders are excluded: the gated fleet (`durable_network_ids`), canaries and
-   declared networks.
+3. **E5 (Q4).** The NO's own extenders are excluded: the durable fleet (`durable_network_ids`), canaries and
+   declared networks. Volunteers in the gated tier are not the NO's own and earn (owner 2026‑12‑12).
 4. **An empty set (Q6).** With `N = 0`, `Z` is dropped: it enters no weight, and the epoch allocates as it
    does today.
 5. **Sidecar and extenders (Q11, first half).**

@@ -62,8 +62,9 @@ const (
 	// E1: at end(k) the record is active and unrevoked, and at least one
 	// of its addresses is active.
 	CensusActive CensusFlags = 1 << iota
-	// E5: the record is in the gated tier, the operator's own durable
-	// fleet (durable_network_ids).
+	// E5: the record is on a durable network, the operator's own fleet
+	// (durable_network_ids). A volunteer's record the operator signed into
+	// the gated tier (connect EXTENDER.md R1) is not marked.
 	CensusGated
 	// E5: the record is on a canary channel.
 	CensusCanary
