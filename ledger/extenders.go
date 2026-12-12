@@ -145,7 +145,7 @@ var (
 	// duplicate without being active.
 	ErrCensusFlags = errors.New("ledger: census row flags contradict each other")
 	// Returned for a provider client whose active census rows count more
-	// than one record (E3), or whose rows name more than one coldkey.
+	// than one record (E3), or whose rows name two different coldkeys.
 	ErrCensusClient = errors.New("ledger: a provider client's census rows count twice or name two coldkeys")
 	// Returned when an epoch's eligible usage with its extender share
 	// rows reaches 2^64, or its relay bytes do.
@@ -263,14 +263,18 @@ func CheckRelayRows(rows []RelayRow, census []CensusRow) error {
 //   - no row is both active and revoked, and only an active row is a
 //     duplicate;
 //   - of a provider client's active rows only the first, by extender id, can
-//     count (E3: one record per provider client, the lowest), and all of a
-//     client's rows name one coldkey.
+//     count (E3: one record per provider client, the lowest), and the
+//     client's rows that name a coldkey all name the same one. A row may
+//     name none: an operator publishes no wallet beside a row that is not
+//     eligible.
 //
 // Which records share an address (the rest of E3), which are active, gated,
 // canaries or declared, and the wallets are the operator's attestation.
 func CheckCensusRows(rows []CensusRow) error {
 	seenExtenderIds := make(map[[16]byte]bool, len(rows))
 	unitFamilies := map[[32]byte]uint8{}
+	// the first coldkey the current client's rows name, zero while none has
+	var clientColdkey [32]byte
 	for i := range rows {
 		row := &rows[i]
 		if row.Flags&^censusFlagsKnown != 0 || (row.Family != UnitNone && row.Family != UnitIPv4 && row.Family != UnitIPv6) {
@@ -296,15 +300,22 @@ func CheckCensusRows(rows []CensusRow) error {
 		if (active && row.Flags&CensusRevoked != 0) || (!active && row.Flags&CensusDuplicate != 0) {
 			return fmt.Errorf("%w: row %d", ErrCensusFlags, i)
 		}
-		if i == 0 {
-			continue
+		if 0 < i {
+			previous := &rows[i-1]
+			switch c := bytes.Compare(previous.ClientID[:], row.ClientID[:]); {
+			case c > 0, c == 0 && bytes.Compare(previous.ExtenderID[:], row.ExtenderID[:]) >= 0:
+				return fmt.Errorf("%w: row %d", ErrCensusUnsorted, i)
+			case c != 0:
+				clientColdkey = [32]byte{}
+			}
 		}
-		previous := &rows[i-1]
-		switch c := bytes.Compare(previous.ClientID[:], row.ClientID[:]); {
-		case c > 0, c == 0 && bytes.Compare(previous.ExtenderID[:], row.ExtenderID[:]) >= 0:
-			return fmt.Errorf("%w: row %d", ErrCensusUnsorted, i)
-		case c == 0 && previous.Coldkey != row.Coldkey:
-			return fmt.Errorf("%w: row %d", ErrCensusClient, i)
+		// A client's rows are adjacent, so every coldkey they name is
+		// compared with the first, across rows that name none.
+		if row.Coldkey != ([32]byte{}) {
+			if clientColdkey != ([32]byte{}) && clientColdkey != row.Coldkey {
+				return fmt.Errorf("%w: row %d", ErrCensusClient, i)
+			}
+			clientColdkey = row.Coldkey
 		}
 	}
 	// A client's rows are adjacent, so its first active row is the first

@@ -1788,7 +1788,8 @@ extender share rows: 57-byte rows exactly as provider rows (client_id ‖ coldke
                      usage_bytes = s_{j,i} + q_x, head_excluded = 0; "rows": [] when N = 0 or Z = 0
 census chunks:       98-byte rows, one per extender of n known in epoch k, eligible or not,
                      sorted by (client_id, extender_id):
-                     extender_id (16) ‖ provider client_id (16) ‖ coldkey (32; zero without a wallet, E4) ‖
+                     extender_id (16) ‖ provider client_id (16) ‖ coldkey (32; zero without a wallet, E4,
+                     and may be zero on a row that is not eligible) ‖
                      unit (32; the census's label of the /29 or /48 prefix, zero without an active address) ‖
                      unit family (1; 0 none, 4 IPv4, 6 IPv6) ‖
                      flags (1; active at end(k) 0x01, gated (on a durable network) 0x02, canary 0x04, declared own 0x08,
@@ -1966,7 +1967,9 @@ an epoch whose rows were fixed without one cannot gain one (check 3). The rest r
    rows have known flags and unit families and nonzero ids, are sorted by (client id, extender id) with no
    extender twice, carry a unit exactly when they are active, never give one unit two families, are never
    both active and revoked nor a duplicate without being active, and count each provider client at most
-   once, under one coldkey. Its head flags agree with `bindingAt` at both boundaries, as in check 6.
+   once. A client's rows that name a coldkey name the same one; a row may name none, so an operator publishes
+   no wallet beside a row that is not eligible. Its head flags agree with `bindingAt` at both boundaries, as
+   in check 6.
 2. The relay rows are well formed. Their chunk hashes match and their chunks have a chunk list's shape
    (check 4). They are sorted by client id with none twice, each with positive relay bytes and a client that
    has a census row.
