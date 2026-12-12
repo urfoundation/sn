@@ -561,6 +561,13 @@ CREATE TABLE verify_trail (
 Use `server.Tx` / `server.Db` (`db.go:540` / `:376`). Points per proof are computed
 from this table; the scoring function is out of scope here.
 
+**Kept 30 days.** A trail row, and each original transition with the request index rows that name it, is kept
+30 days after it was written, then deleted by the operator's retention task alone (owner decision, 2026-12-12:
+"30 days"). A guard on each table refuses every other delete, every update and every truncate: it admits a delete
+only in a transaction that sets `urnetwork.verify_retention`, and only of a row past its 30 days
+(`server/verify_retention_schema.go`). A recovery request for an original past its 30 days (`POST
+/verify/original`) is answered with none retained.
+
 ---
 
 ## 7. Statistics — finding the weakest provider
