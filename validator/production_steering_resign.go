@@ -64,18 +64,10 @@ func (self *ReleaseSteerer) productionResignHold(ctx context.Context, retained *
 // there, read under that block's own authenticated runtime and then rechecked
 // as canonical at its height.
 func (self *ReleaseSteerer) readProductionWeightWriteV2(ctx context.Context, native *crv4.Chain, hash types.Hash, number uint64) ([]crv4.WeightPair, uint64, error) {
-	if err := authenticateHistoricalNativeRuntimeAtContext(ctx, native, self.cfg, hash); err != nil {
-		return nil, 0, err
-	}
-	allowed, err := releaseHistoricalRuntimeArtifactsAt(self.cfg, number)
+	uid, err := readReleaseHotkeyUIDV2(ctx, self.cfg, native, self.hotkey.PublicKey(), hash, number)
 	if err != nil {
 		return nil, 0, err
 	}
-	observed, err := crv4.ReadValidatorScheduleAtContext(ctx, native, crv4.ValidatorScheduleQuery{GenesisHash: native.GenesisHash, BlockHash: hash, BlockNumber: number, Netuid: self.cfg.Netuid, Hotkey: self.hotkey.PublicKey(), MaximumSubnetUIDs: releaseNativeValidatorMaximumUIDs}, allowed...)
-	if err != nil {
-		return nil, 0, err
-	}
-	uid := observed.Stake.Identity.UID
 	row, err := native.WeightsAtContext(ctx, self.cfg.Netuid, uid, hash)
 	if err != nil {
 		return nil, 0, err
@@ -85,4 +77,22 @@ func (self *ReleaseSteerer) readProductionWeightWriteV2(ctx context.Context, nat
 		return nil, 0, err
 	}
 	return row, written, native.CheckCanonicalBlockAtContext(ctx, hash, number)
+}
+
+// The hotkey's actual UID at one finalized block, resolved under that block's
+// own authenticated runtime. The steerer and the startup weights reader share
+// it; neither carries an earlier UID forward.
+func readReleaseHotkeyUIDV2(ctx context.Context, cfg *ReleaseConfig, native *crv4.Chain, hotkey [32]byte, hash types.Hash, number uint64) (uint16, error) {
+	if err := authenticateHistoricalNativeRuntimeAtContext(ctx, native, cfg, hash); err != nil {
+		return 0, err
+	}
+	allowed, err := releaseHistoricalRuntimeArtifactsAt(cfg, number)
+	if err != nil {
+		return 0, err
+	}
+	observed, err := crv4.ReadValidatorScheduleAtContext(ctx, native, crv4.ValidatorScheduleQuery{GenesisHash: native.GenesisHash, BlockHash: hash, BlockNumber: number, Netuid: cfg.Netuid, Hotkey: hotkey, MaximumSubnetUIDs: releaseNativeValidatorMaximumUIDs}, allowed...)
+	if err != nil {
+		return 0, err
+	}
+	return observed.Stake.Identity.UID, nil
 }
