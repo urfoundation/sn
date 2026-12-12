@@ -3118,11 +3118,15 @@ by the split-adjusted count of distinct routable egress-IP-hashes it observed ac
 §8.1) **does** deanonymize, so it is **voluntary and only for providers claiming a public top slot** —
 claiming the public UID *is* the consent. The long tail publishes no hotkey, but it is not
 `client_id`-pseudonymous. Every provider paid in an epoch is a provider row of the published ledger (§8.2),
-its `client_id` beside its payout coldkey and bytes; every measured provider's trail hops, which the NO keeps
-30 days and serves at `GET /verify/proofs` only to its own monitor and to admitted validators (`VALIDATOR.md`
-§3.3, §6.2), carry its `client_id`, its `network_id`, their timings and the keyed hash of its egress prefix;
-and the extender census (§8.6) and capture the flag's census and awards (§8.7) carry `client_id` with a unit
-label, the extender census and the awards with a coldkey too. The trails' hash hides the prefix only from
+its `client_id` beside its payout coldkey and bytes. Every measured provider's trail hops carry its
+`client_id`, its `network_id`, their timings and the keyed hash of its egress prefix: the NO keeps them 30 days
+and serves them at `GET /verify/proofs` only to its own monitor and to admitted validators (`VALIDATOR.md`
+§3.3, §6.2), but the validators' own copies, with each hop's `client_id`, time and hash, are uploaded to the
+NO and served to anyone at its `GET /sn/attempt-artifact` by content hash, and nothing deletes them yet. The
+v1 payout artifacts of the epochs before settlement v2 name each provider's `client_id`, `network_id` and
+coldkey and stay public as committed history, and anyone can read a client's `network_id` from its key
+registrations at `GET /key/<client_id>/history`. The extender census (§8.6) and capture the flag's census and
+awards (§8.7) carry `client_id` with a unit label, the extender census and the awards with a coldkey too. The trails' hash hides the prefix only from
 those without `egress_hash_key`, and the NO holds that key, so it can test any address against it; a
 census's labels are under a key drawn for that census and never kept, so no one can test an address against
 them.
