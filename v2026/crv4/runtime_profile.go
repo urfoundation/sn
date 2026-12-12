@@ -463,6 +463,16 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // the successor path read the enacted block's own metadata, which must still
 // pass every consumed interface check (runtime_succession.go). Pinned in
 // runtime504_metadata_test.go.
+// Upstream then closed PR 3434 unmerged. Runtime503 is subtensor hotfix/v502
+// (18f9c888: deployed runtime502 merged into main with lending), whose CI
+// try-runtime build declares node-subtensor/503/1/3 at state version 1 with the
+// 504 build's runtime APIs; its metadata is runtime502's plus the Lending
+// pallet and the two SubtensorModule errors, with every consumed item unchanged.
+// Runtime505 (subtensor PR 3443, release-505: release-503 with the v502 hotfix
+// and the lending follow-ups) is pre-admitted the same way from its CI
+// try-runtime build at node-subtensor/505/1/3, state version 1, SubnetInfoRuntimeApi
+// version4, as node-subtensor/505/3/1. Both are pinned in
+// runtime505_metadata_test.go; neither is reviewed against enacted code.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
@@ -487,7 +497,7 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		value, err := decodeRuntimeVersionUint("SubnetInfoRuntimeApi", pair[1], 32)
 		if found || err != nil || value != 2 && value != 3 && value != 4 {
-			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499/500/501/502 or pre-admitted runtime503/504 version4")
+			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499/500/501/502 or pre-admitted runtime503/504/505 version4")
 		}
 		if value == 3 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
@@ -497,8 +507,8 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		if value == 4 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
-			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 501, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 502, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1}) {
-				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 or node-subtensor/503/3/1 or node-subtensor/504/3/1 tuple"), err)
+			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 501, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 502, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1}) {
+				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 or node-subtensor/503/3/1 or node-subtensor/504/3/1 or node-subtensor/505/3/1 tuple"), err)
 			}
 		}
 		found = true
