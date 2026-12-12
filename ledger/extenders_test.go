@@ -512,8 +512,8 @@ func TestCheckCensusRows(t *testing.T) {
 }
 
 // A client's rows that name a coldkey name one; a row may name none, as a row
-// that is not eligible is published without its wallet (keys-and-ledger
-// Q12 step one).
+// that is not eligible is published without its wallet (provider sweep
+// Q12, step one).
 func TestCheckCensusRowsColdkeys(t *testing.T) {
 	for _, c := range []struct {
 		name   string
