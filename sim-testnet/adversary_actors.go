@@ -179,9 +179,20 @@ func (self *adversaryHTTP) do(ctx context.Context, method, endpoint, sourceIP st
 }
 
 func (self *adversaryHTTP) doReserved(ctx context.Context, method, endpoint, sourceIP string, body []byte, limit int64) (int, []byte, error) {
+	return self.doReservedWithHeader(ctx, method, endpoint, sourceIP, body, nil, limit)
+}
+
+// doReserved with header's values added to the request, as an operator's
+// evidence secret (operatorEvidenceHeader).
+func (self *adversaryHTTP) doReservedWithHeader(ctx context.Context, method, endpoint, sourceIP string, body []byte, header http.Header, limit int64) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
+	}
+	for key, values := range header {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
 	}
 	if len(body) != 0 {
 		req.Header.Set("Content-Type", "application/json")
@@ -371,7 +382,8 @@ func (self *operatorAPIAdversary) Sample(ctx context.Context, phase adversarySam
 		}
 		endpoint = base + paths[int(sequence%uint64(len(paths)))]
 	}
-	read := self.http.get(ctx, endpoint, "", 32*1024*1024)
+	// the evidence indexes are read as the operator's monitor reads them
+	read := self.http.getWithHeader(ctx, endpoint, "", operatorEvidenceHeader(self.cfg, operator, endpoint), 32*1024*1024)
 	accounting := adversaryGetAccounting{}
 	accounting.observe(read)
 	status, body, err := read.Status, read.Body, read.Err

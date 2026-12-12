@@ -185,7 +185,8 @@ What each one is *for*:
 
 ### 3.3 The published proof
 
-When a trail reaches depth `M`, the server publishes and returns:
+When a trail reaches depth `M`, the server returns the proof to the validator that walked it, and keeps it in its
+proof index (§6.2):
 
 ```
 proof = {
@@ -203,13 +204,25 @@ preimage (the server attests the egress-IP-hash, not just the client_id), so a f
 cannot forge which IPs it routed. (The ASSIGN/FINAL canonical encodings of Appendix A
 gain this field; a hop tuple is `(client_id, time_ms, egress_ip_hash)`.)
 
-Anyone with the server's published Ed25519 public key can verify:
+Anyone who holds a proof and the server's published Ed25519 public keys (§3.5) can verify:
 
 - `final_sig` ⇒ the server attests this timed path occurred, and
 - `verifier_sig` ⇒ the holder of `vpk` walked exactly this path.
 
 Together they are a non-repudiable completed trail credited to `vpk`. (Recall from
 §1: this attests *transit*, not honest relay.)
+
+**Who reads the proof index.** A proof names providers' client ids, when each hop was confirmed and a keyed
+hash of each one's egress prefix, so the operator's indexes are not public (owner decision, 2026-12-12: "Sign-in
+only"). `GET /verify/proofs` and `GET /verify/stats` answer two readers:
+
+- the operator's own monitor, which sends the operator secret in `X-UR-Operator-Secret`;
+- an admitted validator, which sends its bearer with the validator rate class token the operator minted for that
+  client in `X-UR-Validator-Class` (`POST /sn/validator-class`).
+
+Everyone else is answered `401`. Only the monitor is served the original transitions (`originals=true`); a
+validator that asks for them is answered `403`. A validator verifies and keeps its own trails from the FINAL it is
+returned. No validator reads the indexes for scoring (§7).
 
 ### 3.4 Time
 
@@ -527,9 +540,9 @@ assignments, confirmations          // counters
 latency samples (reservoir or t-digest for percentiles)
 ```
 
-### 6.2 Published proofs (Postgres)
+### 6.2 Kept proofs (Postgres)
 
-Persist completed proofs durably for audit and point accounting:
+Persist completed and expired proofs for audit and point accounting, readable only as §3.3 says:
 ```sql
 CREATE TABLE verify_trail (
     trail_id      uuid PRIMARY KEY,
