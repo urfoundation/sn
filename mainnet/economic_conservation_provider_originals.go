@@ -33,8 +33,15 @@ type economicProviderMeasurementPolicy struct {
 	WholeWorkAuthoritySigner string                                   `json:"whole_work_authority_signer"`
 	EarningIdentity          *payoutartifact.WholeWorkEarningIdentity `json:"earning_identity,omitempty"`
 	WalletEndpoint           string                                   `json:"wallet_endpoint"`
-	AttemptAuthority         validator.ReleaseEvidenceV2File          `json:"attempt_authority"`
-	MaximumOriginalBytes     uint64                                   `json:"maximum_original_bytes"`
+	// The absolute path of a private file (mode 0600, the monitor's own, one
+	// link) holding the operator secret the api reads at X-UR-Operator-Secret.
+	// The wallet consent histories answer only the operator's monitor, with
+	// that secret, and admitted validators (owner decision 53, 2026-12-12), so
+	// a policy that reads them names it. Empty preserves exact legacy policy
+	// bytes and reads without it.
+	WalletOperatorSecret string                          `json:"wallet_operator_secret,omitempty"`
+	AttemptAuthority     validator.ReleaseEvidenceV2File `json:"attempt_authority"`
+	MaximumOriginalBytes uint64                          `json:"maximum_original_bytes"`
 }
 
 // Each chain is independently selected by the signed expected-provider head.
@@ -125,8 +132,19 @@ func (self *economicProviderMeasurementPolicy) validate(policy economicConservat
 	if identity := self.EarningIdentity; identity != nil && (identity.ChainId != policy.Vault.Network.EvmChainId || identity.GenesisHash != policy.Vault.Network.GenesisHash || identity.Netuid != policy.Vault.Netuid) {
 		return errors.New("economic earning identity differs from the original network policy")
 	}
-	_, err := validator.NewHttpWalletMappingReader(self.WalletEndpoint)
-	return err
+	reader, err := validator.NewHttpWalletMappingReader(self.WalletEndpoint)
+	if err != nil {
+		return err
+	}
+	if secret := self.WalletOperatorSecret; secret != "" {
+		if !filepath.IsAbs(secret) || filepath.Clean(secret) != secret || secret == self.AttemptAuthority.Path {
+			return errors.New("economic wallet operator secret path is not canonical")
+		}
+		if err := reader.OperatorSecretAllowed(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Economic policy retains its canonical sha256: commitment. Only the adapter

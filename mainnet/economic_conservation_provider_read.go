@@ -120,6 +120,16 @@ func readEconomicProviderOriginals(ctx context.Context, source economicConservat
 	if err != nil {
 		return nil, nil, err
 	}
+	if policy.WalletOperatorSecret != "" {
+		secret, err := readEconomicOperatorSecret(policy.WalletOperatorSecret)
+		if err != nil {
+			return nil, nil, err
+		}
+		walletReader, err = walletReader.WithOperatorSecret(secret)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	defer walletReader.CloseIdleConnections()
 	if err := readEconomicProviderWalletOriginals(ctx, walletReader, &authority, result, charge, func() uint64 { return remaining }); err != nil {
 		return nil, nil, err
