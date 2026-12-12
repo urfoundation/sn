@@ -1948,8 +1948,7 @@ already requires for the deposit audit.
 - Revocation loops inflate nothing: the census is one snapshot, so an extender counts once however often it
   re‑activates.
 - The census carries keyed prefix hashes, never addresses, for open and gated extenders alike, so paying
-  the volunteers in the gated tier publishes no hidden address. The durable fleet is excluded (E5). A holder
-  of the hash key can still test every IPv4 /29 against a census row, a gated extender's as an open one's.
+  the volunteers in the gated tier publishes no hidden address. The durable fleet is excluded (E5).
 
 #### 8.6.4 Verification and evidence
 
