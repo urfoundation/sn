@@ -3113,12 +3113,14 @@ by the split-adjusted count of distinct routable egress-IP-hashes it observed ac
 §8.1) **does** deanonymize, so it is **voluntary and only for providers claiming a public top slot** —
 claiming the public UID *is* the consent. The long tail publishes no hotkey, but it is not
 `client_id`-pseudonymous. Every provider paid in an epoch is a provider row of the published ledger (§8.2),
-its `client_id` beside its payout coldkey and bytes; every measured provider's trail hops, served today to
-anyone at the NO's `GET /verify/proofs`, carry its `client_id`, its `network_id`, their timings and the
-keyed hash of its egress prefix; and the extender census (§8.6) and capture the flag's census and awards
-(§8.7) carry `client_id` with the same hash, the extender census and the awards with a coldkey too. The hash
-hides the prefix only from those without `egress_hash_key`, and the NO holds that key, so it can test any
-address against a published hash.
+its `client_id` beside its payout coldkey and bytes; every measured provider's trail hops, which the NO keeps
+30 days and serves at `GET /verify/proofs` only to its own monitor and to admitted validators (`VALIDATOR.md`
+§3.3, §6.2), carry its `client_id`, its `network_id`, their timings and the keyed hash of its egress prefix;
+and the extender census (§8.6) and capture the flag's census and awards (§8.7) carry `client_id` with a unit
+label, the extender census and the awards with a coldkey too. The trails' hash hides the prefix only from
+those without `egress_hash_key`, and the NO holds that key, so it can test any address against it; a
+census's labels are under a key drawn for that census and never kept, so no one can test an address against
+them.
 (The NO `/verify` server — which already co-signs trails and authoritatively knows
 `client_id ⇄ egress-IP` — could add a third attesting signature, strengthening the binding at the cost of
 NO-trust; release 1.0 does not implement it, and the coordinator accepts exactly the two signatures above.)
