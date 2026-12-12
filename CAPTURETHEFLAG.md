@@ -32,8 +32,8 @@ secret, committed with the census, into drand's round, and each award is capped 
   epoch. It commits that census on chain, and with it a draw secret of its own. A drand round published
   after the commitment, mixed with that secret, then seeds a draw of up to 5 winners per country and role,
   so the draw does not rest on drand alone. A winner takes at most 5 α from one draw.
-- **One ticket per subnet.** Candidates are grouped by the keyed /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6.
-  A unit is one ticket, and its members are equivalent.
+- **One ticket per subnet.** Candidates are grouped by the /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6, which
+  the census publishes as a label under a key of its own. A unit is one ticket, and its members are equivalent.
 - **Unfilled slots carry forward.** A slot with no winner adds its amount to its country's pot for that role.
   Each winner takes its own slot and a fifth of that pot, and the rest keeps carrying. A miner who reaches a
   country nobody has reached therefore takes a fifth of its pot each epoch. It has to stay about five epochs
@@ -350,10 +350,11 @@ epoch. A sample records whether the miner is present (P1 or X1, below) and its c
   test: a volunteer's extender that the operator signs into the gated tier (`connect/EXTENDER.md` R1,
   owner 2026‑12‑12) is independent.
 - **Its unit** is the egress prefix that the verify head model pins for it in epoch `k`: its IPv4 /29 first,
-  else its IPv6 /48 (`server/model/verify_head_model.go`). It is keyed exactly as §8.4 keys it. The sampler
-  pins it in the verify window `e<k>` where nothing has yet, as the SN Top board does. A provider the model
-  never pins, such as one that shares its IPv4 address, takes the /29 of its live IPv4 address, else the /48
-  of its IPv6 address, unpinned, so P4 still keeps the lowest client id behind the address.
+  else its IPv6 /48 (`server/model/verify_head_model.go`), as §8.4 keys it; the census publishes it as a label
+  (§7, Privacy). The sampler pins it in the verify window `e<k>` where nothing has yet, as the SN Top board
+  does. A provider the model never pins, such as one that shares its IPv4 address, takes the /29 of its live
+  IPv4 address, else the /48 of its IPv6 address, unpinned, so P4 still keeps the lowest client id behind the
+  address.
 
 **Extenders.** An extender record `x` of NO `n` is a candidate in country `c` for epoch `k` when:
 
@@ -374,8 +375,8 @@ epoch. A sample records whether the miner is present (P1 or X1, below) and its c
   binding, and independent: not on `n`'s own networks (P6), and not published only on its own canary
   channel. A volunteer's extender in the gated tier competes as an open one does; only the durable fleet
   is `n`'s own.
-- **Its unit** is the /29 of its active IPv4 address, else the /48 of its active IPv6 address, keyed exactly
-  as §8.6.2 keys it.
+- **Its unit** is the /29 of its active IPv4 address, else the /48 of its active IPv6 address, as §8.6.2 has
+  it; the census publishes it as a label (§7, Privacy).
 
 **Units are tickets.** All candidates in one unit are equivalent: the unit holds one ticket per role, whatever
 its size. A unit enters one country's draw for each role, the country of the lowest client id among its
@@ -849,8 +850,11 @@ without a permanent population, and of countries with no realistic presence, gro
 visible on the grid. They cost only the carry cycle's gas, and every rao of them stays in the CTF pool's
 accounts. A later signed entry could cap pots or release such pots to the countries that have winners.
 
-**Privacy.** The census publishes a country and a keyed unit hash for every candidate's client id. Award rows
-add the winners' coldkeys. No address is ever published.
+**Privacy.** The census publishes a country and a unit label for every candidate's client id. Award rows
+add the winners' coldkeys. No address is ever published. Each census labels its units, in both roles, with a
+key the operator draws at random for that census and never stores: one unit has one label within the census,
+so the draw and its awards, which carry the census's labels, are unchanged, but a label joins no other census
+and no verify evidence (owner decision, 2026‑12‑12: "Fresh key per build").
 
 - An extender's client id can now be tied to a country. That gives no route to its address, which the
   directory design keeps rationed (§8.6.4).

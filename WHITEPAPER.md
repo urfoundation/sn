@@ -1631,9 +1631,12 @@ J3: its even hop shares on the contracts it was an extender party of, from the s
 earning window as `Z`, funded and not measurement. A share on the origin's network is `z_c`, never `x`'s, so
 it adds nothing to `r_x`. Like the census, the relay bytes are operator‑attested (§8.6.4).
 
-**Unit.** A unit is a keyed /29 IPv4 or /48 IPv6 prefix hash: the scoring unit of routable‑IP breadth
-(§8.4), computed with the same key, domain and granularity. The signed policy sets that granularity once
-for both (§15.2), so the two cannot drift. Each eligible extender belongs to exactly one unit: its IPv4
+**Unit.** A unit is a /29 IPv4 or /48 IPv6 prefix, at the granularity of the scoring unit of routable‑IP
+breadth (§8.4). The signed policy sets that granularity once for both (§15.2), so the two cannot drift. A
+census publishes each unit as a label: a keyed hash of the prefix under a key the operator draws at random
+for that census alone and never stores (owner decision, 2026‑12‑12: "Fresh key per build"). Within one
+census a label names one prefix, so the split below groups by it; across censuses, and against the egress
+hashes of the verify evidence, labels join nothing. Each eligible extender belongs to exactly one unit: its IPv4
 address's /29 when that address is active, else its IPv6 address's /48. This mirrors a provider's head
 score, which pins its IPv4 hash first and is never doubled by a second family (`VALIDATOR.md` §8.1).
 "Active" here is the test of E1.
@@ -1786,7 +1789,7 @@ extender share rows: 57-byte rows exactly as provider rows (client_id ‖ coldke
 census chunks:       98-byte rows, one per extender of n known in epoch k, eligible or not,
                      sorted by (client_id, extender_id):
                      extender_id (16) ‖ provider client_id (16) ‖ coldkey (32; zero without a wallet, E4) ‖
-                     unit (32; the keyed /29 or /48 prefix hash, zero without an active address) ‖
+                     unit (32; the census's label of the /29 or /48 prefix, zero without an active address) ‖
                      unit family (1; 0 none, 4 IPv4, 6 IPv6) ‖
                      flags (1; active at end(k) 0x01, gated (on a durable network) 0x02, canary 0x04, declared own 0x08,
                             revoked 0x10, duplicate 0x20, head-bound 0x40);
@@ -1922,7 +1925,7 @@ What remains to bound it:
   still attested to everyone else.
 - **M1** makes inflated `Z` cost a deposit, once the price is nonzero.
 - **Publication** puts the census and `Z`, with its parts, contract counts and payer counts, in the epoch's
-  evidence. The census uses keyed prefix hashes, never addresses. Anyone can see the totals,
+  evidence. The census uses unit labels of its own, never addresses. Anyone can see the totals,
   how concentrated the units and coldkeys are, and jumps between epochs, but not whether any one entry is
   true.
 
@@ -1947,7 +1950,7 @@ already requires for the deposit audit.
   already down at `end(k)`.
 - Revocation loops inflate nothing: the census is one snapshot, so an extender counts once however often it
   re‑activates.
-- The census carries keyed prefix hashes, never addresses, for open and gated extenders alike, so paying
+- The census carries unit labels of its own, never addresses, for open and gated extenders alike, so paying
   the volunteers in the gated tier publishes no hidden address. The durable fleet is excluded (E5).
 
 #### 8.6.4 Verification and evidence
@@ -1981,7 +1984,7 @@ built so that no one learns every extender's address at once: tiers, partitioned
 releases (`connect/EXTENDER.md` R). So a validator cannot sample the pool, and a census of addresses would
 undo that design.
 
-The census is therefore published as keyed prefix hashes, never addresses. Several inputs stay
+The census is therefore published as unit labels under a key of its own, never addresses. Several inputs stay
 operator‑attested:
 
 - membership of the active pool;
@@ -2329,7 +2332,7 @@ split on 2026‑11‑16).** The question numbers are those of the first draft.
    at most half a pool. The owner: "all miners can be both providers and extenders".
 10. **Verification (Q9).** Validators do not check extenders: not every extender address can be revealed
     at once, by design. There is no REACH message and no sampling. The census is operator‑attested and
-    published as keyed prefix hashes; validators recompute the arithmetic only.
+    published as unit labels of its own; validators recompute the arithmetic only.
 11. **The start (Q12).** Epoch 8, while a new validator release goes out to partners. This replaces the
     earlier "epoch 6, ideally". The owner did not choose the mechanism separately. The draft's signed amendment
     entry, which epoch 8 leaves time for, fixes `E_x` (§8.6.7).
@@ -2431,7 +2434,8 @@ and role, so the first miner to reach a thin country earns far more than one mor
     activations in the epoch were all in one country, and, for a record without a derived location, in that
     country. At least half of the samples found it active there, with an address whose
     challenge passed, and it meets E3–E5.
-- **One ticket per unit.** Candidates are grouped by the keyed /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6.2.
+- **One ticket per unit.** Candidates are grouped by the /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6.2, which the
+  census publishes as a label under a key of its own.
   A unit holds one ticket per role, whatever its size, and all its members are equivalent. It enters one
   country's draw per role, the country of the lowest client id among its candidates left in the draw, once
   fleet‑bound ones are dropped. A miner may be a candidate in both roles and win both: every miner can be both
@@ -3114,12 +3118,14 @@ by the split-adjusted count of distinct routable egress-IP-hashes it observed ac
 §8.1) **does** deanonymize, so it is **voluntary and only for providers claiming a public top slot** —
 claiming the public UID *is* the consent. The long tail publishes no hotkey, but it is not
 `client_id`-pseudonymous. Every provider paid in an epoch is a provider row of the published ledger (§8.2),
-its `client_id` beside its payout coldkey and bytes; every measured provider's trail hops, served today to
-anyone at the NO's `GET /verify/proofs`, carry its `client_id`, its `network_id`, their timings and the
-keyed hash of its egress prefix; and the extender census (§8.6) and capture the flag's census and awards
-(§8.7) carry `client_id` with the same hash, the extender census and the awards with a coldkey too. The hash
-hides the prefix only from those without `egress_hash_key`, and the NO holds that key, so it can test any
-address against a published hash.
+its `client_id` beside its payout coldkey and bytes; every measured provider's trail hops, which the NO keeps
+30 days and serves at `GET /verify/proofs` only to its own monitor and to admitted validators (`VALIDATOR.md`
+§3.3, §6.2), carry its `client_id`, its `network_id`, their timings and the keyed hash of its egress prefix;
+and the extender census (§8.6) and capture the flag's census and awards (§8.7) carry `client_id` with a unit
+label, the extender census and the awards with a coldkey too. The trails' hash hides the prefix only from
+those without `egress_hash_key`, and the NO holds that key, so it can test any address against it; a
+census's labels are under a key drawn for that census and never kept, so no one can test an address against
+them.
 (The NO `/verify` server — which already co-signs trails and authoritatively knows
 `client_id ⇄ egress-IP` — could add a third attesting signature, strengthening the binding at the cost of
 NO-trust; release 1.0 does not implement it, and the coordinator accepts exactly the two signatures above.)
@@ -3964,9 +3970,9 @@ starts at least two days after the last one passes.
   the kinds the signed entry covers; a new kind needs a new signed amendment entry. The operator registers
   them, and they are recorded on a contract when the contract is created. A platform endpoint counts among a
   contract's `n_c` hops but never earns its share, which goes to `Z` (Q7).
-- **Extender unit** (§8.6.2) — the keyed /29 IPv4 or /48 IPv6 prefix hash of an eligible extender's
-  active IPv4 address, or of its IPv6 address if it has no active IPv4 address. It is §8.4's scoring unit,
-  under the same granularity setting. Each unit holding an eligible extender takes an even share of `Z'`.
+- **Extender unit** (§8.6.2) — the /29 IPv4 or /48 IPv6 prefix of an eligible extender's active IPv4
+  address, or of its IPv6 address if it has no active IPv4 address, published as a label under a key the
+  census draws for itself and never keeps. It has §8.4's scoring unit's granularity setting. Each unit holding an eligible extender takes an even share of `Z'`.
 - **Active pool** (§8.6.2, E1) — the NO's extenders whose records are active and unrevoked, with at
   least one address the five‑minute challenge has not deactivated. The census takes it once, at the
   epoch's end boundary.
@@ -3979,7 +3985,7 @@ starts at least two days after the last one passes.
   (E2, an uptime record, was removed by owner decision.)
 - **Extender census / extender share row** (§8.6.2) — the census is the NO's per‑epoch,
   content‑addressed list of its extenders, each with its unit and its eligibility flags. It is
-  operator‑attested and published as keyed prefix hashes, never addresses. A share row is the 57‑byte row
+  operator‑attested and published as unit labels of its own, never addresses. A share row is the 57‑byte row
   that gives one eligible extender its bytes in the epoch's allocation: its unit's `Z'/M`, split among the
   unit's extenders.
 - **`E_x`** (§8.6.7) — the amendment's activation epoch: epoch 8, by the owner's decision. It is fixed by
@@ -3999,7 +4005,7 @@ starts at least two days after the last one passes.
   fresh CTF funding ÷ 2,490 in rao, the remainder going one rao each to the first slots in slot order.
 - **Pot** — what a country's unwon slots of one role carry forward. Each winner takes its own slot and a fifth
   of the pot carried into its country and role, and the rest keeps carrying.
-- **CTF census** — the NO's per‑epoch, operator‑attested list of its CTF candidates: role, country, keyed unit
+- **CTF census** — the NO's per‑epoch, operator‑attested list of its CTF candidates: role, country, unit label
   and client id, with exclusion counts but no coldkeys or addresses. Its hash is committed on chain
   (`commitCtfCensus`) within 600 blocks of the epoch's end, before the drand round that seeds the draw exists.
 - **Draw / ticket** — in each country and role, the up to five units with the smallest tickets win. Tickets are

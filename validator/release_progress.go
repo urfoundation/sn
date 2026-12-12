@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,11 +50,7 @@ func newReleaseProgress(ctx context.Context, cfg *ReleaseConfig, path string) (*
 		return nil, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	self := &releaseProgress{now: time.Now, diagnostics: releaseDiagnosticOwner(ctx), value: protocol.ValidatorProgress{
-		Schema: protocol.ValidatorProgressSchema, Source: source,
-		InstanceId: hex.EncodeToString(instance[:]), StartedAt: now, HeartbeatAt: now,
-		Publisher: protocol.ValidatorPublicationObservation{Outcome: "starting"},
-	}}
+	self := &releaseProgress{now: time.Now, diagnostics: releaseDiagnosticOwner(ctx), value: releaseProgressStarting(source, hex.EncodeToString(instance[:]), now)}
 	if err := self.value.Validate(); err != nil {
 		return nil, err
 	}
@@ -61,6 +58,15 @@ func newReleaseProgress(ctx context.Context, cfg *ReleaseConfig, path string) (*
 		releaseDiagnostic(ctx, "progress", state, 0, false, 0)
 	})
 	return self, nil
+}
+
+// A new process's first snapshot: nothing published or observed yet, and
+// already starting, before its first startup stage.
+func releaseProgressStarting(source protocol.ValidatorProgressSource, instance, now string) protocol.ValidatorProgress {
+	return protocol.ValidatorProgress{Schema: protocol.ValidatorProgressSchema, Source: source,
+		InstanceId: instance, StartedAt: now, HeartbeatAt: now,
+		Publisher: protocol.ValidatorPublicationObservation{Outcome: "starting"},
+		Startup:   &protocol.ValidatorStartupObservation{ObservedAt: now, Phase: "starting", Stages: uint64(len(releaseStartupStages))}}
 }
 
 // Original intent configuration is resolved by the real replay path's exact
@@ -188,6 +194,61 @@ func (self *releaseProgress) observeNative(state *crv4.EpochScheduleState, opera
 		value.LastEpochBlock, value.PendingEpochAt = state.LastEpochBlock, state.PendingEpochAt
 		value.Tempo, value.BlocksSinceLastStep = state.Tempo, state.BlocksSinceLastStep
 	}
+}
+
+// The startup entered a named stage of releaseStartupStages. Once steering,
+// the process never reports a stage again.
+func (self *releaseProgress) observeStartupStage(stage string) {
+	if self == nil {
+		return
+	}
+	index := slices.Index(releaseStartupStages[:], stage)
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	value := self.value.Startup
+	if value == nil || value.Phase != "starting" || index < 0 {
+		return
+	}
+	value.ObservedAt, value.Stage = self.now().UTC().Format(time.RFC3339Nano), uint64(index+1)
+}
+
+// Every startup stage has passed and the steering loop runs.
+func (self *releaseProgress) observeStartupComplete() {
+	if self == nil {
+		return
+	}
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	if value := self.value.Startup; value != nil {
+		value.ObservedAt, value.Phase, value.Stage = self.now().UTC().Format(time.RFC3339Nano), "steering", value.Stages
+	}
+}
+
+// A finished weights read; true when it is now the current age. A failed
+// read, or a write after its own read block, keeps the last good write and
+// its age as unavailable evidence, like a failed native read.
+func (self *releaseProgress) observeWeights(reading releaseWeightsReading, operationErr error) bool {
+	if self == nil {
+		return false
+	}
+	if operationErr == nil && reading.lastUpdate > reading.block {
+		operationErr = errors.New("weights write follows its own read block")
+	}
+	self.stateLock.Lock()
+	defer self.stateLock.Unlock()
+	now := self.now().UTC().Format(time.RFC3339Nano)
+	value := self.value.Weights
+	if value == nil {
+		value = &protocol.ValidatorWeightsObservation{}
+		self.value.Weights = value
+	}
+	value.ObservedAt, value.Current = now, operationErr == nil
+	if value.Current {
+		value.LastSuccessAt = now
+		value.Uid, value.Block, value.LastUpdate = reading.uid, reading.block, reading.lastUpdate
+		value.AgeBlocks = reading.block - reading.lastUpdate
+	}
+	return value.Current
 }
 
 // The core loop supplies a closed classification after applying its existing
@@ -322,6 +383,17 @@ func (self *releaseProgress) retain(previous *protocol.ValidatorProgress) {
 		} else if current.LastSuccessAt == "" {
 			copy.ObservedAt = current.ObservedAt
 			self.value.Native = &copy
+		}
+	}
+	// The startup phase belongs to this process alone and is never retained.
+	if previous.Weights != nil {
+		copy := *previous.Weights
+		copy.Current = false
+		if current := self.value.Weights; current == nil {
+			self.value.Weights = &copy
+		} else if current.LastSuccessAt == "" {
+			copy.ObservedAt = current.ObservedAt
+			self.value.Weights = &copy
 		}
 	}
 	if previous.Settlement != nil {

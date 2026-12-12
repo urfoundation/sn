@@ -90,6 +90,12 @@ func adversaryGetAttemptTimeout(configured, remaining time.Duration, attempt int
 // Retry only idempotent reads and typed transport failures. Parent cancellation
 // never starts another attempt, and decoding errors never reach this boundary.
 func (self *adversaryHTTP) get(ctx context.Context, endpoint, sourceIp string, limit int64) adversaryGetResult {
+	return self.getWithHeader(ctx, endpoint, sourceIp, nil, limit)
+}
+
+// get with header's values added to every attempt, as an operator's evidence
+// secret (operatorEvidenceHeader).
+func (self *adversaryHTTP) getWithHeader(ctx context.Context, endpoint, sourceIp string, header http.Header, limit int64) adversaryGetResult {
 	result := adversaryGetResult{}
 	if self == nil || self.gate == nil || limit < 1 {
 		result.Err = errors.New("adversarial GET has an invalid request owner or bound")
@@ -124,7 +130,7 @@ func (self *adversaryHTTP) get(ctx context.Context, endpoint, sourceIp string, l
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, adversaryGetAttemptTimeout(self.timeout, remaining, attempt))
 		result.Requests++
-		result.Status, result.Body, result.Err = self.doReserved(attemptCtx, http.MethodGet, endpoint, sourceIp, nil, limit)
+		result.Status, result.Body, result.Err = self.doReservedWithHeader(attemptCtx, http.MethodGet, endpoint, sourceIp, nil, header, limit)
 		cancel()
 		transient := scenarioSnapshotTransportError(result.Err, true)
 		if result.Err == nil {
