@@ -70,8 +70,8 @@ rule, so it needs a new signed entry.
 each settlement epoch's egress prefix hashes ([WHITEPAPER.md](../WHITEPAPER.md) §8.4, [VALIDATOR.md](../VALIDATOR.md)
 §8.1) with 32 random bytes of that epoch's own and deletes them a day after the epoch, so the operator can no
 longer test an address against an old epoch's hashes. The policy's `egress_hash_key_id` (`mainnet-v1`) then names
-the scheme rather than one key, and the operator's `GET /verify/stats` publishes `mainnet-epoch-v1` from that
-epoch. The amendment changes no settlement value: validators compare egress hashes only within one native tempo
+the scheme rather than one key, and the operator's `GET /verify/stats` publishes `mainnet-epoch-v1` as
+`egress_hash_scheme_id`, beside the policy's `egress_hash_key_id`, from that epoch. The amendment changes no settlement value: validators compare egress hashes only within one native tempo
 and one settlement generation, which the scheme needs and nothing more. It is a line rather than a successor
 policy because a new policy hash would move every payout consent out of the new epochs' domain (the `amendment`
 package's doc). Its line, from the epoch the owner announces:

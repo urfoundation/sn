@@ -221,9 +221,9 @@ type CtfTerms struct {
 	AwardCapRao uint64
 }
 
-// EgressHashScheme names the scheme of a version 4 line: the id an operator
-// publishes as its egress hash key id (GET /verify/stats egress_hash_key_id) from the
-// line's first epoch, in place of the policy's id of one key.
+// EgressHashScheme names the scheme of a version 4 line. From the line's first epoch
+// the policy's egress_hash_key_id names this scheme rather than one key, and the
+// operator publishes it beside that id (GET /verify/stats egress_hash_scheme_id).
 const EgressHashScheme = "mainnet-epoch-v1"
 
 // EgressHashTerms are what a version 4 line binds: how the operator keys the egress
