@@ -118,6 +118,10 @@ type InForce struct {
 	Extenders *Entry
 	// CaptureTheFlag is capture the flag's entry; its FromEpoch is E_c.
 	CaptureTheFlag *Entry
+	// EgressHash is the egress hash scheme's entry (version 4): from its FromEpoch the
+	// operator keys each settlement epoch's egress hashes with a key of that epoch's
+	// own. With none in force the policy's egress_hash_key_id names one key.
+	EgressHash *Entry
 }
 
 // At is the amendments in force for operator noID in epoch: for each kind, the
@@ -145,7 +149,7 @@ func (f *File) At(noID, epoch uint64, fallback *Fallback) (InForce, error) {
 		}
 		return inForce(configured, kind, noID, epoch)
 	}
-	return InForce{Extenders: at(KindExtenders), CaptureTheFlag: at(KindCaptureTheFlag)}, nil
+	return InForce{Extenders: at(KindExtenders), CaptureTheFlag: at(KindCaptureTheFlag), EgressHash: at(KindEgressHash)}, nil
 }
 
 // inForce is the entry of kind for operator noID with the latest first epoch at or

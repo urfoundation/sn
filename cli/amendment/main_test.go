@@ -63,6 +63,12 @@ func ctfV2Line(noID, epoch uint64) string {
 	return fmt.Sprintf("UR settlement amendment v2: chain 964, sn 25, no %d, from epoch %d, capture the flag, ctf pool %d, carry %s, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census", noID, epoch, 1<<32+noID, testCarry)
 }
 
+// egressHashLine is version 4, the egress hash scheme, written out as the design
+// gives it (keys-and-ledger.md §1.5, mainnet/SETTLEMENT-AMENDMENTS.md).
+func egressHashLine(noID, epoch uint64) string {
+	return fmt.Sprintf("UR settlement amendment v4: chain 964, sn 25, no %d, from epoch %d, egress hash scheme mainnet-epoch-v1, one random key per settlement epoch, units egress prefix, key deleted one day after its epoch", noID, epoch)
+}
+
 type harness struct {
 	key    *ecdsa.PrivateKey
 	signer common.Address
@@ -912,6 +918,27 @@ func TestVerifySaysWhatAppliesNow(t *testing.T) {
 		if fromChain, err := h.run("verify", "--in="+path, "--rpc="+chain.URL); err != nil || fromChain != out {
 			t.Fatalf("epoch %d from the chain: %v\n%s", current, err, fromChain)
 		}
+	}
+}
+
+// A version 4 line is signed and attached like the others, verify says when the
+// egress hash scheme applies beside the other kinds, and a started epoch is refused.
+func TestTheEgressHashSchemeIsSignedAndListed(t *testing.T) {
+	h := newHarness(t)
+	path := writeAmendments(t, launchFile)
+	h.attach(t, path, extendersLine(1, 8), 7)
+	h.attach(t, path, egressHashLine(1, 15), 7)
+	for current, want := range map[uint64]string{
+		14: "Current epoch 14:\n  no 1, the extender pool: the entry from epoch 8 applies.\n  no 1, the egress hash scheme: none applies yet. The entry from epoch 15 is next.\n",
+		15: "Current epoch 15:\n  no 1, the extender pool: the entry from epoch 8 applies.\n  no 1, the egress hash scheme: the entry from epoch 15 applies.\n",
+	} {
+		out, err := h.run("verify", "--in="+path, fmt.Sprintf("--current-epoch=%d", current))
+		if err != nil || !strings.HasSuffix(out, want) {
+			t.Fatalf("epoch %d: %v\n%s", current, err, out)
+		}
+	}
+	if out, err := h.run("message", "--in="+path, "--line="+egressHashLine(1, 20), "--current-epoch=20"); err == nil {
+		t.Fatalf("a started epoch was offered for signing:\n%s", out)
 	}
 }
 

@@ -1345,8 +1345,13 @@ unambiguous hop attribution: one eligible exact address maps to one `client_id`,
 it (`VALIDATOR.md` §8.2). The public scoring unit is separately
 `HMAC‑SHA256(egress_hash_key, "urnetwork/egress-prefix/v1" ‖ masked_prefix)`, where `masked_prefix` is the 4‑ or
 16‑byte address masked to the policy granularity (initially /29 IPv4 and /48 IPv6) and the policy names the
-key by `egress_hash_key_id`. A fleet's score is the count of **distinct routable scoring hashes** its bound
-clients serve,
+key by `egress_hash_key_id`. From the first epoch of the egress hash scheme's amendment (version 4,
+`mainnet/SETTLEMENT-AMENDMENTS.md`) the key is `k_e`, 32 random bytes the operator draws for settlement epoch `e`
+alone and deletes a day after `e` ends, so the hash is `HMAC‑SHA256(k_e, "urnetwork/egress-prefix/v1" ‖
+masked_prefix)` and `egress_hash_key_id` names that scheme (`mainnet-epoch-v1`) rather than one key. Hashes then
+compare only within one settlement epoch, as validators already compare them, and once `k_e` is deleted nobody,
+the operator included, can test an address against `e`'s published hashes. A fleet's score is the count of
+**distinct routable scoring hashes** its bound clients serve,
 **split when shared**: each hash contributes **1.0 total, divided equally among every eligible head fleet
 observed on it**. Thus distinct exact IPs in one co-located prefix deliberately collapse and cannot
 double-count supply. A score unit counts only if it is *routable* — the validator completed a real
