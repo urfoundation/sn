@@ -85,7 +85,8 @@ aggregates by coldkey and never reads an id (`protocol/ledger_allocation.go`), a
   and could draw salts until the lowest row id of a unit whose candidates name different countries lands in the pot it
   wants. So v4 gives a unit the country of its candidate with the smallest member ticket, which the seed decides after
   the round; the winning member is that same candidate. The unit's ticket is then `Ticket(seed, role, country, unit)`
-  as before. This changes v4 draws relative to what v3 rules would have drawn, verifiably, from `E'` only.
+  as before. This changes v4 draws relative to what v3 rules would have drawn, verifiably, from `E'` only. The owner
+  confirmed this rule on 2026-12-12: "Confirm (Recommended)".
 
 ## 6. What readers compute
 
@@ -116,7 +117,9 @@ A version 5 line, drafted here and not in the `amendment` package:
 UR settlement amendment v5: chain 964, sn 25, no 1, from epoch <E'>, ledger v4 row ids, sha-256 of domain epoch salt and id, salt per epoch in the header, unit country by smallest member ticket
 ```
 
-Its own kind, so it replaces no extender pool, capture the flag or egress hash scheme entry.
+Its own kind, so it replaces no extender pool, capture the flag or egress hash scheme entry. Its last clause, "unit
+country by smallest member ticket", is the draw rule of §5, which the owner confirmed on 2026-12-12: "Confirm
+(Recommended)". It is a fixed term of version 5: a line without it is not a version 5 line.
 
 ## 9. Release order
 
