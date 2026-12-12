@@ -169,19 +169,33 @@ func (self *validatorAPITransportWrapper) CloseIdleConnections() {
 // (owner decision 2026-11-24). A request that carries its own bearer keeps it,
 // and the class token names that bearer's client. The request is cloned
 // before its headers change.
+//
+// A request whose context requires the validator's credentials
+// (withValidatorAPICredentialRequired) is never sent without them to an api
+// whose activation this validator holds: without a class token or a bearer
+// it fails with errValidatorAPICredentialMissing, which a caller retries. An
+// api with no installed identity, or one this validator holds no activation
+// at, still gets the request as it is.
 func (self *validatorAPITransportWrapper) RoundTrip(r *http.Request) (*http.Response, error) {
 	identity := validatorAPIIdentityOf(r)
 	if identity == nil || identity.class == nil || r.URL.Path == validatorClassMintPath || r.Header.Get(protocol.ValidatorClassHeader) != "" {
 		return self.base.RoundTrip(r)
 	}
+	required := validatorAPICredentialRequired(r.Context())
 	token := identity.class.current(r.Context())
 	if token == "" {
+		if required {
+			return nil, errValidatorAPICredentialMissing
+		}
 		return self.base.RoundTrip(r)
 	}
 	bearer := ""
 	if r.Header.Get("Authorization") == "" {
 		credential := identity.credential()
 		if credential == "" {
+			if required {
+				return nil, errValidatorAPICredentialMissing
+			}
 			return self.base.RoundTrip(r)
 		}
 		bearer = "Bearer " + credential
@@ -192,6 +206,28 @@ func (self *validatorAPITransportWrapper) RoundTrip(r *http.Request) (*http.Resp
 	}
 	clone.Header.Set(protocol.ValidatorClassHeader, token)
 	return self.base.RoundTrip(clone)
+}
+
+// A request with this in its context must carry the validator's bearer and
+// class token to an api whose activation the validator holds (owner decision
+// 51, 2026-12-12: the api answers the attempt objects only to its monitor and
+// admitted validators once its reads close).
+type validatorAPICredentialRequiredKey struct{}
+
+// The transport had no class token or bearer for a request that requires
+// them. A mint is retried in the background, so a later request may carry
+// them.
+var errValidatorAPICredentialMissing = errors.New("validator api credential is not available yet for a request that requires it")
+
+// ctx, for a request the api answers only with this validator's credentials.
+func withValidatorAPICredentialRequired(ctx context.Context) context.Context {
+	return context.WithValue(ctx, validatorAPICredentialRequiredKey{}, true)
+}
+
+// Whether ctx's request must carry the validator's credentials.
+func validatorAPICredentialRequired(ctx context.Context) bool {
+	required, _ := ctx.Value(validatorAPICredentialRequiredKey{}).(bool)
+	return required
 }
 
 // One api origin's class tokens. A token is used until the refresh margin,
