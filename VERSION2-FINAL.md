@@ -1398,7 +1398,9 @@ owner, covers every provider client of the network
   stores the consent.
 - `POST /sn/wallet/network-consent/history` returns the consent chain from an
   independently pinned head (domain, network, head hash and generation). The
-  apps don't use it.
+  apps don't use it. Since owner decision 53 (2026-12-12) it answers only the
+  operator's monitor, with the operator secret, and admitted validators, with
+  their bearer and validator class token; everyone else gets 401.
 - Protocol limits (`protocol/network_wallet_mapping.go:56`,
   `protocol/wallet_mapping_consent.go:20`):
   - `through_epoch` is at least `from_epoch`, and the span is at most 65,535

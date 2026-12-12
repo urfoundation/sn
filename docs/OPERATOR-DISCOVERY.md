@@ -582,10 +582,14 @@ Wire encodings:
 | Route | Auth | Request | Response |
 | --- | --- | --- | --- |
 | `POST /sn/wallet/hotkey-consent` | network JWT | `{originals: [HotkeyWalletMappingConsent...]}`, the complete chain from generation 1 | `{hotkey_ss58, head_hash, generation}` |
-| `POST /sn/wallet/hotkey-consent/history` | public | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-consent/history` | operator secret, or an admitted validator's bearer and class token | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
 | `POST /sn/wallet/hotkey-delegation` | network JWT, no `client_id` | `{hotkey_ss58, consent_head_hash, consent_generation, from_epoch, through_epoch}` | `{message}` (the challenge) |
 | `POST /sn/wallet` (existing accept) | network JWT, no `client_id` | delegation message plus the hotkey `signature` (hex), in the same body shape as a network consent | `{mapping_hash, mapping_generation}` |
-| `POST /sn/wallet/hotkey-delegation/history` | public | `{domain, network_id, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-delegation/history` | operator secret, or an admitted validator's bearer and class token | `{domain, network_id, head_hash, generation}` | `{originals}` |
+
+The two history routes answer only the operator's monitor, with the operator secret (`X-UR-Operator-Secret`), and admitted
+validators, with their bearer and validator class token; everyone else is answered 401 (owner decision 53, 2026-12-12). A
+delegation names the account's user and network and the hotkey, and a history answer is the whole chain.
 
 - **`POST /sn/wallet/hotkey-consent`:**
   - verifies the lineage and that the subnet equals the operator domain's subnet;

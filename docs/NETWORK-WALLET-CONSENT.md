@@ -100,7 +100,9 @@ check is unchanged.
   the mode, coldkey, selected consent hash and generation, and the pinned head, written with the payout artifact.
 - The economic conservation verifier (sn/mainnet) retains network originals as evidence (`network_wallets`, omitted when empty
   so old evidence and its hashes are unchanged), verifies them with the same prospective gate and resolves with
-  `SelectEarningWallet`.
+  `SelectEarningWallet`. It reads the history routes as the operator's monitor: its policy's
+  `provider_measurements.wallet_operator_secret` names a private file of the monitor's own (regular, one link, mode 0600 or
+  narrower) holding the operator secret, which it sends only to `wallet_endpoint`, over https or to a loopback address.
 - The external roster approver must emit v2 rosters with network heads for networks that use network mode. Until it does, a
   network-mode provider without a per-provider head leaves the epoch's wallet resolution unavailable, the same as an unmapped
   provider today. Heads reach the approver from the accept responses (`mapping_hash`, `mapping_generation`), as today.
@@ -113,7 +115,10 @@ consents do not write it (that would change the legacy settlement path's wallet)
 - `POST /sn/wallet/network-consent` (network JWT): `{coldkey_ss58, from_epoch, through_epoch}` -> `{message}`.
 - `POST /sn/wallet` (existing) accepts a network consent when the message starts with the network prefix (network JWT, no
   `client_id`); returns `{mapping_hash, mapping_generation}` like per-provider consents; `signature_mismatch` as today.
-- `POST /sn/wallet/network-consent/history` (public): `{domain, network_id, head_hash, generation}` -> `{originals}`.
+- `POST /sn/wallet/network-consent/history` (the operator's monitor with the operator secret, `X-UR-Operator-Secret`, and
+  admitted validators with their bearer and validator class token; everyone else 401, since owner decision 53, 2026-12-12):
+  `{domain, network_id, head_hash, generation}` -> `{originals}`. A consent names the account's user and network and the payout
+  wallet, so the chain is not public.
 - `GET /sn/wallet`: wallet entries gain `consent_scope` (`provider` or `network`; absent for the legacy side copy) and the network
   consent appears as an entry without `client_id`. The effective `wallet` for a client session: its own provider consent, else
   the network consent, else the legacy side copy; for a network session: the network consent, else the side copy.

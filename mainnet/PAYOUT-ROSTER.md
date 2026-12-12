@@ -165,11 +165,27 @@ for index, original in enumerate(history, start=1):
 PY
 ```
 
+The four wallet history routes answer only the operator's monitor, with the
+operator secret, and admitted validators, with their bearer and validator class
+token. Everyone else is answered 401 (owner decision 53, 2026-12-12). The roster
+host reads them with the operator secret (vault `provider_egress.yml`,
+`ingest_secret`), kept in a file only the roster account can read. Build the
+header file from it, so the secret never appears on a command line, and remove
+the header file when the fetches are done:
+
+```sh
+roster_operator_secret_file='/APPROVED/PRIVATE/operator-secret'
+
+umask 077
+{ printf 'X-UR-Operator-Secret: '; cat "$roster_operator_secret_file"; } > operator-secret.header
+```
+
 For each independently pinned provider wallet head, save the JSON body described
 in the source table as `provider-1-history-request.json` and fetch its originals:
 
 ```sh
 curl --proto '=https' --fail --silent --show-error --max-time 300 \
+  --header @operator-secret.header \
   --header 'Content-Type: application/json' \
   --data-binary @provider-1-history-request.json \
   "$roster_api/sn/wallet/consent/history" \
@@ -180,6 +196,7 @@ For a selected network head, use the analogous network request body and route:
 
 ```sh
 curl --proto '=https' --fail --silent --show-error --max-time 300 \
+  --header @operator-secret.header \
   --header 'Content-Type: application/json' \
   --data-binary @network-1-history-request.json \
   "$roster_api/sn/wallet/network-consent/history" \
@@ -192,16 +209,20 @@ global consent request that follows it is described in
 
 ```sh
 curl --proto '=https' --fail --silent --show-error --max-time 300 \
+  --header @operator-secret.header \
   --header 'Content-Type: application/json' \
   --data-binary @delegation-1-history-request.json \
   "$roster_api/sn/wallet/hotkey-delegation/history" \
   --output delegation-1-history.json
 
 curl --proto '=https' --fail --silent --show-error --max-time 300 \
+  --header @operator-secret.header \
   --header 'Content-Type: application/json' \
   --data-binary @hotkey-consent-1-history-request.json \
   "$roster_api/sn/wallet/hotkey-consent/history" \
   --output hotkey-consent-1-history.json
+
+rm operator-secret.header
 ```
 
 The head selectors come from the reviewed `mapping_hash` and
