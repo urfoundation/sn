@@ -1065,8 +1065,11 @@ clean up an expired, deregistered or UID-reused binding.
 **Privacy.** Publishing `client_id → hotkey` (→ egress IP via §8.1) **does**
 deanonymize the provider — exactly what §9 works to prevent for the general population.
 So the binding is **opt-in self-deanonymization**, only for providers claiming a public
-top-level slot; claiming the public UID *is* the consent. The long tail stays
-`client_id`-pseudonymous inside the pools.
+top-level slot; claiming the public UID *is* the consent. The long tail publishes no
+hotkey, but it is not `client_id`-pseudonymous: the published ledger puts each paid
+provider's `client_id` beside its payout coldkey, its trail hops carry its `client_id`,
+`network_id` and keyed egress hash, and the operator holds the key behind that hash
+(`WHITEPAPER.md` §11.4).
 
 ### 11.3 The two-channel weight vector
 
