@@ -42,3 +42,37 @@ func TestEconomicProviderWalletOperatorSecretPolicy(t *testing.T) {
 		t.Fatal("a loopback api was refused the operator secret", err)
 	}
 }
+
+// The attempt reads' operator secret is named the same way, with the api
+// origins it goes to: both or neither. Empty keeps the exact legacy policy
+// bytes; the origins are bare https origins, or a loopback api address.
+func TestEconomicProviderAttemptOperatorSecretPolicy(t *testing.T) {
+	policy, _ := economicProviderAttemptPolicyFixture(t)
+	legacy, err := json.Marshal(policy)
+	if err != nil || bytes.Contains(legacy, []byte("attempt_operator")) {
+		t.Fatal("a policy without the attempt operator secret changed", err)
+	}
+	named := *policy
+	named.AttemptOperatorSecret = filepath.Join(filepath.Dir(policy.AttemptAuthority.Path), "operator-secret")
+	named.AttemptOperatorOrigins = []string{"https://api.example", "http://127.0.0.1:8080"}
+	if err := named.validate(economicConservationPolicy{}); err != nil {
+		t.Fatal("a canonical attempt operator secret was refused", err)
+	}
+	for _, change := range []func(*economicProviderMeasurementPolicy){
+		func(p *economicProviderMeasurementPolicy) { p.AttemptOperatorOrigins = nil },
+		func(p *economicProviderMeasurementPolicy) { p.AttemptOperatorSecret = "" },
+		func(p *economicProviderMeasurementPolicy) { p.AttemptOperatorSecret = "operator-secret" },
+		func(p *economicProviderMeasurementPolicy) { p.AttemptOperatorSecret = p.AttemptAuthority.Path },
+		func(p *economicProviderMeasurementPolicy) { p.AttemptOperatorOrigins = []string{"http://api.example"} },
+		func(p *economicProviderMeasurementPolicy) {
+			p.AttemptOperatorOrigins = []string{"https://api.example/sn"}
+		},
+	} {
+		changed := named
+		changed.AttemptOperatorOrigins = append([]string(nil), named.AttemptOperatorOrigins...)
+		change(&changed)
+		if err := changed.validate(economicConservationPolicy{}); err == nil {
+			t.Fatalf("an attempt operator secret configuration was admitted: %q %q", changed.AttemptOperatorSecret, changed.AttemptOperatorOrigins)
+		}
+	}
+}

@@ -103,6 +103,9 @@ check is unchanged.
   `SelectEarningWallet`. It reads the history routes as the operator's monitor: its policy's
   `provider_measurements.wallet_operator_secret` names a private file of the monitor's own (regular, one link, mode 0600 or
   narrower) holding the operator secret, which it sends only to `wallet_endpoint`, over https or to a loopback address.
+  Its reads of the attempt objects behind the provider originals (`GET /sn/attempt-artifact`) do the same once the
+  operator closes them (owner decisions 51 and 55): `provider_measurements.attempt_operator_secret` names the file, and
+  the secret goes only to the api origins in `attempt_operator_origins`.
 - The external roster approver must emit v2 rosters with network heads for networks that use network mode. Until it does, a
   network-mode provider without a per-provider head leaves the epoch's wallet resolution unavailable, the same as an unmapped
   provider today. Heads reach the approver from the accept responses (`mapping_hash`, `mapping_generation`), as today.

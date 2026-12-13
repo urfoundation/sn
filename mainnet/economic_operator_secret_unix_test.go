@@ -24,10 +24,10 @@ func TestEconomicOperatorSecretFileCustody(t *testing.T) {
 		return path
 	}
 	secret := write("operator-secret", "synthetic-operator-secret\n", 0o600)
-	if value, err := readEconomicOperatorSecret(secret); err != nil || value != "synthetic-operator-secret" {
+	if value, err := readOperatorSecretFile(secret); err != nil || value != "synthetic-operator-secret" {
 		t.Fatal("the private secret file was not read", value, err)
 	}
-	if value, err := readEconomicOperatorSecret(write("owner-only", "synthetic-operator-secret", 0o400)); err != nil || value != "synthetic-operator-secret" {
+	if value, err := readOperatorSecretFile(write("owner-only", "synthetic-operator-secret", 0o400)); err != nil || value != "synthetic-operator-secret" {
 		t.Fatal("a read-only secret without a line break was not read", value, err)
 	}
 	link := filepath.Join(directory, "link")
@@ -40,19 +40,19 @@ func TestEconomicOperatorSecretFileCustody(t *testing.T) {
 		"empty":          write("empty", "", 0o600),
 		"a bare newline": write("newline", "\n", 0o600),
 		"two lines":      write("two-lines", "synthetic\noperator-secret\n", 0o600),
-		"oversized":      write("oversized", string(make([]byte, economicOperatorSecretMaximumBytes+1)), 0o600),
+		"oversized":      write("oversized", string(make([]byte, operatorSecretFileMaximumBytes+1)), 0o600),
 		"a final link":   link,
 		"a directory":    directory,
 		"missing":        filepath.Join(directory, "missing"),
 	} {
-		if value, err := readEconomicOperatorSecret(path); err == nil || value != "" {
+		if value, err := readOperatorSecretFile(path); err == nil || value != "" {
 			t.Fatalf("%s was read as the operator secret", name)
 		}
 	}
 	if err := os.Link(secret, filepath.Join(directory, "second-link")); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := readEconomicOperatorSecret(secret); err == nil || value != "" {
+	if value, err := readOperatorSecretFile(secret); err == nil || value != "" {
 		t.Fatal("a secret file with a second link was read")
 	}
 }

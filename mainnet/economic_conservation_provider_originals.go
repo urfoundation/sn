@@ -42,6 +42,15 @@ type economicProviderMeasurementPolicy struct {
 	WalletOperatorSecret string                          `json:"wallet_operator_secret,omitempty"`
 	AttemptAuthority     validator.ReleaseEvidenceV2File `json:"attempt_authority"`
 	MaximumOriginalBytes uint64                          `json:"maximum_original_bytes"`
+	// The same kind of private file, for the attempt objects the provider
+	// originals read (GET /sn/attempt-artifact). Once the operator closes those
+	// reads they answer only its monitor, with the secret, and admitted
+	// validators (owner decisions 51 and 55, 2026-12-12). The secret goes only
+	// to AttemptOperatorOrigins, the operator's own api origins (bare https
+	// origins, or http to a loopback address); every other origin is read
+	// without it. Both empty preserve exact legacy policy bytes.
+	AttemptOperatorSecret  string   `json:"attempt_operator_secret,omitempty"`
+	AttemptOperatorOrigins []string `json:"attempt_operator_origins,omitempty"`
 }
 
 // Each chain is independently selected by the signed expected-provider head.
@@ -141,6 +150,14 @@ func (self *economicProviderMeasurementPolicy) validate(policy economicConservat
 			return errors.New("economic wallet operator secret path is not canonical")
 		}
 		if err := reader.OperatorSecretAllowed(); err != nil {
+			return err
+		}
+	}
+	if secret := self.AttemptOperatorSecret; secret != "" || len(self.AttemptOperatorOrigins) != 0 {
+		if !filepath.IsAbs(secret) || filepath.Clean(secret) != secret || secret == self.AttemptAuthority.Path {
+			return errors.New("economic attempt operator secret path is not canonical")
+		}
+		if err := validator.ProviderAttemptOperatorOriginsAllowed(self.AttemptOperatorOrigins); err != nil {
 			return err
 		}
 	}

@@ -121,7 +121,7 @@ func readEconomicProviderOriginals(ctx context.Context, source economicConservat
 		return nil, nil, err
 	}
 	if policy.WalletOperatorSecret != "" {
-		secret, err := readEconomicOperatorSecret(policy.WalletOperatorSecret)
+		secret, err := readOperatorSecretFile(policy.WalletOperatorSecret)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -144,6 +144,16 @@ func readEconomicProviderOriginals(ctx context.Context, source economicConservat
 	attempts, err := policy.openAttemptSource(ctx)
 	if err != nil {
 		return nil, nil, economicProviderEvidenceError(err)
+	}
+	if policy.AttemptOperatorSecret != "" {
+		secret, err := readOperatorSecretFile(policy.AttemptOperatorSecret)
+		if err != nil {
+			return nil, nil, err
+		}
+		attempts, err = attempts.WithOperatorSecret(secret, policy.AttemptOperatorOrigins)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	var verified *validator.VerifiedProviderAttemptMeasurement
 	result.Attempts, verified, err = attempts.ReadBounded(ctx, &census.Artifact, remaining)

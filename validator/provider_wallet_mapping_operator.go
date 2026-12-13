@@ -14,7 +14,7 @@ import (
 )
 
 // The header the operator's api reads the operator secret from.
-const walletHistoryOperatorSecretHeader = "X-UR-Operator-Secret"
+const operatorSecretHeader = "X-UR-Operator-Secret"
 
 // A copy of the reader that reads as the operator's monitor: every request to
 // the reader's own api origin carries secret. Nothing else gets it, since the
@@ -24,7 +24,7 @@ func (self *HttpWalletMappingReader) WithOperatorSecret(secret string) (*HttpWal
 	if self == nil || self.client == nil {
 		return nil, errors.New("wallet mapping reader is unavailable")
 	}
-	if !walletHistoryOperatorSecretValid(secret) {
+	if !operatorSecretValid(secret) {
 		return nil, errors.New("operator secret is empty or is not a header value")
 	}
 	origin, err := self.operatorSecretOrigin()
@@ -33,7 +33,7 @@ func (self *HttpWalletMappingReader) WithOperatorSecret(secret string) (*HttpWal
 	}
 	reader := *self
 	client := *self.client
-	client.Transport = &walletHistoryOperatorTransport{base: self.client.Transport, scheme: origin.Scheme, host: origin.Host, secret: secret}
+	client.Transport = &operatorSecretTransport{base: self.client.Transport, scheme: origin.Scheme, host: origin.Host, secret: secret}
 	reader.client = &client
 	return &reader, nil
 }
@@ -54,17 +54,56 @@ func (self *HttpWalletMappingReader) operatorSecretOrigin() (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
+	return origin, operatorSecretOriginAllowed(origin)
+}
+
+// Whether origin may be sent the operator secret: over https, or to a
+// loopback api address.
+func operatorSecretOriginAllowed(origin *url.URL) error {
+	if origin == nil || origin.Host == "" {
+		return errors.New("operator secret needs an api origin")
+	}
 	if !strings.EqualFold(origin.Scheme, "https") {
 		address := net.ParseIP(origin.Hostname())
 		if !strings.EqualFold(origin.Scheme, "http") || address == nil || !address.IsLoopback() {
-			return nil, errors.New("operator secret is sent over https only, or to a loopback api address")
+			return errors.New("operator secret is sent over https only, or to a loopback api address")
 		}
 	}
-	return origin, nil
+	return nil
+}
+
+// The key comparing an origin with the configured ones: its scheme and host,
+// lowercase.
+func operatorSecretOriginKey(origin *url.URL) string {
+	return strings.ToLower(origin.Scheme) + "://" + strings.ToLower(origin.Host)
+}
+
+// The configured origins that may be sent the operator secret: at least one,
+// each a bare origin, allowed (operatorSecretOriginAllowed), and named once.
+func operatorSecretOrigins(origins []string) (map[string]bool, error) {
+	if len(origins) == 0 || 16 < len(origins) {
+		return nil, errors.New("operator secret origins are absent or too many")
+	}
+	configured := make(map[string]bool, len(origins))
+	for _, value := range origins {
+		origin, err := url.Parse(value)
+		if err != nil || origin.User != nil || origin.Opaque != "" || origin.Path != "" && origin.Path != "/" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+			return nil, errors.New("an operator secret origin is not a bare api origin")
+		}
+		if err := operatorSecretOriginAllowed(origin); err != nil {
+			return nil, err
+		}
+		key := operatorSecretOriginKey(origin)
+		if configured[key] {
+			return nil, errors.New("an operator secret origin is named twice")
+		}
+		configured[key] = true
+	}
+	return configured, nil
 }
 
 // A secret is one line of visible ASCII, as the api compares it.
-func walletHistoryOperatorSecretValid(secret string) bool {
+func operatorSecretValid(secret string) bool {
 	if secret == "" || 4096 < len(secret) {
 		return false
 	}
@@ -77,7 +116,7 @@ func walletHistoryOperatorSecretValid(secret string) bool {
 }
 
 // Adds the operator secret to requests for one api origin.
-type walletHistoryOperatorTransport struct {
+type operatorSecretTransport struct {
 	base   http.RoundTripper
 	scheme string
 	host   string
@@ -85,7 +124,7 @@ type walletHistoryOperatorTransport struct {
 }
 
 // See http.RoundTripper. The request is cloned before its headers change.
-func (self *walletHistoryOperatorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+func (self *operatorSecretTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	base := self.base
 	if base == nil {
 		base = http.DefaultTransport
@@ -94,12 +133,12 @@ func (self *walletHistoryOperatorTransport) RoundTrip(r *http.Request) (*http.Re
 		return base.RoundTrip(r)
 	}
 	clone := r.Clone(r.Context())
-	clone.Header.Set(walletHistoryOperatorSecretHeader, self.secret)
+	clone.Header.Set(operatorSecretHeader, self.secret)
 	return base.RoundTrip(clone)
 }
 
 // Closes the base transport's idle connections, as http.Client asks.
-func (self *walletHistoryOperatorTransport) CloseIdleConnections() {
+func (self *operatorSecretTransport) CloseIdleConnections() {
 	if closer, ok := self.base.(interface{ CloseIdleConnections() }); ok {
 		closer.CloseIdleConnections()
 	}

@@ -133,7 +133,7 @@ func TestWalletMappingOperatorSecretRefusals(t *testing.T) {
 		}
 	}
 	seen := map[string]string{}
-	transport := &walletHistoryOperatorTransport{
+	transport := &operatorSecretTransport{
 		base: committedHttpTestTransport(func(r *http.Request) (*http.Response, error) {
 			seen[r.URL.Scheme+"://"+r.URL.Host] = r.Header.Get("X-UR-Operator-Secret")
 			return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody, Request: r}, nil
