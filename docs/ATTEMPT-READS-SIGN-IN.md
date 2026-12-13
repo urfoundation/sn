@@ -58,7 +58,8 @@ credential. Once the reads close, every restart would stop at 401.
 A new stage, **API sign-in**, runs between "server-key history" and "disk and
 intent history", so the release has 7 stages. It signs in each operator whose
 api is a replica origin: the first configured operator, or the first two. The
-replay reads no other operator. For each one, the stage:
+replay reads no other operator. It signs them in at once, as their runtimes
+do. For each one, the stage:
 
 1. Opens the operator's api session, as its runtime does.
 2. Signs in with the operator's own files, as the runtime would:
@@ -73,18 +74,17 @@ replay reads no other operator. For each one, the stage:
    identity for its origin.
 4. Mints the first class token, and waits for the answer.
 
-The stage passes when every origin operator holds a bearer and a class token.
-The replay's reads and heads then carry both.
+When every origin operator holds a bearer and a class token, the replay's
+reads and heads carry both.
 
 | Sign-in outcome | Production | Elsewhere |
 |---|---|---|
-| A bearer and a class token | Passes. | Passes. |
-| The class mint answers 404: this api has no validator class, so its reads are still open | Passes. That api's reads go without the class, as today. | Same. |
-| The api is unavailable: registration or refresh unavailable, the mint answers 5xx, a timeout or a transport error | The stage fails retryably, reports `startup_api_sign_in_unavailable`, and retries every `poll_seconds`. | The startup fails. |
-| The sign-in needs the operator: missing or rejected sign-in, revoked client, refused registration, or the mint answers another 4xx | See the question below. | The startup fails, as `startReleaseOperator` does today. |
+| A bearer and a class token | The replay reads that origin with both. | Same. |
+| The class mint answers 404: this api has no validator class, so its reads are still open | The replay reads that origin without the class, as today. | Same. |
+| The sign-in doesn't complete: registration or refresh unavailable or timed out, missing or rejected sign-in, revoked client, refused registration, or no class token | See the question below. | The startup fails, as `startReleaseOperator` does today. |
 | A local custody error | The startup fails, as today. | Same. |
 
-The startup identities stay installed through stage 5, including its retries.
+The startup identities stay installed through stage 6, including its retries.
 They are removed just before the operator runtimes start, because a host with
 two installed identities gets neither.
 
@@ -106,37 +106,44 @@ Two transport rules change:
   since 2026-11-24. An older server, or a test fixture without the mint, keeps
   its reads open.
 
-### Question: a sign-in that needs the operator
+### Question: a sign-in that doesn't complete
 
 Today, production keeps native liabilities apart from the api session:
 "Production owns local evidence and native liabilities independently of an
 operator's live API session. Only the authenticated session enables new work"
 (`production_operator_authentication.go`).
 
-If an operator's sign-in is rejected or revoked, that operator is latched. The
-validator still starts, and follows its signed native intents to their outcome
-(`TestProductionAuthenticationRunReleaseInvalidApiKeepsObservation`). Once the
-reads close, the startup replay can't read that operator's origin.
+An operator whose refresh times out keeps polling; one whose sign-in is
+rejected or revoked is latched. Either way the validator still starts and
+follows its signed native intents to their outcome. Two tests pin this:
 
-- **(A) Wait.** The stage retries until the operator writes a fresh sign-in.
-  The validator stays before "native retained owner" until then, so a signed
-  weight intent goes unobserved. No new work could run either way.
-- **(B) Replay locally (recommended).** The stage passes without that
-  operator's identity:
+- `TestProductionAuthenticationRunReleaseRefreshTimeoutKeepsObservation`;
+- `TestProductionAuthenticationRunReleaseInvalidApiKeepsObservation`.
+
+Once the reads close, the startup replay can't read the origin of an operator
+that isn't signed in.
+
+- **(A) Wait.** The stage retries every `poll_seconds`, reporting
+  `startup_api_sign_in_unavailable`, until the sign-in completes. Until then
+  the validator stays before "native retained owner", so a signed weight
+  intent goes unobserved. No new work could run either way.
+- **(B) Replay locally (recommended, built).** The stage passes without that
+  operator's credentials:
   - The replay admits every retained unit from the validator's own local
     bytes, as it already does for epochs past the retention and for a
     retained provisional startup.
   - The startup reports `startup_replay_local`.
-  - The sign-in error passes to the runtime, which latches the operator, as
-    today.
+  - The sign-in's outcome passes to the runtime as its first attempt. The
+    runtime polls or latches exactly as today, and keeps retrying until a
+    credential exists.
 
   Only the restart's check that the origins still serve their public copies is
   skipped, until a restart that signs in.
 
 **Recommendation: (B).** It keeps the startup independent of the api session,
-which today's design and tests pin. The local admission it relies on already
-ships for older epochs. Plain unavailability still waits in both options, as
-the reads already do today when the api is down.
+which today's design and the two tests above pin. The local admission it
+relies on already ships for older epochs. (A) is a small change from (B): the
+stage would return a retryable error instead of passing.
 
 ### Tests
 
@@ -147,12 +154,17 @@ the reads already do today when the api is down.
   same.
 - The startup progress has 7 stages; "disk and intent history" becomes
   stage 6.
+- The production authentication tests keep their meaning under (B):
+  - a timed-out refresh still reaches native observation;
+  - an invalid or rejected sign-in still latches only its operator.
+
+  The origins are signed in at once, because one test holds both refreshes
+  open together.
 - New tests check that:
-  - the replay's first read carries the bearer and class token;
-  - an unavailable sign-in retries the stage;
+  - a signed-in identity's required reads carry the bearer and class token;
   - a 404 from the mint leaves the reads open;
-  - a refused sign-in replays locally and latches the operator (B);
-  - the runtime adopts the session, and each run refreshes once.
+  - a missing credential is retryable;
+  - the runtime adopts the session, and its first sign-in is the startup's.
 
 ## 2. The other readers
 

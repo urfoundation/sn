@@ -85,6 +85,8 @@ type releaseAttemptState struct {
 	ledger       *AttemptLedger
 	store        *ProofStore
 	uploadSource *releaseAttemptUploadSourceV2
+	// the startup's sign-in of an origin operator, which its runtime takes
+	startupSignIn *releaseStartupSignIn
 }
 
 // Release clients consume provisioned keys only, with their original raw or
@@ -174,6 +176,11 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 		return siblingCancellation, false
 	}
 	if err == context.DeadlineExceeded {
+		return true, true
+	}
+	// A required read had no class token or bearer yet: the mint and the
+	// runtime's sign-in are retried, so a later read may carry them.
+	if err == errValidatorAPICredentialMissing {
 		return true, true
 	}
 	if err == net.ErrClosed || err == syscall.ECONNRESET || err == syscall.ECONNREFUSED || err == syscall.EPIPE || err == syscall.ETIMEDOUT {
@@ -613,23 +620,22 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 	if err != nil {
 		return nil, fmt.Errorf("no_id %d artifact reader: %w", op.NoID, err)
 	}
-	strategySettings := connect.DefaultClientStrategySettings()
-	// Processed ClientKey replies wait for a shared chain observation. Match
-	// provider registration budgets while retaining each trail's own context.
-	strategySettings.RequestTimeout = 120 * time.Second
-	strategySettings.ConnectTimeout = 45 * time.Second
-	if apiURL, err := url.Parse(op.APIURL); err == nil && apiURL.Scheme == "http" {
-		if address := net.ParseIP(apiURL.Hostname()); address != nil && address.IsLoopback() {
-			// Local control requests need one budget, without resilient route splits.
-			strategySettings.EnableResilient = false
-		}
+	// An origin operator's runtime adopts the session the startup signed in
+	// before its replay, and takes that sign-in as its first.
+	strategy, api, signedIn := attemptState.startupSignIn.take(op.NoID)
+	if api == nil {
+		strategy, api = newReleaseOperatorAPI(ctx, op)
 	}
-	strategy := connect.NewClientStrategy(ctx, strategySettings)
-	api := sdk.NewApi(ctx, strategy, op.APIURL)
 	if isOwnerRecycleProductionConfig(cfg) {
-		return newProductionReleaseOperator(ctx, cfg, op, epochFn, attemptResolver, attemptState, seed, privateKey, artifactReader, seedAttemptInterval, strategy, api)
+		return newProductionReleaseOperator(ctx, cfg, op, epochFn, attemptResolver, attemptState, seed, privateKey, artifactReader, seedAttemptInterval, strategy, api, signedIn)
 	}
-	byClientJWT, clientID, err := clientauth.LoadOrCreateClientJwt(ctx, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d release-1.0", cfg.ValidatorID, op.NoID))
+	var byClientJWT string
+	var clientID connect.Id
+	if signedIn != nil && signedIn.token != "" {
+		byClientJWT, clientID = signedIn.token, signedIn.clientID
+	} else {
+		byClientJWT, clientID, err = clientauth.LoadOrCreateClientJwt(ctx, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d release-1.0", cfg.ValidatorID, op.NoID))
+	}
 	if err != nil {
 		closeErr := api.CloseAndWait(context.Background())
 		strategy.Close()
@@ -1105,6 +1111,30 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 			verified.enableRecord(cfg.StateDir, hotkey, authority, os.Stderr)
 		}
 	}
+	// The replay reads the attempt objects at the origins, which answer only
+	// signed-in validators once their reads close (owner decisions 51 and 55,
+	// 2026-12-12; docs/ATTEMPT-READS-SIGN-IN.md §1). Each origin operator's
+	// session signs in here, and passes to its runtime after the replay.
+	signIns := map[uint64]*releaseStartupSignIn{}
+	defer func() {
+		for _, signIn := range signIns {
+			returnErr = errors.Join(returnErr, signIn.close())
+		}
+	}()
+	var replayLocal bool
+	var replayLocalNoID uint64
+	if err := startupStage("API sign-in", func(attempt context.Context) error {
+		var err error
+		replayLocal, replayLocalNoID, err = signInReleaseStartupOrigins(ctx, attempt, cfg, origins, activationInputs, signIns)
+		return err
+	}); err != nil {
+		return fmt.Errorf("release V2 api sign-in startup: %w", err)
+	}
+	if replayLocal {
+		// An origin's sign-in needs the operator: the replay admits local
+		// bytes, and that operator's runtime latches as before.
+		releaseDiagnostic(ctx, "startup", "startup_replay_local", 0, false, 0, releaseDiagnosticFacts{operatorId: replayLocalNoID, operatorKnown: true, cause: releaseDiagnosticHardError})
+	}
 	var disk *releaseEvidenceV2DiskState
 	defer func() {
 		cancel()
@@ -1127,13 +1157,21 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		if err != nil {
 			return fmt.Errorf("release V2 disk startup: %w", err)
 		}
-		runtimeV2, err = newReleaseRuntimeV2(attempt, cfg, chain, native, hotkey, activationInputs, serverKeys, origins, disk)
+		runtimeV2, err = newReleaseRuntimeV2(withReleaseStartupLocalReplay(attempt, replayLocal), cfg, chain, native, hotkey, activationInputs, serverKeys, origins, disk)
 		if err != nil {
 			return errors.Join(err, disk.close())
 		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("release V2 semantic startup: %w", err)
+	}
+	// A host with two installed identities gets neither, so the startup's go
+	// before the runtimes install theirs; each session passes to its runtime.
+	for noID, signIn := range signIns {
+		signIn.removeIdentity()
+		if state := disk.states[noID]; state != nil {
+			state.startupSignIn = signIn
+		}
 	}
 	if err := verified.flush(); err != nil {
 		fmt.Fprintf(os.Stderr, "validator: startup verified progress record not written: %v\n", err)

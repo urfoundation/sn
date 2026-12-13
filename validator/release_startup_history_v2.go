@@ -80,6 +80,9 @@ type releaseEvidenceV2StartupHistory struct {
 	// epoch past the attempt object retention before it (pastRetention) is
 	// admitted from its local bytes, never replayed at the origins
 	retentionEpoch uint64
+	// an origin operator's startup sign-in needs the operator, so no origin
+	// is read and every unit is admitted from its local bytes
+	signInLocal bool
 }
 
 // Replica origins are configured operator API origins, in configured order.
@@ -305,8 +308,9 @@ func (self *releaseEvidenceV2StartupHistory) replayOrdinary(ctx context.Context,
 	if err := matchReleaseEvidenceV2StartupPrior(input.Stats, cursor.prior); err != nil {
 		return err
 	}
-	// past the attempt object retention the origins' copies may be deleted
-	local := self.retainedStartup || self.pastRetention(input.SettlementEpoch)
+	// past the attempt object retention the origins' copies may be deleted,
+	// and an origin whose sign-in needs the operator can't be read
+	local := self.retainedStartup || self.signInLocal || self.pastRetention(input.SettlementEpoch)
 	replicas := self.replicas()
 	if local {
 		replicas = 1
@@ -387,8 +391,9 @@ func (self *releaseEvidenceV2StartupHistory) replayTerminal(ctx context.Context,
 		}
 	}
 	var contexts map[uint64]AttemptCutV2Context
-	// past the attempt object retention the origins' copies may be deleted
-	local := self.retainedStartup || self.pastRetention(closure.Epoch)
+	// past the attempt object retention the origins' copies may be deleted,
+	// and an origin whose sign-in needs the operator can't be read
+	local := self.retainedStartup || self.signInLocal || self.pastRetention(closure.Epoch)
 	replicas := self.replicas()
 	if local {
 		replicas = 1
@@ -573,6 +578,7 @@ func readReleaseEvidenceV2StartupHistoryWithRuntime(ctx context.Context, cfg *Re
 		}
 	}
 	owned.retainedStartup = provisionalRetainedStartupHistory(inputs)
+	owned.signInLocal = releaseStartupLocalReplay(ctx)
 	if owned.cfg.historyAdoptionV2 != nil && (owned.retainedStartup || owned.cfg.ProvisionalDeferClosedNativeInput) {
 		return nil, errors.New("strict history adoption cannot reuse provisional activation or source audits")
 	}

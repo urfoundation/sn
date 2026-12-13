@@ -494,6 +494,16 @@ the class was gained, and `code=validator_class_unavailable` that it was not;
 requests are limited as they were before the class existed. Measurement
 traffic through providers is carried like any network's.
 
+The operator's server keeps the validator's evidence, and once it closes
+reading that evidence to everyone else, only its admitted validators may read
+it. So a restart signs in to each operator that keeps the evidence before it
+replays its history (the startup stage `API sign-in`). If a sign-in doesn't
+complete, the restart replays its own retained copies instead, and a
+`validator diagnostic:` line with `code=startup_replay_local` says so. The
+operator's sign-in then keeps retrying as before; if it needs you,
+`network_sign_in_rejected` or `authentication_recovery_required` says what to
+do.
+
 The validator's measurement traffic is paid from its network's data balance,
 and an admitted validator gets a data grant for it. When the validator gains
 its class token, the operator grants the network it signed in with 350 GiB,

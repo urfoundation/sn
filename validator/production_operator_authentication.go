@@ -168,7 +168,9 @@ func productionAuthenticationAttemptContext(ctx context.Context) (context.Contex
 
 // All evidence owners below are real, and their constructors are local. A
 // credential getter never exposes the temporary network bootstrap credential.
-func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op OperatorConfig, epochFn func() uint64, resolver AttemptBoundaryResolver, state *releaseAttemptState, seed []byte, key ed25519.PrivateKey, artifacts *HTTPArtifactReader, seedInterval time.Duration, strategy *connect.ClientStrategy, api *sdk.Api) (_ *releaseOperatorRuntime, returnErr error) {
+// signedIn, when the startup signed this operator in before its replay, is
+// the session's first sign-in result, handled as the worker's own.
+func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op OperatorConfig, epochFn func() uint64, resolver AttemptBoundaryResolver, state *releaseAttemptState, seed []byte, key ed25519.PrivateKey, artifacts *HTTPArtifactReader, seedInterval time.Duration, strategy *connect.ClientStrategy, api *sdk.Api, signedIn *releaseStartupSignInResult) (_ *releaseOperatorRuntime, returnErr error) {
 	owner := &productionOperatorAuthentication{admitted: make(chan struct{})}
 	owner.trailContext, owner.cancelTrails = context.WithCancel(ctx)
 	var durableCredential atomic.Value
@@ -240,13 +242,21 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 	owner.run = func(service context.Context) error {
 		var token string
 		var clientId connect.Id
+		first := signedIn
 		for {
-			// One operation owns a finite 300s ceiling. A later poll replays
-			// only the same durable request; service lifetime is independent.
-			attempt, cancel := productionAuthenticationAttemptContext(service)
 			var err error
-			token, clientId, err = clientauth.LoadOrRegisterClientJwt(attempt, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, op.AllowClientRegistration)
-			cancel()
+			if first != nil && (first.token != "" || first.failure != nil) {
+				// the startup's sign-in of this session, before its replay
+				token, clientId, err = first.token, first.clientID, first.failure
+				first = nil
+			} else {
+				first = nil
+				// One operation owns a finite 300s ceiling. A later poll replays
+				// only the same durable request; service lifetime is independent.
+				attempt, cancel := productionAuthenticationAttemptContext(service)
+				token, clientId, err = clientauth.LoadOrRegisterClientJwt(attempt, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, op.AllowClientRegistration)
+				cancel()
+			}
 			if err == nil {
 				break
 			}
