@@ -145,6 +145,9 @@ which today's design and the two tests above pin. The local admission it
 relies on already ships for older epochs. (A) is a small change from (B): the
 stage would return a retryable error instead of passing.
 
+**Decided: (B).** Owner decision 57 (2026-12-12): "Replay locally, continue
+(Recommended)". The built option stands.
+
 ### Tests
 
 - Fixtures that don't serve `POST /sn/validator-class` get 404, so their
@@ -176,19 +179,26 @@ These must sign in, or send the operator secret, before the reads close
   handover, that gap is the time to the workers' start.
 - **The startup replay.** §1.
 - **Managed consent recovery** (`release_evidence_consent_recovery_managed_v2.go`).
-  Its core replay reads within the retention with no credential. It holds the
-  operator's client key and sign-in files, so it should sign in with §1's
-  helper before that replay. The refresh it now makes lazily, on its first
-  metadata write, would then come first.
+  Built on this branch. Its core replay reads within the retention, so it now
+  signs in before that replay:
+  - it refreshes the existing normal client, never creating one;
+  - it installs the validator's api identity;
+  - it waits for the class mint.
+
+  It used to refresh lazily, on its first metadata write. A held class token,
+  or an api with no validator class, lets the replay read. Anything else stops
+  the recovery with that error.
 - **`admit-committed`.** It opens no signing key, by design, so it can't mint a
-  class token. See §3.
+  class token. Built on this branch; see §3.
 - **The sn mainnet monitor's economic conservation.** It reads provider
   originals through `validator.NewProviderAttemptAuthoritySource`
-  (`mainnet/economic_conservation_provider_originals.go`) with no credential.
-  It is the operator's own, so it should send the operator secret, and only to
-  its configured origins, as its wallet-history reads have done since decision
-  53 (`wallet_operator_secret`). It isn't a validator release, so it can land on
-  sn main before step 2.
+  (`mainnet/economic_conservation_provider_originals.go`). Built on branch
+  `privacy/monitor-attempt-secret-1212`, for sn main before step 2, which this
+  branch is stacked on:
+  - `ProviderAttemptAuthoritySource.WithOperatorSecret` sends the secret with
+    the attempt reads of the configured origins only;
+  - the monitor's policy names `attempt_operator_secret`, a private file as
+    `wallet_operator_secret` does, and `attempt_operator_origins`.
 
 The runbook's step 2 check, zero anonymous reads served over 7 days, catches
 any reader this list misses.
@@ -262,12 +272,24 @@ Choose (1) if old roles must keep passing with the full check, and the gate
 can run every 8 epochs. Choose (2) if they must pass in any case, for example
 for the planned in-place configuration renewal.
 
+**Decided: (3).** Owner decision 58 (2026-12-12): "Young roles only
+(Recommended)". The gate keeps the full replay. It refuses a role whose
+activation is past the 8-epoch window, before reading any origin:
+`ErrProductionBootstrapCommittedPastRetention`, which names the operator, its
+activation epoch and the current epoch, and points to a new home. Rotations
+still pass.
+
 ### Credentials (any option)
 
-The gate opens no signing key, so it should send the operator secret. It is
-the operator's own tool, on the operator's own hosts. It should read the secret
-from a protected file named in its approval, and send it only to the two
-configured origins.
+The gate opens no signing key, so it sends the operator secret (decision 58).
+It is the operator's own tool, on the operator's own hosts.
+
+Built: `sn-mainnet activate-validators admit-committed --operator-secret
+<file>` reads the secret from a file of the gate's own user (root): a regular
+file with one link and mode 0600 or narrower, holding one line. The capture
+sends it only with the attempt reads of the configured operator origins
+(`ReleaseEvidenceV2CaptureOptions.OperatorSecret`). Without the flag the gate
+reads as before, which works until the reads close.
 
 That secret also opens the proof indexes' originals, so the file must be
 readable only by the gate's user. Granting it narrower scope would need a
