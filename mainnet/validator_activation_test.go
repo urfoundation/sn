@@ -72,6 +72,7 @@ func newValidatorActivationFixtureWithNativeScope(t *testing.T, mutate func(*typ
 // A further native profile is selected before approval and permanent custody.
 func newValidatorActivationFixtureWithNativeCensus(t *testing.T, mutate func(*types.Metadata), configureApproval func(*bootstrapChainValidatorFixture), configureCensus func(*rootRpcFixture, *subnetCensusPolicy)) *validatorActivationFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	chain := newBootstrapChainReadinessFixtureWithCensus(t, func(census *rootRpcFixture, policy *subnetCensusPolicy) {
 		metadata, encoded, hash := economicEmissionTestMetadata(t, mutate)
 		census.metadata, census.metadataHex, census.policy.RuntimeMetadataHash = metadata, encoded, hash
@@ -93,6 +94,7 @@ func newValidatorActivationFixtureWithNativeCensus(t *testing.T, mutate func(*ty
 // selected legacy or passive root policy.
 func newValidatorActivationFixtureForChain(t *testing.T, chain *bootstrapChainFixture) *validatorActivationFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	directory := filepath.Dir(chain.path)
 	hostRoot := filepath.Dir(directory)
 	if err := os.Chmod(hostRoot, 0755); err != nil {

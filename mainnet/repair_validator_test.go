@@ -59,6 +59,7 @@ func repairValidatorTestWrite(t testing.TB, path string, raw []byte, mode os.Fil
 // Test identities and approvals are independent of production launch authority.
 func newRepairValidatorFixture(t *testing.T) *repairValidatorFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	directory := t.TempDir()
 	if err := os.Chmod(directory, 0700); err != nil {
 		t.Fatal(err)
