@@ -88,7 +88,7 @@ func observeValidatorActivationCommitted(ctx context.Context, store *validatorAc
 	if len(record.CommittedCheckpoints) == 2 && record.CommittedCheckpoints[index] != nil {
 		previous = &record.CommittedCheckpoints[index].Proof
 	}
-	proof, err := validator.ObserveProductionBootstrapCommittedPrefix(ctx, file.Path, raw, observed, approved, previous, store.approval.Plan.Units[index].Unit.Uid, root)
+	proof, err := validator.ObserveProductionBootstrapCommittedPrefix(ctx, file.Path, raw, observed, approved, previous, store.approval.Plan.Units[index].Unit.Uid, root, store.operatorSecret)
 	if err != nil {
 		return nil, err
 	}
