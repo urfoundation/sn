@@ -68,14 +68,21 @@ type releaseOperatorRuntime struct {
 	attemptSource  *releaseAttemptUploadSourceV2
 	attemptLedger  *AttemptLedger
 	authentication *productionOperatorAuthentication
-	// installed only when the workers start (releaseOperatorAPIIdentity)
+	// installed only while its session is authenticated
+	// (releaseOperatorAPIIdentity)
 	apiIdentity *releaseOperatorAPIIdentity
+	// removes the startup's identity for this operator, when there is one
+	removeStartupIdentity func()
 }
 
-// An operator runtime's api identity. The startup's own identity serves every
-// read the startup makes, through "native retained owner", so the runtime's is
-// installed only when the workers start, once the startup's is removed: a host
-// with two installed identities gets neither (validatorAPIIdentityOf).
+// An operator runtime's api identity. An identity serves only while its
+// session is authenticated: the startup's own serves every read the startup
+// makes, through "native retained owner", and the runtime's replaces it once
+// the workers start and the runtime's session is admitted (at once outside
+// production; when owner.run admits it in production). The startup's is
+// removed first, since a host with two installed identities gets neither
+// (validatorAPIIdentityOf). A session that is never admitted installs none,
+// so its api is read as before, without credentials.
 type releaseOperatorAPIIdentity struct {
 	origin    string
 	identity  *validatorAPIIdentity
@@ -793,6 +800,10 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 	}
 	// while it holds a rate class token, every api request carries it and the
 	// bearer, once the workers start (releaseOperatorAPIIdentity)
+	var removeStartupIdentity func()
+	if signedIn != nil {
+		removeStartupIdentity = signedIn.removeIdentity
+	}
 	validatorIdentity, err := newReleaseValidatorAPIIdentity(ctx, op, func() string {
 		if cancelled.Load() || ctx.Err() != nil {
 			return ""
@@ -809,14 +820,15 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 		return closeWithIdentity()
 	}
 	return &releaseOperatorRuntime{
-		measurement:   measurement,
-		attemptUpload: upload,
-		attemptSource: attemptState.uploadSource,
-		attemptLedger: ledger,
-		stats:         stats,
-		engine:        engine,
-		close:         newReleaseOperatorClose(stats, op.StateDir, closeResources),
-		apiIdentity:   apiIdentity,
+		measurement:           measurement,
+		attemptUpload:         upload,
+		attemptSource:         attemptState.uploadSource,
+		attemptLedger:         ledger,
+		stats:                 stats,
+		engine:                engine,
+		close:                 newReleaseOperatorClose(stats, op.StateDir, closeResources),
+		apiIdentity:           apiIdentity,
+		removeStartupIdentity: removeStartupIdentity,
 	}, nil
 }
 
@@ -1310,12 +1322,16 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	if err != nil {
 		return fmt.Errorf("settlement v2 ledger audit startup: %w", err)
 	}
-	// The workers start now, so the startup's identities give way to the
-	// runtimes'; a host with two installed identities gets neither.
-	for _, signIn := range signIns {
-		signIn.removeIdentity()
-	}
+	// The workers start now. A runtime whose session is already admitted
+	// (outside production) takes over from the startup's identity at once; a
+	// production runtime does when owner.run admits its session.
 	for _, runtime := range runtimes {
+		if runtime.authentication != nil {
+			continue
+		}
+		if runtime.removeStartupIdentity != nil {
+			runtime.removeStartupIdentity()
+		}
 		if err := runtime.apiIdentity.install(); err != nil {
 			return err
 		}

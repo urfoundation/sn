@@ -51,6 +51,9 @@ type releaseStartupSignInResult struct {
 	// operator: the runtime handles it as its own first attempt, so it polls
 	// or latches as before
 	failure error
+	// removes the startup identity, once the runtime's own takes over or its
+	// session is lost
+	removeIdentity func()
 }
 
 // One origin operator's startup sign-in. The startup owns its session until
@@ -60,7 +63,9 @@ type releaseStartupSignIn struct {
 	strategy *connect.ClientStrategy
 	api      *sdk.Api
 	result   releaseStartupSignInResult
-	// the installed startup identity; nil once removed
+	// the installed startup identity; nil once removed. The runtime removes
+	// it from its own goroutine (owner.run), so the lock guards it.
+	lock      sync.Mutex
 	identity  *validatorAPIIdentity
 	uninstall func()
 	// no class token: the mint was refused or failed (production)
@@ -76,21 +81,28 @@ func (self *releaseStartupSignIn) local() bool {
 
 // Removes the startup identity; the session stays for the runtime.
 func (self *releaseStartupSignIn) removeIdentity() {
-	if self != nil && self.uninstall != nil {
+	if self == nil {
+		return
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if self.uninstall != nil {
 		self.uninstall()
 		self.uninstall, self.identity = nil, nil
 	}
 }
 
 // The session and result, once, for the operator's runtime; nil when there
-// is none for noID. The startup identity stays installed until the workers
-// start (removeIdentity), since startup reads follow the runtimes' creation.
+// is none for noID. The startup identity stays installed, since startup reads
+// follow the runtimes' creation, until the runtime's own identity takes over
+// (releaseStartupSignInResult.removeIdentity).
 func (self *releaseStartupSignIn) take(noID uint64) (*connect.ClientStrategy, *sdk.Api, *releaseStartupSignInResult) {
 	if self == nil || self.taken || self.noID != noID {
 		return nil, nil, nil
 	}
 	self.taken = true
 	result := self.result
+	result.removeIdentity = self.removeIdentity
 	return self.strategy, self.api, &result
 }
 

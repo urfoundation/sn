@@ -84,9 +84,18 @@ reads and heads carry both.
 | The sign-in doesn't complete: registration or refresh unavailable or timed out, missing or rejected sign-in, revoked client, refused registration, or no class token | See the question below. | The startup fails, as `startReleaseOperator` does today. |
 | A local custody error | The startup fails, as today. | Same. |
 
-The startup identities stay installed through stage 6, including its retries.
-They are removed just before the operator runtimes start, because a host with
-two installed identities gets neither.
+An identity serves only while its session is signed in:
+
+- The startup identities serve every read the startup makes, through "native
+  retained owner", whose steerer re-verifies the retained signed intent at the
+  origins.
+- A runtime's own identity replaces the startup's once that runtime's session
+  is admitted. Outside production that happens when the workers start; in
+  production, when `owner.run` admits the session.
+- The startup's is always removed first, because a host with two installed
+  identities gets neither.
+- A session that is never admitted installs no identity, and its api is read
+  as before, without credentials.
 
 The session itself passes to that operator's runtime. The runtime adopts the
 strategy and the api. The startup's result is its first sign-in, so it makes no
@@ -132,6 +141,10 @@ that isn't signed in.
   - The replay admits every retained unit from the validator's own local
     bytes, as it already does for epochs past the retention and for a
     retained provisional startup.
+  - The steerer admits the retained intents the same way. It checks their
+    artifact and envelope hashes, source commitment and prepared hotkey, and
+    replays nothing at the origins. It remembers none of them as completely
+    verified, and the head EMA restore reads them the same way.
   - The startup reports `startup_replay_local`.
   - The sign-in's outcome passes to the runtime as its first attempt. The
     runtime polls or latches exactly as today, and keeps retrying until a
