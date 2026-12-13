@@ -300,11 +300,14 @@ func TestPayoutRosterInboxContinuesAfterFailureAndKeepsUnpublished(t *testing.T)
 
 // Only digest-pinned regular requests can enter execution. Invalid filenames
 // are ignored, and mismatched bytes and symlink requests remain unexecuted.
+// The uppercase name differs from the mismatched one in more than case: on a
+// case-insensitive volume, macOS's default, the two would be one file under
+// the first name written.
 func TestPayoutRosterInboxRejectsUnreviewedNamesBytesAndLinks(t *testing.T) {
 	config := commandTestInbox(t)
 	commandTestWrite(t, filepath.Join(config.InboxDirectory, "unreviewed.json"), []byte("unreviewed"))
 	commandTestWrite(t, filepath.Join(config.InboxDirectory, strings.Repeat("A", 64)+".json"), []byte("uppercase"))
-	commandTestWrite(t, filepath.Join(config.InboxDirectory, strings.Repeat("a", 64)+".json"), []byte("mismatched"))
+	commandTestWrite(t, filepath.Join(config.InboxDirectory, strings.Repeat("c", 64)+".json"), []byte("mismatched"))
 	target := filepath.Join(commandTestDirectory(t), "target.json")
 	commandTestWrite(t, target, []byte("external"))
 	if err := os.Symlink(target, filepath.Join(config.InboxDirectory, strings.Repeat("b", 64)+".json")); err != nil {
