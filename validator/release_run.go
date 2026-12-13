@@ -68,6 +68,56 @@ type releaseOperatorRuntime struct {
 	attemptSource  *releaseAttemptUploadSourceV2
 	attemptLedger  *AttemptLedger
 	authentication *productionOperatorAuthentication
+	// installed only when the workers start (releaseOperatorAPIIdentity)
+	apiIdentity *releaseOperatorAPIIdentity
+}
+
+// An operator runtime's api identity. The startup's own identity serves every
+// read the startup makes, through "native retained owner", so the runtime's is
+// installed only when the workers start, once the startup's is removed: a host
+// with two installed identities gets neither (validatorAPIIdentityOf).
+type releaseOperatorAPIIdentity struct {
+	origin    string
+	identity  *validatorAPIIdentity
+	lock      sync.Mutex
+	uninstall func()
+	closed    bool
+}
+
+// Installs the identity for its api origin; once only.
+func (self *releaseOperatorAPIIdentity) install() error {
+	if self == nil {
+		return nil
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if self.closed || self.uninstall != nil {
+		return errors.New("operator api identity is closed or already installed")
+	}
+	uninstall, err := installValidatorAPIIdentity(self.origin, self.identity)
+	if err != nil {
+		return err
+	}
+	self.uninstall = uninstall
+	return nil
+}
+
+// Removes the identity, or ends its class tokens if it was never installed.
+func (self *releaseOperatorAPIIdentity) close() {
+	if self == nil {
+		return
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if self.closed {
+		return
+	}
+	self.closed = true
+	if self.uninstall != nil {
+		self.uninstall()
+	} else if self.identity != nil && self.identity.class != nil {
+		self.identity.class.close()
+	}
 }
 
 type releaseTrailRunner interface {
@@ -741,8 +791,9 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 			return key, true, nil
 		},
 	}
-	// while it holds a rate class token, every api request carries it and the bearer
-	uninstallIdentity, err := installReleaseValidatorAPIIdentity(ctx, op, func() string {
+	// while it holds a rate class token, every api request carries it and the
+	// bearer, once the workers start (releaseOperatorAPIIdentity)
+	validatorIdentity, err := newReleaseValidatorAPIIdentity(ctx, op, func() string {
 		if cancelled.Load() || ctx.Err() != nil {
 			return ""
 		}
@@ -751,9 +802,10 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 	if err != nil {
 		return nil, errors.Join(err, closeResources())
 	}
+	apiIdentity := &releaseOperatorAPIIdentity{origin: op.APIURL, identity: validatorIdentity}
 	closeWithIdentity := closeResources
 	closeResources = func() error {
-		uninstallIdentity()
+		apiIdentity.close()
 		return closeWithIdentity()
 	}
 	return &releaseOperatorRuntime{
@@ -764,6 +816,7 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 		stats:         stats,
 		engine:        engine,
 		close:         newReleaseOperatorClose(stats, op.StateDir, closeResources),
+		apiIdentity:   apiIdentity,
 	}, nil
 }
 
@@ -1165,10 +1218,10 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	}); err != nil {
 		return fmt.Errorf("release V2 semantic startup: %w", err)
 	}
-	// A host with two installed identities gets neither, so the startup's go
-	// before the runtimes install theirs; each session passes to its runtime.
+	// Each session passes to its runtime. The startup's identities keep
+	// serving every startup read, through "native retained owner"; the
+	// runtimes' replace them when the workers start.
 	for noID, signIn := range signIns {
-		signIn.removeIdentity()
 		if state := disk.states[noID]; state != nil {
 			state.startupSignIn = signIn
 		}
@@ -1256,6 +1309,16 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	ledgerAudit, err := newReleaseSettlementV2Audit(ctx, cfg, chain, runtimeV2.settlementV2Confirmed)
 	if err != nil {
 		return fmt.Errorf("settlement v2 ledger audit startup: %w", err)
+	}
+	// The workers start now, so the startup's identities give way to the
+	// runtimes'; a host with two installed identities gets neither.
+	for _, signIn := range signIns {
+		signIn.removeIdentity()
+	}
+	for _, runtime := range runtimes {
+		if err := runtime.apiIdentity.install(); err != nil {
+			return err
+		}
 	}
 	workersOwnResources = true
 	// Children earlier processes left go to a slow background sweep that

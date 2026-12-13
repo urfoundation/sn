@@ -262,15 +262,57 @@ func TestReleaseStartupSignsTheOriginInBeforeItsReplay(t *testing.T) {
 	if strategy, other, result := signIn.take(9); strategy != nil || other != nil || result != nil {
 		t.Fatal("the session was taken twice")
 	}
+	// The startup's identity serves every startup read until the workers
+	// start, after the runtime took the session.
+	if err := releaseStartupSignInTestRead(t, api.server.URL); err != nil {
+		t.Fatal(err)
+	}
+	if seen := api.lastRead(); seen.Get("Authorization") != "Bearer "+api.credential || seen.Get(protocol.ValidatorClassHeader) != "class-for-startup" {
+		t.Fatal("the startup's identity stopped serving reads at the handover")
+	}
+	signIn.removeIdentity()
 	if err := releaseStartupSignInTestRead(t, api.server.URL); err != nil {
 		t.Fatal(err)
 	}
 	if seen := api.lastRead(); seen.Get("Authorization") != "" || seen.Get(protocol.ValidatorClassHeader) != "" {
-		t.Fatal("the startup's identity outlived the handover")
+		t.Fatal("the startup's identity outlived its removal")
 	}
 	if api.refreshes.Load() != 1 {
 		t.Fatalf("the handover refreshed again: %d", api.refreshes.Load())
 	}
+}
+
+// A runtime's identity is installed once, when the workers start, and closed
+// with the runtime; one never installed only ends its class tokens.
+func TestReleaseOperatorAPIIdentityInstallsOnceAtWorkerStart(t *testing.T) {
+	t.Parallel()
+	api := newValidatorAPIIdentityTestAPI(t, 9, time.Now)
+	identity := &releaseOperatorAPIIdentity{origin: api.server.URL, identity: &validatorAPIIdentity{credential: func() string { return "client-jwt" }, class: validatorClassTestTokens(t, "class-live")}}
+	validatorAPIIdentityTestGet(t, api.server.URL+"/sn/artifact", "")
+	if seen := api.lastHeaders(); seen.Get(protocol.ValidatorClassHeader) != "" {
+		t.Fatal("a runtime identity served reads before the workers started")
+	}
+	if err := identity.install(); err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.install(); err == nil {
+		t.Fatal("a runtime identity was installed twice")
+	}
+	validatorAPIIdentityTestGet(t, api.server.URL+"/sn/artifact", "")
+	if seen := api.lastHeaders(); seen.Get("Authorization") != "Bearer client-jwt" || seen.Get(protocol.ValidatorClassHeader) != "class-live" {
+		t.Fatal("the installed runtime identity did not serve reads")
+	}
+	identity.close()
+	validatorAPIIdentityTestGet(t, api.server.URL+"/sn/artifact", "")
+	if seen := api.lastHeaders(); seen.Get(protocol.ValidatorClassHeader) != "" {
+		t.Fatal("a closed runtime identity still served reads")
+	}
+	if err := identity.install(); err == nil {
+		t.Fatal("a closed runtime identity was installed again")
+	}
+	never := &releaseOperatorAPIIdentity{origin: api.server.URL, identity: &validatorAPIIdentity{credential: func() string { return "client-jwt" }, class: validatorClassTestTokens(t, "class-live")}}
+	never.close()
+	never.close()
 }
 
 // The startup signs in only the configured operators whose apis are the

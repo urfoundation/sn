@@ -362,16 +362,18 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 		api.StartJwtRefresh()
 		return nil
 	}
-	// while it holds a rate class token, every api request carries it and the bearer
-	uninstallIdentity, err := installReleaseValidatorAPIIdentity(ctx, op, credential, state.uploadSource)
+	// while it holds a rate class token, every api request carries it and the
+	// bearer, once the workers start (releaseOperatorAPIIdentity)
+	validatorIdentity, err := newReleaseValidatorAPIIdentity(ctx, op, credential, state.uploadSource)
 	if err != nil {
 		return nil, err
 	}
+	apiIdentity := &releaseOperatorAPIIdentity{origin: op.APIURL, identity: validatorIdentity}
 	closeWithIdentity := closeResources
 	closeResources = func() error {
-		uninstallIdentity()
+		apiIdentity.close()
 		return closeWithIdentity()
 	}
 	transferred = true
-	return &releaseOperatorRuntime{measurement: measurement, stats: state.stats, engine: owner, close: newReleaseOperatorClose(state.stats, op.StateDir, closeResources), attemptUpload: upload, attemptSource: state.uploadSource, attemptLedger: state.ledger, authentication: owner}, nil
+	return &releaseOperatorRuntime{measurement: measurement, stats: state.stats, engine: owner, close: newReleaseOperatorClose(state.stats, op.StateDir, closeResources), attemptUpload: upload, attemptSource: state.uploadSource, attemptLedger: state.ledger, authentication: owner, apiIdentity: apiIdentity}, nil
 }

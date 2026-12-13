@@ -83,12 +83,12 @@ func (self *releaseStartupSignIn) removeIdentity() {
 }
 
 // The session and result, once, for the operator's runtime; nil when there
-// is none for noID.
+// is none for noID. The startup identity stays installed until the workers
+// start (removeIdentity), since startup reads follow the runtimes' creation.
 func (self *releaseStartupSignIn) take(noID uint64) (*connect.ClientStrategy, *sdk.Api, *releaseStartupSignInResult) {
 	if self == nil || self.taken || self.noID != noID {
 		return nil, nil, nil
 	}
-	self.removeIdentity()
 	self.taken = true
 	result := self.result
 	return self.strategy, self.api, &result
