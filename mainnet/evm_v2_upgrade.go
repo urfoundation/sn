@@ -26,6 +26,13 @@
 // against the chain as registerCtfPool will at execution, and requires the
 // operation to be ready before the first epoch starts and, once its call is
 // preflighted, the timelock to hold the value.
+//
+// The operator top-up upgrade (evm/src/STSettlement2TopUp.sol) replaces phase
+// C with STSettlement2TopUp, which keeps every phase C call and adds topUp and
+// topUpTarget; like phase C's, its call is upgradeToAndCall(implementation,
+// 0x). review requires the proxy to run phase C or an earlier top-up build,
+// and refuses a phase C or capture the flag artifact whose upgrade would
+// replace a running top-up implementation and drop topUp.
 package main
 
 import (
@@ -72,6 +79,11 @@ var upgradePhaseCFunctions = []string{"assignSurplus(uint256,uint256,uint256)", 
 // (CAPTURETHEFLAG.md §3.1). An artifact with phase C's functions and all five
 // of these is STSettlement2Ctf; one with only some of them is neither.
 var upgradeCtfFunctions = []string{"registerCtfPool(uint256,uint64,uint64)", "commitCtfCensus(uint256,uint256,bytes32)", "ctfCensus(uint256,uint256)", "ctfSettlementAt(uint256,uint256)", "ctfPoolId(uint256)"}
+
+// The operator top-up implementation's functions that phase C lacks
+// (evm/src/STSettlement2TopUp.sol). An artifact with phase C's functions and
+// both of these is STSettlement2TopUp; one with only one of them is neither.
+var upgradeTopUpFunctions = []string{"topUp(uint256,uint256,uint256)", "topUpTarget(uint256)"}
 
 // Operator n's CTF pool is vault2 pool 2^32 + n.
 var settlement2CtfPoolBase = new(big.Int).Lsh(common.Big1, 32)
@@ -124,26 +136,32 @@ func upgradeRefusal(reason string) error { return fmt.Errorf("%w: %s", errUpgrad
 
 // upgradeArtifact is the implementation's forge build: its creation code, its
 // runtime code with the UUPS __self immutable left zero, and that immutable's
-// offsets in the runtime code. ctf marks STSettlement2Ctf's.
+// offsets in the runtime code. ctf marks STSettlement2Ctf's, topUp
+// STSettlement2TopUp's.
 type upgradeArtifact struct {
 	abi      abi.ABI
 	creation []byte
 	runtime  []byte
 	self     []int
 	ctf      bool
+	topUp    bool
 }
 
 // kind names the implementation the artifact builds.
 func (self upgradeArtifact) kind() string {
-	if self.ctf {
+	switch {
+	case self.ctf:
 		return "capture the flag"
+	case self.topUp:
+		return "operator top-up"
 	}
 	return "phase C"
 }
 
-// loadUpgradeArtifact reads a forge artifact of STSettlement2PhaseC or of
-// STSettlement2Ctf: it must declare the phase C functions, and the second
-// also every capture the flag function, and exactly one immutable,
+// loadUpgradeArtifact reads a forge artifact of STSettlement2PhaseC, of
+// STSettlement2Ctf or of STSettlement2TopUp: it must declare the phase C
+// functions, the second also every capture the flag function and the third
+// both top-up functions, never both sets, and exactly one immutable,
 // UUPSUpgradeable's __self, a 32-byte word.
 func loadUpgradeArtifact(raw []byte) (upgradeArtifact, error) {
 	var result upgradeArtifact
@@ -188,6 +206,22 @@ func loadUpgradeArtifact(raw []byte) (upgradeArtifact, error) {
 		result.ctf = true
 	default:
 		return result, fmt.Errorf("the artifact declares %s but not all of %s: it is neither the phase C nor the capture the flag implementation", strings.Join(ctf, ", "), strings.Join(upgradeCtfFunctions, ", "))
+	}
+	var topUp []string
+	for _, signature := range upgradeTopUpFunctions {
+		if declared[signature] {
+			topUp = append(topUp, signature)
+		}
+	}
+	switch len(topUp) {
+	case 0:
+	case len(upgradeTopUpFunctions):
+		result.topUp = true
+	default:
+		return result, fmt.Errorf("the artifact declares %s but not all of %s: it is neither the phase C nor the operator top-up implementation", strings.Join(topUp, ", "), strings.Join(upgradeTopUpFunctions, ", "))
+	}
+	if result.ctf && result.topUp {
+		return result, errors.New("the artifact declares both the capture the flag and the operator top-up functions: no reviewed implementation does")
 	}
 	creation, creationErr := hexutil.Decode(parsed.Bytecode.Object)
 	runtime, runtimeErr := hexutil.Decode(parsed.DeployedBytecode.Object)
@@ -261,13 +295,16 @@ func upgradeOwnerSignature(owner common.Address) []byte {
 }
 
 // One upgrade review request. ctf is the CTF pool registration that the
-// capture the flag upgrade's call makes, and nil for phase C's.
+// capture the flag upgrade's call makes, and nil for phase C's. dropTopUp
+// lets a phase C artifact replace the operator top-up implementation, a
+// rollback that removes topUp.
 type settlement2Upgrade struct {
 	settlement common.Address
 	governance settlement2Governance
 	salt       common.Hash
 	artifact   upgradeArtifact
 	ctf        *settlement2CtfRegistration
+	dropTopUp  bool
 }
 
 // settlement2CtfRegistration is registerCtfPool's arguments.
@@ -402,7 +439,7 @@ type settlement2UpgradePreflight struct {
 // exists. The capture the flag artifact's upgrade takes the registration's
 // three flags and goes only through the timelock.
 func runUpgradeSettlement2Command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: upgrade-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --artifact FORGE-ARTIFACT.json --salt 0xSALT [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute] [--no-id N --maximum-burn-rao RAO --first-epoch E]] [--sender ADDRESS [--signature OWNER:0xSIGNATURE ...] | --signing-request]"
+	const usage = "usage: upgrade-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --artifact FORGE-ARTIFACT.json --salt 0xSALT [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute] [--no-id N --maximum-burn-rao RAO --first-epoch E]] [--drop-top-up] [--sender ADDRESS [--signature OWNER:0xSIGNATURE ...] | --signing-request]"
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -414,11 +451,12 @@ func runUpgradeSettlement2Command(ctx context.Context, args []string, stdout, st
 	rpcUrl := flags.String("rpc", "", "explicit owned HTTP(S) EVM JSON-RPC URL")
 	flags.StringVar(&settlement, "settlement2", "", "the STSettlement2 proxy")
 	flags.StringVar(&safe, "safe", "", "the governance Safe, which owns STSettlement2 or proposes to the timelock that does")
-	flags.StringVar(&artifactPath, "artifact", "", "the forge artifact of STSettlement2PhaseC (evm/out/STSettlement2PhaseC.sol/STSettlement2PhaseC.json) or of STSettlement2Ctf, whose upgrade also registers a CTF pool")
+	flags.StringVar(&artifactPath, "artifact", "", "the forge artifact of STSettlement2PhaseC (evm/out/STSettlement2PhaseC.sol/STSettlement2PhaseC.json), of STSettlement2TopUp, or of STSettlement2Ctf, whose upgrade also registers a CTF pool")
 	flags.StringVar(&salt, "salt", "", "the CREATE2 salt: 0x and 32 bytes of hex")
 	flags.Uint64Var(&registration.noId, "no-id", 0, "STSettlement2Ctf only: the v1 operator, 1 to 2^32 - 1, whose CTF pool 2^32 + N the upgrade's call registers")
 	flags.Uint64Var(&registration.maximumBurnRao, "maximum-burn-rao", 0, "STSettlement2Ctf only: registerCtfPool's burn ceiling in rao; the call's value is this × 10^9 wei")
 	flags.Uint64Var(&registration.firstEpoch, "first-epoch", 0, "STSettlement2Ctf only: the CTF pool's first epoch")
+	dropTopUp := flags.Bool("drop-top-up", false, "phase C artifact only: let the upgrade replace the operator top-up implementation, a rollback that removes topUp")
 	timelocked := settlement2TimelockFlags(flags)
 	signed := settlement2SafeSigningFlags(flags)
 	complete := flags.Parse(args[1:]) == nil && flags.NArg() == 0
@@ -463,6 +501,12 @@ func runUpgradeSettlement2Command(ctx context.Context, args []string, stdout, st
 	case upgrade.artifact.ctf:
 		upgrade.ctf = &registration
 	}
+	if *dropTopUp && (upgrade.artifact.ctf || upgrade.artifact.topUp) {
+		fmt.Fprintln(stderr, "upgrade-settlement2 review: --drop-top-up goes only with the phase C artifact")
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	upgrade.dropTopUp = *dropTopUp
 	client, err := newRpcClient(*rpcUrl, 60*time.Second)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -778,16 +822,37 @@ func reviewSettlement2Upgrade(ctx context.Context, client *rpcClient, upgrade se
 	if current == implementation {
 		return result, upgradeRefusal(fmt.Sprintf("the proxy already runs the %s implementation", upgrade.artifact.kind()))
 	}
-	// The phase C artifact must not replace the capture the flag
+	// The phase C and top-up artifacts must not replace the capture the flag
 	// implementation, which keeps every phase C call: its ctfPoolId answers.
 	if !upgrade.artifact.ctf {
 		settlementAbi := stabi.NewSTSettlement2()
 		_, err := ownerCallView(ctx, chain, upgrade.settlement, settlementAbi.PackCtfPoolId(common.Big1), settlementAbi.UnpackCtfPoolId)
 		switch {
 		case err == nil:
-			return result, upgradeRefusal(fmt.Sprintf("the proxy runs the capture the flag implementation %s: the phase C artifact's upgrade would replace it and drop its CTF calls", current.Hex()))
+			return result, upgradeRefusal(fmt.Sprintf("the proxy runs the capture the flag implementation %s: the %s artifact's upgrade would replace it and drop its CTF calls", current.Hex(), upgrade.artifact.kind()))
 		case !errors.Is(err, errUpgradeRefused):
 			return result, err
+		}
+	}
+	// Only a top-up artifact may replace the top-up implementation, whose
+	// topUp a phase C or capture the flag upgrade would drop; a phase C
+	// artifact may with --drop-top-up, the rollback.
+	if !upgrade.artifact.topUp && !upgrade.dropTopUp {
+		runs, err := settlement2RunsTopUp(ctx, chain, upgrade.settlement)
+		if err != nil {
+			return result, err
+		}
+		if runs {
+			return result, upgradeRefusal(fmt.Sprintf("the proxy runs the operator top-up implementation %s: the %s artifact's upgrade would replace it and drop topUp (a phase C rollback takes --drop-top-up)", current.Hex(), upgrade.artifact.kind()))
+		}
+	}
+	// The top-up upgrade is built on phase C: the proxy must answer v1Sweep.
+	if upgrade.artifact.topUp {
+		if _, err := upgradeView(ctx, chain, upgrade.settlement, settlement2PhaseCAbi, "v1Sweep", common.Big1); err != nil {
+			if !errors.Is(err, errUpgradeRefused) {
+				return result, err
+			}
+			return result, upgradeRefusal(fmt.Sprintf("the proxy does not run the phase C implementation, on which the operator top-up upgrade is built: %v", err))
 		}
 	}
 	review := settlement2UpgradeReview{
@@ -865,6 +930,24 @@ func reviewSettlement2Upgrade(ctx context.Context, client *rpcClient, upgrade se
 	review.Safe, review.SafeTx, review.OwnerTx = &step.safe, &step.safeTx, step.ownerTx
 	return review, ctx.Err()
 }
+
+// settlement2RunsTopUp reports whether the proxy runs the operator top-up
+// implementation. Its topUpTarget(0) answers, or refuses pool 0 with
+// UnknownPool(), as no other implementation does: one without the function
+// reverts with no data.
+func settlement2RunsTopUp(ctx context.Context, chain *upgradeChain, settlement common.Address) (bool, error) {
+	_, revert, err := chain.callReverting(ctx, nil, nil, settlement, stabi.NewSTSettlement2TopUp().PackTopUpTarget(new(big.Int)))
+	switch {
+	case err == nil:
+		return true, nil
+	case !errors.Is(err, errUpgradeRefused):
+		return false, err
+	}
+	return bytes.Equal(revert, settlement2UnknownPoolSelector), nil
+}
+
+// settlement2UnknownPoolSelector is STSettlement2's UnknownPool() revert data.
+var settlement2UnknownPoolSelector = crypto.Keccak256([]byte("UnknownPool()"))[:4]
 
 // reviewSettlement2CtfRegistration checks the capture the flag upgrade's
 // registerCtfPool call against the chain at the head, through the proxy's
