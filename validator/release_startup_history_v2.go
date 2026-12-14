@@ -75,6 +75,14 @@ type releaseEvidenceV2StartupHistory struct {
 	// the same cumulative prefixes and lifetime trail state from fully replayed
 	// signed records in fresh bounded scratch. Runtime startup never sets this.
 	archive *releaseEvidenceV2ArchiveOwner
+
+	// the settlement epoch after the newest retained terminal: a unit of an
+	// epoch past the attempt object retention before it (pastRetention) is
+	// admitted from its local bytes, never replayed at the origins
+	retentionEpoch uint64
+	// an origin operator's startup sign-in needs the operator, so no origin
+	// is read and every unit is admitted from its local bytes
+	signInLocal bool
 }
 
 // Replica origins are configured operator API origins, in configured order.
@@ -300,8 +308,11 @@ func (self *releaseEvidenceV2StartupHistory) replayOrdinary(ctx context.Context,
 	if err := matchReleaseEvidenceV2StartupPrior(input.Stats, cursor.prior); err != nil {
 		return err
 	}
+	// past the attempt object retention the origins' copies may be deleted,
+	// and an origin whose sign-in needs the operator can't be read
+	local := self.retainedStartup || self.signInLocal || self.pastRetention(input.SettlementEpoch)
 	replicas := self.replicas()
-	if self.retainedStartup {
+	if local {
 		replicas = 1
 	}
 	for replica := 0; replica < replicas; replica++ {
@@ -318,7 +329,7 @@ func (self *releaseEvidenceV2StartupHistory) replayOrdinary(ctx context.Context,
 			if err == nil {
 				err = visitor.finish(ctx)
 			}
-		} else if self.retainedStartup {
+		} else if local {
 			err = admitProvisionalRetainedStatsV2(ctx, input.Stats, *cut, operator)
 		} else {
 			err = releaseStartupVerifiedFrom(ctx).verifyStatsCut(ctx, input.Stats, *cut, operator.Expected, operator.Policy, operator.Bounds, AttemptCutV2StatsOptions{ExpectedConfig: operator.Measurement.ExpectedConfig, MaxProviders: operator.Measurement.MaxProviders, MaxEgressHashes: operator.Measurement.MaxEgressHashes, Replay: operator.Measurement.Replay})
@@ -352,6 +363,16 @@ func (self *releaseEvidenceV2StartupHistory) replayOrdinary(ctx context.Context,
 	return ctx.Err()
 }
 
+// Whether a unit of epoch is past the operator's attempt object retention,
+// counted from the settlement epoch after the newest retained terminal: the
+// operator may have deleted its public objects once their epoch's claim window
+// closed (owner decision 55, 2026-12-12), so its retained local bytes are
+// admitted as a provisional retained startup admits them, and the origins are
+// not read.
+func (self *releaseEvidenceV2StartupHistory) pastRetention(epoch uint64) bool {
+	return attemptObjectsPastRetention(epoch, self.retentionEpoch)
+}
+
 // A terminal requires every configured member and an exact consecutive epoch.
 // The existing complete signed batch verifier independently reconstructs each
 // post-fold EMA at both public origins before any current cursor is advanced.
@@ -370,8 +391,11 @@ func (self *releaseEvidenceV2StartupHistory) replayTerminal(ctx context.Context,
 		}
 	}
 	var contexts map[uint64]AttemptCutV2Context
+	// past the attempt object retention the origins' copies may be deleted,
+	// and an origin whose sign-in needs the operator can't be read
+	local := self.retainedStartup || self.signInLocal || self.pastRetention(closure.Epoch)
 	replicas := self.replicas()
-	if self.retainedStartup {
+	if local {
 		replicas = 1
 	}
 	for replica := 0; replica < replicas; replica++ {
@@ -402,7 +426,7 @@ func (self *releaseEvidenceV2StartupHistory) replayTerminal(ctx context.Context,
 					}
 				}
 			}
-		} else if self.retainedStartup {
+		} else if local {
 			_, err = admitProvisionalRetainedSettlementV2(ctx, closure, options)
 		} else {
 			verify := func() error {
@@ -554,6 +578,7 @@ func readReleaseEvidenceV2StartupHistoryWithRuntime(ctx context.Context, cfg *Re
 		}
 	}
 	owned.retainedStartup = provisionalRetainedStartupHistory(inputs)
+	owned.signInLocal = releaseStartupLocalReplay(ctx)
 	if owned.cfg.historyAdoptionV2 != nil && (owned.retainedStartup || owned.cfg.ProvisionalDeferClosedNativeInput) {
 		return nil, errors.New("strict history adoption cannot reuse provisional activation or source audits")
 	}
@@ -572,6 +597,11 @@ func readReleaseEvidenceV2StartupHistoryWithRuntime(ctx context.Context, cfg *Re
 	owned.files, err = readReleaseEvidenceV2HistoryFiles(ctx, owned.cfg.StateDir, owned.cfg.EvidenceV2.Bounds, releaseMeasurementInputV2ReadHooks{})
 	if err != nil {
 		return nil, err
+	}
+	for _, member := range owned.files.closures {
+		if member.epoch != ^uint64(0) && owned.retentionEpoch <= member.epoch {
+			owned.retentionEpoch = member.epoch + 1
+		}
 	}
 	owned.activationHistory, err = authenticateReleaseEvidenceV2InitialHistory(ctx, &owned.cfg, chain, inputs, owned.keys)
 	if err != nil {

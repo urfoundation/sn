@@ -330,6 +330,13 @@ func (self ClientKeyObservation) Bytes() ([]byte, error) {
 // Both operator signer arguments must come from independent pinned versions:
 // registration at its effective boundary, observation at the decision boundary.
 func (self ClientKeyObservation) VerifyRegistration(registration ClientKeyRegistration, domain ClientKeyHistoryDomain, request ClientKeyObservationRequest, registrationSigner, observationSigner common.Address) error {
+	return self.VerifyHistoryRegistration(registration.AsHistory(), domain, request, registrationSigner, observationSigner)
+}
+
+// VerifyRegistration for a head of either schema. An observation names its
+// head by content hash and generation only, so one observation schema serves
+// v1 and v2 heads.
+func (self ClientKeyObservation) VerifyHistoryRegistration(registration ClientKeyHistoryRegistration, domain ClientKeyHistoryDomain, request ClientKeyObservationRequest, registrationSigner, observationSigner common.Address) error {
 	if err := errors.Join(domain.Validate(), request.Validate(), self.VerifySignature(), registration.VerifySignature()); err != nil {
 		return err
 	}
@@ -337,10 +344,11 @@ func (self ClientKeyObservation) VerifyRegistration(registration ClientKeyRegist
 	if err != nil {
 		return err
 	}
-	if self.Domain != domain || registration.Domain != domain || self.Request != request || self.ClientID != registration.ClientID || self.Generation != registration.Generation || self.RegistrationHash != registrationHash || self.Signer != observationSigner || registration.Signer != registrationSigner {
+	boundary := registration.EffectiveBoundary()
+	if self.Domain != domain || registration.Domain() != domain || self.Request != request || self.ClientID != registration.ClientID() || self.Generation != registration.Generation() || self.RegistrationHash != registrationHash || self.Signer != observationSigner || registration.Signer() != registrationSigner {
 		return errors.New("client-key observation differs from the independent request, registration or operator authority")
 	}
-	if registration.EffectiveBoundary.Epoch > request.DecisionBoundary.Epoch || registration.EffectiveBoundary.Block > request.DecisionBoundary.Block || registration.EffectiveBoundary.Block == request.DecisionBoundary.Block && registration.EffectiveBoundary != request.DecisionBoundary {
+	if boundary.Epoch > request.DecisionBoundary.Epoch || boundary.Block > request.DecisionBoundary.Block || boundary.Block == request.DecisionBoundary.Block && boundary != request.DecisionBoundary {
 		return errors.New("client-key registration effective boundary follows the decision")
 	}
 	return nil

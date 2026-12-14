@@ -23,6 +23,14 @@ const productionBootstrapCommittedMaximumBytes = 64 * 1024 * 1024
 const productionBootstrapCommittedMaximumControl = 16 * 1024 * 1024
 const productionBootstrapCommittedMaximumObjects = 8192
 
+// The operators delete attempt objects once their epoch's claim window has
+// closed (owner decision 55, 2026-12-12), so a full replay from a role's
+// activation reads them only while that activation is within the attempt
+// object retention. An older role is refused with this, and never admitted on
+// a shorter replay (owner decision 58, 2026-12-12: "Young roles only").
+// Rotations still pass, since a new home starts with an empty history.
+var ErrProductionBootstrapCommittedPastRetention = errors.New("committed prefix activation is past the attempt object retention: admit-committed admits only roles activated within the last 8 settlement epochs, so start a new home (Rotation) instead")
+
 // This is a closed census of committed controls and their real proof tapes.
 // The separate unsealed inventory retains liabilities and canonical tail
 // boundaries without supplying intent graph authority or worker liveness.
@@ -49,7 +57,12 @@ type ProductionBootstrapCommittedObservation struct {
 // mainnet caller obtains serviceUid from its original signed unit and scratch
 // from separate host custody. Fixed history, ledger and intent names are read.
 // All source owners and real closes succeed before any projection escapes.
-func ObserveProductionBootstrapCommittedPrefix(ctx context.Context, path string, raw []byte, observed ProductionBootstrapObservation, approved ProductionBootstrapPrefixObservation, previous *ProductionBootstrapCommittedObservation, serviceUid uint32, scratch string) (result *ProductionBootstrapCommittedObservation, resultErr error) {
+// operatorSecret, when set, goes with every attempt read to the configured
+// origins and nowhere else: once the operators close those reads, they answer
+// only their monitor, with it, and admitted validators (owner decisions 51 and
+// 58, 2026-12-12), and this read-only gate opens no signing key to mint a
+// validator class.
+func ObserveProductionBootstrapCommittedPrefix(ctx context.Context, path string, raw []byte, observed ProductionBootstrapObservation, approved ProductionBootstrapPrefixObservation, previous *ProductionBootstrapCommittedObservation, serviceUid uint32, scratch string, operatorSecret string) (result *ProductionBootstrapCommittedObservation, resultErr error) {
 	if ctx == nil || serviceUid == 0 {
 		return nil, errors.New("committed prefix requires an explicit non-root service owner")
 	}
@@ -94,7 +107,7 @@ func ObserveProductionBootstrapCommittedPrefix(ctx context.Context, path string,
 			result = nil
 		}
 	}()
-	options, err := captureProductionBootstrapCommitted(ctx, cfg, observed, history, scratch)
+	options, err := captureProductionBootstrapCommitted(ctx, cfg, observed, history, scratch, operatorSecret)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +200,7 @@ func checkProductionBootstrapStatePath(ctx context.Context, path string, service
 // Capture is bounded independently of candidate metadata and deduplicates
 // retained content. Every origin still supplies its own complete stream read.
 // Signed setup pins and cut headers precede the first content-addressed fetch.
-func captureProductionBootstrapCommitted(ctx context.Context, cfg *ReleaseConfig, observed ProductionBootstrapObservation, history *releaseEvidenceV2HistoryFiles, scratch string) (ReleaseEvidenceV2ArchiveOptions, error) {
+func captureProductionBootstrapCommitted(ctx context.Context, cfg *ReleaseConfig, observed ProductionBootstrapObservation, history *releaseEvidenceV2HistoryFiles, scratch string, operatorSecret string) (ReleaseEvidenceV2ArchiveOptions, error) {
 	options := ReleaseEvidenceV2ArchiveOptions{Config: cfg, Hotkey: observed.Native.Hotkey, ScratchRoot: scratch, MaximumBytes: productionBootstrapCommittedMaximumBytes, MaximumObjects: productionBootstrapCommittedMaximumObjects}
 	inputs, err := readProductionBootstrapPrefixInputs(ctx, cfg, observed)
 	if err == nil {
@@ -196,8 +209,15 @@ func captureProductionBootstrapCommitted(ctx context.Context, cfg *ReleaseConfig
 	if err != nil || len(options.Origins) != len(inputs) || history == nil {
 		return options, errors.Join(errors.New("committed prefix original census is unavailable"), err)
 	}
+	// Before any origin is read: a role whose activation is past the
+	// retention may have lost the objects its full replay needs.
+	for _, input := range inputs {
+		if epoch := input.Context.InitialCut.Boundary.SettlementEpoch; attemptObjectsPastRetention(epoch, observed.SettlementEpoch) {
+			return options, fmt.Errorf("no_id %d activated in settlement epoch %d, and the current epoch is %d: %w", input.Config.NoID, epoch, observed.SettlementEpoch, ErrProductionBootstrapCommittedPastRetention)
+		}
+	}
 	capture := ReleaseEvidenceV2CaptureOptions{Hotkey: options.Hotkey, Origins: options.Origins, MaximumBytes: options.MaximumBytes, MaximumObjects: options.MaximumObjects,
-		MaximumDataBytes: productionBootstrapCommittedMaximumBytes - productionBootstrapCommittedMaximumControl, MaximumControlBytes: productionBootstrapCommittedMaximumControl, ReuseCapturedStreams: true}
+		MaximumDataBytes: productionBootstrapCommittedMaximumBytes - productionBootstrapCommittedMaximumControl, MaximumControlBytes: productionBootstrapCommittedMaximumControl, ReuseCapturedStreams: true, OperatorSecret: operatorSecret}
 	contents := map[string][]byte{}
 	sources := map[ReleaseEvidenceV2CaptureSource]string{}
 	budget, err := newReleaseEvidenceCaptureBudgetV2(ctx, capture, func(ctx context.Context, source ReleaseEvidenceV2CaptureSource, encoded []byte) error {

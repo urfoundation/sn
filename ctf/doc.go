@@ -37,7 +37,9 @@
 // HMAC-SHA256(egress_hash_key, "urnetwork/egress-prefix/v1" ‖
 // masked_prefix), its IPv4 /29 first, else its IPv6 /48: exactly what the
 // server's model.VerifyEgressIpHashWithSettings returns under the signed
-// policy's granularity, and the family says which. A census is canonical when
+// policy's granularity, and the family says which. Under the egress hash
+// scheme (amendment version 4) the key is the epoch's own k_e, which the
+// operator deletes a day after the epoch. A census is canonical when
 // its rows are in strictly ascending (role, country, unit, client_id) order,
 // each with a valid role, a country in L, family 4 or 6 and a nonzero unit
 // and client id; a client appears at most once per role; and every row of a

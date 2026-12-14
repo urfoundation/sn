@@ -34,7 +34,7 @@ func newReleaseClientKeyCustodyLifetimeV2Fixture(t *testing.T, parent context.Co
 	ctx, capture := source.owner(t, parent, 4*1024*1024)
 	reader := newReleaseHeadV2ClientKeyReader(t, &source.cfg, source.domain.NoID)
 	registration, hash, size, err := captureReleaseClientKeyV2(ctx, source.chain, reader, source.cfg.StateDir, source.domain, source.request, releaseClientKeyHistoryTestResponseBytes, 4*1024*1024)
-	if err != nil || registration.ClientID != source.request.ClientID || hash == "" || size == 0 {
+	if err != nil || registration.ClientID() != source.request.ClientID || hash == "" || size == 0 {
 		t.Fatalf("actual original capture failed: %v", err)
 	}
 	if err := capture.finish(nil); err != nil {
@@ -44,7 +44,7 @@ func newReleaseClientKeyCustodyLifetimeV2Fixture(t *testing.T, parent context.Co
 	custody := &releaseEvidenceV2StartupReferences{remaining: 4 * 1024 * 1024}
 	t.Cleanup(func() { _ = custody.close() })
 	registration, err = readRetainedReleaseClientKeyV2(marker, source.chain, custody, source.cfg.StateDir, source.domain, source.request, hash, releaseClientKeyHistoryTestResponseBytes)
-	if err != nil || registration.ClientID != source.request.ClientID || registration.PublicKey != ([32]byte{0x31}) || len(custody.owners) != 1 {
+	if err != nil || registration.ClientID() != source.request.ClientID || registration.PublicKey() != ([32]byte{0x31}) || len(custody.owners) != 1 {
 		t.Fatalf("actual retained source failed: %v", err)
 	}
 	path, err := releaseClientKeyCaptureV2Path(source.cfg.StateDir, source.domain, source.request)
@@ -192,7 +192,7 @@ func TestReleaseClientKeyAuthorityV2ClosedRpcScopeCannotReacquireAuthority(t *te
 		t.Fatal("closed scope allocated a response allowance")
 	}
 	encoded := releaseClientKeyTestResponse(t, fixture.source.cfg.DeploymentID, fixture.source.domain, fixture.source.request, [][32]byte{{0x31}})
-	if registration, err := verifyReleaseClientKeyCaptureV2(fixture.marker, fixture.source.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.source.domain, fixture.source.request, false); err == nil || registration != (protocol.ClientKeyRegistration{}) {
+	if registration, err := verifyReleaseClientKeyCaptureV2(fixture.marker, fixture.source.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.source.domain, fixture.source.request, false); err == nil || registration != (protocol.ClientKeyHistoryRegistration{}) {
 		t.Fatal("closed scope authenticated a new client response", err)
 	}
 	if _, _, err := newReleaseClientKeyAuthorityV2Reads(fixture.marker, fixture.source.chain, &fixture.source.cfg, &fixture.source.artifact, fixture.source.hotkey, &releaseHeadV2Budget{limit: 4 * 1024 * 1024}); err == nil {
