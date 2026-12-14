@@ -677,6 +677,10 @@ func verifyDepositAuditShape(audit DepositAudit, artifact *ReleaseMeasurementArt
 	if audit.UsageEvidence != "" && (audit.UsageEvidence != usage.EvidenceKind && audit.UsageEvidence != usage.EvidenceKindV2 || artifact.DepositPriceEntry == nil || deposit.IsZeroPrice()) {
 		return fmt.Errorf("deposit audit usage evidence %q is not admitted by the price in force", audit.UsageEvidence)
 	}
+	// A missed source root under the cap safe harbor (settlement amendment version 5).
+	if capSafeHarborAuditClaimed(audit) {
+		return verifyCapSafeHarborAuditShape(audit, artifact, deposit, observed, required, conviction)
+	}
 	switch audit.Status {
 	case DepositAuditZeroPrice:
 		if !audit.Compliant || audit.Disposition != DepositDispositionZeroPrice || audit.Error != "" || required.Sign() != 0 || audit.UsageBytes != 0 || audit.Users != 0 || audit.RateNumeratorRaoPerGiB != 0 || audit.RateNumeratorRaoPerUser != 0 || audit.RateDenominator != 0 || audit.ArtifactHash != "" || audit.CommittedArtifactHash != "" || audit.PayoutRoot != "" || audit.RootCommitBlock != 0 {

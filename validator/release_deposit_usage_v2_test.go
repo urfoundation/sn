@@ -670,6 +670,7 @@ func (self *depositUsageTestFixture) observe(t *testing.T, decision *ReleaseMeas
 	}
 	query := self.query
 	query.settlementV2, query.priceEntry = self.addresses, entry
+	query.capSafeHarbor = releaseCapSafeHarborClaims(decision.DepositAudits)
 	return self.chain.readReleaseDecisionChainV2Context(t.Context(), query)
 }
 

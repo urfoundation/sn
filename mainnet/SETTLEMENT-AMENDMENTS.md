@@ -162,3 +162,18 @@ mistake, from its own first epoch.
 
 `sign --key-file=PATH` signs with a key held in a file, readable only by its owner, and attaches the entry. It
 refuses any key but the pinned signer's, so it is not the owner's path: the owner's key is on its Ledger.
+
+## Version 5, the cap safe harbor
+
+The cap safe harbor ([CAP-SAFE-HARBOR.md](CAP-SAFE-HARBOR.md), owner decision 2026-12-14, not signed): from its first
+epoch, a deposit of exactly the epoch cap in force is compliant while the source epoch's root is not committed,
+inside its window or after it, weighted by the last verified usage, and stays compliant once the source statement
+verifies. Its line, signed and attached with the same commands as above:
+
+```text
+UR settlement amendment v5: chain 964, sn 25, no 1, from epoch <E>, cap safe harbor, deposit exactly the epoch cap, compliant while the source root is not committed or once its statement verifies, pool weight from last verified usage within 8 epochs
+```
+
+It has no configured fallback: a configured version 5 line is refused, so it applies only from a signed entry. A
+reader built without version 5 refuses a file that lists its line, so the validator, the server, `snclaim` and the
+site's amendments gate read it before it is signed (CAP-SAFE-HARBOR.md §8).

@@ -1202,7 +1202,13 @@ published under the other version's kind. Two statements that verify for the sam
 different totals or extender pools, or a history of more than eight, are `artifact_equivocation`. Each of these costs only that pool its
 weight on that pass: nothing an operator controls can stop steering. From the start of each priced
 epoch until the source epoch's usage is committed on chain, its totals are published and the deposit
-has landed, the pool carries no weight. The weight prices the same usage at the conviction‑zero tier,
+has landed, the pool carries no weight. Under the cap safe harbor, settlement amendment version 5
+(`mainnet/CAP-SAFE-HARBOR.md`), a deposit of exactly the cap in force is `cap_safe_harbor` while the
+source epoch's root is not committed, inside its window or after it, weighted by the last verified
+usage: the statement of the latest earlier epoch, at most eight back, whose root was committed in its
+own window, read and retained like a source statement, under the source epoch's observation. Once the
+root is committed the cap deposit stays compliant when the statement verifies, weighted by its usage.
+The audit carries the signed entry it applied and names the epoch it read in `usage_source_epoch`. The weight prices the same usage at the conviction‑zero tier,
 so below the per‑epoch cap a NO that staked into a lower tier posts less α for the same usage and earns the same
 weight (the stake is a discount). A capped NO's demand is truncated to `cap × rate(0) / rate(tier_n)`
 with one priced component, so at the cap a lower tier raises its weight. Under the zero‑price launch

@@ -1051,7 +1051,12 @@ fails too. So the NO pays as early in `e` as it can, once `e−1`'s root is comm
 published, and retries until the deposit lands; the end of the epoch is only the backstop. From the start of each priced epoch until the
 source epoch's usage is committed on chain, its totals are published and the deposit has landed, the pool
 carries no weight, and its share goes as §8.5 says for an empty tier. A commit late in the 1,200‑block root
-window (≈4 h, §5.2) lengthens that gap.
+window (≈4 h, §5.2) lengthens that gap. The cap safe harbor, a signed settlement amendment
+(`mainnet/CAP-SAFE-HARBOR.md`), closes it for a NO that deposits exactly the cap: while `e−1`'s root is not
+committed, inside its window or after a missed one, that deposit is compliant and the pool is weighted by its
+last verified usage, the statement of the latest earlier epoch whose root was committed in its own window; once
+the root is committed, the deposit stays compliant when the statement verifies. The cap is the most any usage
+owes, so a late or missed root never makes weight cheaper.
 
 **Zero price — the launch mode.** The schedule in force may be **entirely zero** (every component of
 every tier), but only when that is explicit: the signed policy says `zero_rate_action: equal_demand`, or a

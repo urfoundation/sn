@@ -88,7 +88,9 @@ well before `E` begins, so that every validator and operator has read it when it
 ## What to expect
 
 Every priced epoch starts with no pool weight until the source epoch's root is committed (within the 1,200-block root
-window, about four hours on mainnet), its usage statement is published and the exact deposit has landed.
+window, about four hours on mainnet), its usage statement is published and the exact deposit has landed. Once the cap
+safe harbor is signed ([CAP-SAFE-HARBOR.md](CAP-SAFE-HARBOR.md), settlement amendment version 5), a deposit of exactly
+the cap keeps the pool's weight from the epoch's start while that root is not committed, and after a missed window.
 
 Validators read the sheet at most every five minutes. An entry published late, after the server has already skipped an
 epoch's deposit at zero price, is picked up within about 15 minutes.
