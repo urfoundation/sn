@@ -351,6 +351,14 @@ func readReleaseDecisionUsageCommitsV2(ctx context.Context, chain *ChainClient, 
 		if err != nil {
 			return err
 		}
+		// A decision that applied the cap safe harbor while the root was not committed
+		// read the last verified usage too.
+		if query.capSafeHarbor[operator.noID] && operator.usageCommit == nil {
+			if operator.harborSource, err = chain.readCapSafeHarborSourceV2(ctx, usageV2, query.boundary.EVMBlock, decisionHash, observed.finalized, observed.finalizedHash, operator.noID, observed.sourceEpoch); err != nil {
+				return err
+			}
+			operator.harborRead = true
+		}
 	}
 	return ctx.Err()
 }
@@ -425,7 +433,24 @@ func (self *ReleaseSteerer) gatherDepositUsageAudit(ctx context.Context, in rele
 	if err != nil {
 		return DepositAudit{}, err
 	}
+	// A signed cap safe harbor in force judges a deposit of exactly the cap
+	// (settlement amendment version 5, cap_safe_harbor.go).
+	var harborLine, harborSignature string
+	if capSafeHarborCapDeposit(in.deposit, in.policy) {
+		entry, err := self.amendments.capSafeHarborAt(in.noID, in.epoch)
+		if err != nil {
+			return DepositAudit{}, err
+		}
+		if entry != nil {
+			if harborLine, harborSignature, err = capSafeHarborWire(entry); err != nil {
+				return DepositAudit{}, err
+			}
+		}
+	}
 	if commit == nil {
+		if harborLine != "" {
+			return self.gatherCapSafeHarborAudit(ctx, in, deadline, status, harborLine, harborSignature)
+		}
 		audit := uncommittedDepositUsageAudit(in.epoch, in.sourceEpoch, in.noID, in.deposit, in.convictionBefore, status)
 		audit.ArtifactDeadlineBlock = deadline
 		return audit, nil
@@ -446,6 +471,9 @@ func (self *ReleaseSteerer) gatherDepositUsageAudit(ctx context.Context, in rele
 		return DepositAudit{}, err
 	}
 	audit.ArtifactDeadlineBlock = deadline
+	if harborLine != "" {
+		audit = keepCapSafeHarborAudit(audit, in.policy, harborLine, harborSignature)
+	}
 	return audit, nil
 }
 
@@ -1334,7 +1362,10 @@ type releaseDepositUsageCaptureV2 struct {
 
 func (self *releaseDepositUsageCaptureV2) audit(ctx context.Context, request depositUsageRequest) (result DepositAudit, resultErr error) {
 	expectation := &request.expectation
-	value, path, err := releaseUsageHttpRequestV2(self.cfg, self.hotkey.PublicKey(), self.decision, expectation.NoID, expectation.Epoch, self.reader)
+	// The observation is the decision's for its source epoch, whichever epoch's
+	// statement it reads: under the cap safe harbor, the last verified usage's.
+	sourceEpoch := request.epoch - min(request.epoch, self.cfg.Policy.Deposit.UsageLagEpochs)
+	value, path, err := releaseUsageHttpRequestV2(self.cfg, self.hotkey.PublicKey(), self.decision, expectation.NoID, sourceEpoch, self.reader)
 	if err != nil {
 		return result, err
 	}
@@ -1567,7 +1598,13 @@ func (self *releaseDepositUsageCaptureV2) audit(ctx context.Context, request dep
 func (self *releaseEvidenceV2StartupHistory) historicalDepositUsageAuditV2(ctx context.Context, observed *releaseDecisionChainV2Observation, operator releaseDecisionChainV2Operator, claimed DepositAudit, decision *ReleaseMeasurementArtifact, custody *releaseEvidenceV2StartupReferences) (DepositAudit, error) {
 	epoch := observed.boundary.SettlementEpoch
 	status := depositUsageUnavailableStatus(observed.boundary.EVMBlock, operator.usageDeadline)
+	// The decision's own entry says whether it judged a cap deposit under the cap
+	// safe harbor (cap_safe_harbor.go), as its own entry gives its price.
+	harbor := capSafeHarborAuditClaimed(claimed)
 	if operator.usageCommit == nil {
+		if harbor {
+			return self.historicalCapSafeHarborAuditV2(ctx, observed, operator, claimed, decision, custody, status)
+		}
 		if claimed.HttpObservationHash != "" {
 			return DepositAudit{}, errors.New("usage audit retains a request for a root the chain never committed")
 		}
@@ -1575,6 +1612,29 @@ func (self *releaseEvidenceV2StartupHistory) historicalDepositUsageAuditV2(ctx c
 		audit.ObservedAtBlock, audit.ArtifactDeadlineBlock = observed.boundary.EVMBlock, operator.usageDeadline
 		return audit, ctx.Err()
 	}
+	policy := releaseEffectiveDepositPolicy(observed.priceEntry, self.cfg.Policy.Deposit)
+	audit, err := self.replayDepositUsageCustodyV2(ctx, operator, claimed, decision, custody, observed.sourceEpoch, func(signer common.Address) depositUsageRequest {
+		return newDepositUsageRequest(&self.cfg, operator.usageVault, signer, operator.sourceVersion.RootSigner, operator.usageCommit, operator.noID, epoch, observed.sourceEpoch, observed.sourceStart, observed.sourceStartHash, observed.sourceEnd, observed.sourceEndHash, operator.deposit, operator.convictionBefore, policy, status)
+	})
+	if err != nil {
+		return DepositAudit{}, err
+	}
+	audit.ObservedAtBlock, audit.ArtifactDeadlineBlock, audit.HttpObservationHash = observed.boundary.EVMBlock, operator.usageDeadline, claimed.HttpObservationHash
+	if harbor {
+		line, signature, err := self.releaseCapSafeHarborReplayEntry(observed, operator, claimed)
+		if err != nil {
+			return DepositAudit{}, err
+		}
+		audit = keepCapSafeHarborAudit(audit, policy, line, signature)
+	}
+	return audit, nil
+}
+
+// replayDepositUsageCustodyV2 replays the retained observation of operator's usage
+// statement read at the decision for its source epoch sourceEpoch, read with the
+// request newRequest gives for the operator's configured artifact signer: the source
+// epoch's statement, or under the cap safe harbor the last verified usage's.
+func (self *releaseEvidenceV2StartupHistory) replayDepositUsageCustodyV2(ctx context.Context, operator releaseDecisionChainV2Operator, claimed DepositAudit, decision *ReleaseMeasurementArtifact, custody *releaseEvidenceV2StartupReferences, sourceEpoch uint64, newRequest func(signer common.Address) depositUsageRequest) (DepositAudit, error) {
 	if custody == nil {
 		return DepositAudit{}, errors.New("usage audit replay has no retained custody")
 	}
@@ -1598,7 +1658,7 @@ func (self *releaseEvidenceV2StartupHistory) historicalDepositUsageAuditV2(ctx c
 		return DepositAudit{}, err
 	}
 	first := self.initial[self.participants[0].NoID].InitialCut
-	expected, path, err := releaseUsageHttpRequestV2(&self.cfg, first.Activation.Hotkey, decision, operator.noID, observed.sourceEpoch, reader)
+	expected, path, err := releaseUsageHttpRequestV2(&self.cfg, first.Activation.Hotkey, decision, operator.noID, sourceEpoch, reader)
 	if err != nil {
 		return DepositAudit{}, err
 	}
@@ -1611,15 +1671,16 @@ func (self *releaseEvidenceV2StartupHistory) historicalDepositUsageAuditV2(ctx c
 	if err != nil {
 		return DepositAudit{}, err
 	}
-	request := newDepositUsageRequest(&self.cfg, operator.usageVault, common.HexToAddress(config.ArtifactSigner), operator.sourceVersion.RootSigner, operator.usageCommit, operator.noID, epoch, observed.sourceEpoch, observed.sourceStart, observed.sourceStartHash, observed.sourceEnd, observed.sourceEndHash, operator.deposit, operator.convictionBefore, releaseEffectiveDepositPolicy(observed.priceEntry, self.cfg.Policy.Deposit), status)
-	audit, err := replayDepositUsageObservationV2(ctx, reader, objects, value, request, func(ctx context.Context, ref ledger.Ref, limit uint64) ([]byte, error) {
+	audit, err := replayDepositUsageObservationV2(ctx, reader, objects, value, newRequest(common.HexToAddress(config.ArtifactSigner)), func(ctx context.Context, ref ledger.Ref, limit uint64) ([]byte, error) {
 		return custody.depositUsageObject(ctx, self.cfg.StateDir, ref, limit)
 	})
 	if err != nil {
 		return DepositAudit{}, err
 	}
-	audit.ObservedAtBlock, audit.ArtifactDeadlineBlock, audit.HttpObservationHash = observed.boundary.EVMBlock, operator.usageDeadline, claimed.HttpObservationHash
-	return audit, custody.checkSince(auditOwnerIndex)
+	if err := custody.checkSince(auditOwnerIndex); err != nil {
+		return DepositAudit{}, err
+	}
+	return audit, nil
 }
 
 // emitDepositUsageObjectsV2 adds to a capture exactly the ledger objects replay of a
@@ -1655,7 +1716,7 @@ func emitDepositUsageObjectsV2(ctx context.Context, stateDir, apiURL string, aud
 		}
 		return data, nil, nil
 	}
-	expectation := DepositUsageExpectation{NoID: audit.NoID, Epoch: audit.SourceEpoch, LedgerHash: ledgerHash}
+	expectation := DepositUsageExpectation{NoID: audit.NoID, Epoch: depositAuditStatementEpoch(audit), LedgerHash: ledgerHash}
 	if _, _, err := readDepositUsageRows(ctx, &expectation, read, DepositAuditUnavailablePending); err != nil {
 		return err
 	}
