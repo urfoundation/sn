@@ -5,6 +5,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 import {V2StackBase} from "./utils/V2StackBase.sol";
 import {V2TreeHelper} from "./utils/V2TreeHelper.sol";
@@ -89,7 +90,7 @@ contract V2SettlementTopUpTest is V2StackBase {
         uint256 effective = coordinator.currentEpoch() + 1;
         vm.prank(owner);
         coordinator.scheduleOperator(
-            NO1, depositHotkey, depositSigner, rootSigner1, active, uint64(effective)
+            NO1, depositHotkey, depositSigner, rootSigner1, active, SafeCast.toUint64(effective)
         );
         return effective;
     }
@@ -372,7 +373,7 @@ contract V2SettlementTopUpTest is V2StackBase {
         assertEq(topUp.topUp(NO1, next, 0), 500);
         assertEq(staking.stakes(DEPOSIT1, COORD_COLDKEY), staged);
         vm.prank(depositSigner1);
-        coordinator.deposit(NO1, 400, 0, uint64(block.number + 10));
+        coordinator.deposit(NO1, 400, 0, SafeCast.toUint64(block.number + 10));
         assertEq(coordinator.epochDeposits(coordinator.currentEpoch(), NO1), 400);
         assertEq(vault2.capturedTotal(NO1), 500);
     }
@@ -444,9 +445,9 @@ contract V2SettlementTopUpTest is V2StackBase {
     function testFuzz_TU14_theAccountingAddsExactlyTheTopUp(uint64 captured, uint64 other, uint64 amount)
         public
     {
-        captured = uint64(bound(captured, 1, 1e15));
-        other = uint64(bound(other, 0, 1e15));
-        amount = uint64(bound(amount, 1, 1e15));
+        captured = SafeCast.toUint64(bound(captured, 1, 1e15));
+        other = SafeCast.toUint64(bound(other, 0, 1e15));
+        amount = SafeCast.toUint64(bound(amount, 1, 1e15));
         _accrueV2(V2_POOL1, captured);
         _closeV2(FIRST_EPOCH, NO1);
         if (other != 0) _otherSurplus(other);
