@@ -21,7 +21,7 @@ import (
 
 // In order; a stage's 1-based index is the progress file's startup stage. A
 // non-production run skips activation history and native retained owner.
-var releaseStartupStages = [...]string{"EVM identity", "native identity", "activation history", "server-key history", "disk and intent history", "native retained owner"}
+var releaseStartupStages = [...]string{"EVM identity", "native identity", "activation history", "server-key history", "API sign-in", "disk and intent history", "native retained owner"}
 
 const (
 	// Finney finalizes about five blocks a minute.

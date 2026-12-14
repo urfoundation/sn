@@ -102,6 +102,19 @@ physical namespace has an 8192-entry census cap; all files including recognized
 temporary names consume the 16 MiB history bound. Existing signed replay/disk
 limits remain in force. Oversized history refuses this bounded mode.
 
+The operators delete each attempt object once its epoch's claim window has
+closed, 72 days after upload (owner decision 55). So the full replay reads a
+role's objects only while its activation is within the last 8 settlement
+epochs. An older role is refused before any origin is read, and never admitted
+on a shorter replay (owner decision 58: "Young roles only"). A rotation's new
+home starts with an empty history, so it still passes.
+
+Once an operator closes the reads of its attempt objects, it answers them only
+to its own monitor and to admitted validators. This gate opens no signing key,
+so it reads with the operator secret: `--operator-secret <file>` names a file
+of root's own (regular, one link, mode 0600 or narrower) holding it. The secret
+goes only with the attempt reads of the configured operator origins.
+
 Pure remote transport failures retain captured immutable chunks and completed
 mathematical replay within the invocation. Remote attempts retain the existing
 60/300 second retry policy, subject to the unchanged original route deadline

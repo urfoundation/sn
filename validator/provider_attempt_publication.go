@@ -101,7 +101,8 @@ func replicateProviderAttemptPublication(ctx context.Context, raw []byte, replic
 }
 
 // A cursor moves only after exact local persistence and every public readback.
-// Restart begins at original birth and reuses each retained file byte-for-byte.
+// Restart begins at original birth and reuses each retained file byte-for-byte;
+// a window past the attempt object retention has no public readback.
 type providerAttemptPublicationCursor struct {
 	epoch     uint64
 	prior     ProviderAttemptRequestHead
@@ -228,12 +229,18 @@ func (self *releaseRuntimeV2) publishProviderRequestLane(ctx context.Context, op
 	if err := retainProviderAttemptPublication(ctx, path, raw, maximum, view.cfg.EvidenceV2.Bounds.MaxHistoryBytes, view.cfg.EvidenceV2.Bounds.CaptureFileLimit(), namespace); err != nil {
 		return err
 	}
-	replicas, err := releaseReservedAttemptCensusReplicasV2(&view.cfg, view.origins, view.runtimes)
-	if err != nil {
-		return err
-	}
-	if err := replicateProviderAttemptPublication(ctx, raw, replicas[op.NoID], view.cfg.EvidenceV2.Bounds.Cut, maximum); err != nil {
-		return err
+	// A window past the operator's attempt object retention is checked from
+	// its retained local file alone: the operator may have deleted its public
+	// copy, and uploading it again would bring back what it deleted (owner
+	// decision 55, 2026-12-12).
+	if !attemptObjectsPastRetention(cursor.epoch, snapshot.Epoch.Uint64()) {
+		replicas, err := releaseReservedAttemptCensusReplicasV2(&view.cfg, view.origins, view.runtimes)
+		if err != nil {
+			return err
+		}
+		if err := replicateProviderAttemptPublication(ctx, raw, replicas[op.NoID], view.cfg.EvidenceV2.Bounds.Cut, maximum); err != nil {
+			return err
+		}
 	}
 	if cursor.epoch == ^uint64(0) {
 		return protocol.ErrProviderAttemptsCapacity

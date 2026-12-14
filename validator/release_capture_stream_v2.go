@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 )
 
 type releaseCaptureStreamKeyV2 struct {
@@ -25,12 +26,23 @@ type releaseCaptureStreamsV2 struct {
 	maximumObjects uint64
 	retained       map[releaseCaptureStreamKeyV2]struct{}
 	emit           func(ReleaseEvidenceV2CaptureSource, []byte) error
+	// the operator secret, and the configured origins it goes to
+	operatorSecret  string
+	operatorOrigins map[string]bool
 }
 
 func newReleaseCaptureStreamsV2(bounds AttemptCutV2Bounds, options ReleaseEvidenceV2CaptureOptions, emit func(ReleaseEvidenceV2CaptureSource, []byte) error) *releaseCaptureStreamsV2 {
 	self := &releaseCaptureStreamsV2{bounds: bounds, maximumObjects: options.MaximumObjects, emit: emit}
 	if options.ReuseCapturedStreams {
 		self.retained = map[releaseCaptureStreamKeyV2]struct{}{}
+	}
+	if options.OperatorSecret != "" {
+		self.operatorSecret, self.operatorOrigins = options.OperatorSecret, map[string]bool{}
+		for _, origin := range options.Origins {
+			if parsed, err := url.Parse(origin); err == nil {
+				self.operatorOrigins[operatorSecretOriginKey(parsed)] = true
+			}
+		}
 	}
 	return self
 }
@@ -48,6 +60,11 @@ func (self *releaseCaptureStreamsV2) capture(ctx context.Context, origin, kind s
 	reader, err := NewHTTPAttemptStreamV2Reader(origin, self.bounds)
 	if err != nil {
 		return err
+	}
+	if self.operatorSecret != "" && self.operatorOrigins[operatorSecretOriginKey(&reader.endpoint)] {
+		if reader, err = reader.withOperatorSecret(self.operatorSecret); err != nil {
+			return err
+		}
 	}
 	_, err = WalkAttemptStreamV2Descriptors(ctx, kind, reference, limits, func(ctx context.Context, hash string, size uint64) ([]byte, error) {
 		encoded, err := reader.ReadMetadata(ctx, hash, size)

@@ -256,3 +256,62 @@ func TestReleaseCaptureStreamReuseHonorsWitnessBoundAndCancellation(t *testing.T
 		t.Fatalf("cancellation during sink created a reusable success: %v", err)
 	}
 }
+
+// admit-committed's capture sends the operator secret with every attempt read
+// of its configured origins, and with no other read (owner decision 58).
+func TestReleaseCaptureStreamSendsTheOperatorSecretOnlyToItsOrigins(t *testing.T) {
+	rows := [][]byte{[]byte("synthetic-one\n")}
+	refs, objects := captureStreamTestReferences(t, AttemptStreamV2Records, rows, nil)
+	type origin struct {
+		server  *httptest.Server
+		lock    sync.Mutex
+		secrets []string
+	}
+	serve := func() *origin {
+		self := &origin{}
+		self.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			self.lock.Lock()
+			self.secrets = append(self.secrets, r.Header.Get("X-UR-Operator-Secret"))
+			self.lock.Unlock()
+			raw := objects[r.URL.Query().Get("hash")]
+			if len(raw) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			contentType := "application/x-ndjson"
+			if r.URL.Query().Get("kind") == "metadata" {
+				contentType = "application/json"
+			}
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Content-Length", fmt.Sprint(len(raw)))
+			_, _ = w.Write(raw)
+		}))
+		t.Cleanup(self.server.Close)
+		return self
+	}
+	configured, other := serve(), serve()
+	options := ReleaseEvidenceV2CaptureOptions{MaximumObjects: 8, Origins: []string{configured.server.URL}, OperatorSecret: "synthetic-operator-secret"}
+	capture := newReleaseCaptureStreamsV2(captureStreamTestBounds(), options, func(ReleaseEvidenceV2CaptureSource, []byte) error { return nil })
+	for _, target := range []*origin{configured, other} {
+		if err := capture.capture(t.Context(), target.server.URL, AttemptStreamV2Records, refs[0], attemptStreamV2TestBounds()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, target := range []*origin{configured, other} {
+		want := ""
+		if target == configured {
+			want = "synthetic-operator-secret"
+		}
+		target.lock.Lock()
+		secrets := append([]string(nil), target.secrets...)
+		target.lock.Unlock()
+		if len(secrets) == 0 {
+			t.Fatal("the capture read nothing")
+		}
+		for _, secret := range secrets {
+			if secret != want {
+				t.Fatalf("an attempt read carried %q, not %q", secret, want)
+			}
+		}
+	}
+}
