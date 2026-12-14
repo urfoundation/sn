@@ -15,14 +15,13 @@ import (
 
 // The effective snapshot may use either committed cadence, but cannot claim
 // the production cadence before the canonical policy permits that transition.
+// Its root commit window is the one live steering accepts (release_cadence.go).
 func validateReleaseDecisionChainV2Policy(query releaseDecisionChainV2Query, actual stabi.STCoordinatorPolicySnapshot) error {
 	policy := query.policy
 	if actual.PolicyHash != query.domain.PolicyHash || actual.EffectiveEpoch > query.boundary.SettlementEpoch || actual.EffectiveBlock == 0 || actual.EpochBlocks == 0 || actual.EpochDepositCapRao == nil || actual.CampaignDepositCapRao == nil {
 		return errors.New("decision policy identity or effective boundary differs")
 	}
-	initial := actual.EpochBlocks == policy.Settlement.EpochBlocks && actual.RootCommitWindowBlocks == policy.Settlement.RootCommitWindowBlocks && actual.FinalizeOffsetBlocks == policy.Settlement.FinalizeOffsetBlocks && actual.CloseGraceBlocks == policy.Settlement.CloseGraceBlocks
-	production := actual.EpochBlocks == policy.ProductionCadence.EpochBlocks && actual.RootCommitWindowBlocks == policy.ProductionCadence.RootCommitWindowBlocks && actual.FinalizeOffsetBlocks == policy.ProductionCadence.FinalizeOffsetBlocks && actual.CloseGraceBlocks == policy.ProductionCadence.CloseGraceBlocks && actual.EffectiveEpoch >= policy.ProductionCadence.AfterAcceleratedEpochs
-	if (!initial && !production) || actual.ClaimTTLEpochs != policy.Settlement.ClaimTTLEpochs || actual.ClaimGraceEpochs != policy.Settlement.ClaimGraceEpochs || actual.MaximumBindingValidityEpochs != policy.Binding.MaximumValidityEpochs || !releaseDepositCapsSuffice(actual.EpochDepositCapRao, actual.CampaignDepositCapRao, policy.Deposit, query.priceEntry) {
+	if !releaseCadenceMatches(policy, actual) || actual.ClaimTTLEpochs != policy.Settlement.ClaimTTLEpochs || actual.ClaimGraceEpochs != policy.Settlement.ClaimGraceEpochs || actual.MaximumBindingValidityEpochs != policy.Binding.MaximumValidityEpochs || !releaseDepositCapsSuffice(actual.EpochDepositCapRao, actual.CampaignDepositCapRao, policy.Deposit, query.priceEntry) {
 		return errors.New("decision on-chain policy fields differ from canonical configuration")
 	}
 	return nil
