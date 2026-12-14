@@ -242,6 +242,25 @@ func TestCapSafeHarborStaysCompliantOnceTheStatementVerifies(t *testing.T) {
 	requireDepositUsageRefused(t, fixture.runAt(t), DepositAuditMismatch, "does not equal")
 }
 
+// The safe harbor covers the root, not the statement step: with epoch 1's root
+// committed but its statement not published yet, a cap deposit is pending as always,
+// with no weight and no safe harbor field, until the statement verifies.
+func TestCapSafeHarborCommittedRootWithoutItsStatementIsPendingAsAlways(t *testing.T) {
+	fixture := newCapSafeHarborTestFixture(t, 2)
+	fixture.publish(t, depositPriceTestKey, fixture.line(1, 2))
+	fixture.fundAt(t, big.NewInt(capSafeHarborTestCap), big.NewInt(0))
+	statement := fixture.settleEpoch(t, 1, []protocol.LedgerUsageRow{{ClientID: [16]byte{3}, Coldkey: [32]byte{3}, UsageBytes: 1 << 30}}, depositUsageTestUsers, fixture.start(2)+2)
+	fixture.unpublish(t, statement)
+	fixture.unpublish(t, fixture.statement(t, nil))
+	fixture.advanceTo(fixture.start(2) + 5)
+	run := fixture.runAt(t)
+	requireDepositUsageRefused(t, run, DepositAuditUnavailablePending, "no usage statement is published")
+	requireNoCapSafeHarbor(t, run.audit)
+	if run.audit.RootCommitBlock != fixture.start(2)+2 {
+		t.Fatalf("%+v", run.audit)
+	}
+}
+
 // Consecutive misses: epochs 1 and 2 both missed their windows, so epoch 3's cap
 // deposit is weighted by epoch 0's usage, the last verified, inside epoch 2's window
 // and after it.
