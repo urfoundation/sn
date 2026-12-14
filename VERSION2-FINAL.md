@@ -1202,7 +1202,10 @@ providers for the operator's fault. The deposit audit is a separate rule
     weight. The audit uses the latest root committed in the source epoch's
     root window, which ends `rootCommitWindowBlocks` after the epoch's end
     block under `policyAt` of that epoch, and a later replacement of that
-    root does not change it (§9.3).
+    root does not change it (§9.3). Under the cap safe harbor, a signed
+    settlement amendment (`mainnet/CAP-SAFE-HARBOR.md`), a deposit of exactly
+    the cap is compliant while that root is not committed, weighted by the
+    last verified usage, and stays compliant once the statement verifies.
 
 ## 10. Claims and provider tooling
 
