@@ -118,7 +118,7 @@ func TestReleaseClientKeyHistoryControlBudgetRefusesAndReusesOriginalCaptures(t 
 		t.Fatal(err)
 	}
 	seed, captureErr := captureReleaseClientKeysV2(seedCtx, fixture.steerer.chain, fixture.steerer.contexts[seedBinding.NoID].ClientKeyHistory, fixture.steerer.cfg.StateDir, seedDomain, []protocol.ClientKeyObservationRequest{seedRequest}, 2*releaseClientKeyHistoryTestResponseBytes, fixture.steerer.cfg.EvidenceV2.Bounds.MaxHistoryBytes)
-	if err := seedOwner.finish(captureErr); err != nil || len(seed) != 1 || seed[0].registration.ClientID != seedRequest.ClientID || seed[0].registration.Domain != seedDomain || !seed[0].registration.Present || seed[0].registration.PublicKey != ([32]byte{0x31}) || seed[0].contentHash == "" {
+	if err := seedOwner.finish(captureErr); err != nil || len(seed) != 1 || seed[0].registration.ClientID() != seedRequest.ClientID || seed[0].registration.Domain() != seedDomain || !seed[0].registration.Present() || seed[0].registration.PublicKey() != ([32]byte{0x31}) || seed[0].contentHash == "" {
 		t.Fatalf("earlier actual batch did not retain its original source: %v", err)
 	}
 	seedPath, err := releaseClientKeyCaptureV2Path(fixture.steerer.cfg.StateDir, seedDomain, seedRequest)
@@ -315,7 +315,7 @@ func TestReleaseClientKeyHistoryHttpExactSignedBodyBoundary(t *testing.T) {
 			t.Fatalf("chunked=%v exact actual body allowance failed: %v", streamed, err)
 		}
 		registration, err := verifyReleaseClientKeyCaptureV2(t.Context(), fixture.steerer.chain, accepted, uint64(len(encoded)), domain, request, false)
-		if err != nil || !registration.Present || registration.PublicKey != ([32]byte{0x31}) {
+		if err != nil || !registration.Present() || registration.PublicKey() != ([32]byte{0x31}) {
 			t.Fatalf("chunked=%v exact response did not join real historical root authority: %v", streamed, err)
 		}
 	}
@@ -404,7 +404,7 @@ func TestReleaseClientKeyHistoryBatchHttpExactSignedBodyBoundary(t *testing.T) {
 				t.Fatal("plural body boundary changed an original signed member")
 			}
 			registration, err := verifyReleaseClientKeyCaptureV2(t.Context(), fixture.steerer.chain, source, uint64(len(encoded)), domain, requestTs[index], false)
-			if err != nil || !registration.Present || registration.PublicKey != ([32]byte{0x31}) {
+			if err != nil || !registration.Present() || registration.PublicKey() != ([32]byte{0x31}) {
 				t.Fatalf("chunked=%v exact plural member did not join real historical authority: %v", streamed, err)
 			}
 		}

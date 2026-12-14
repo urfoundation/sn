@@ -788,6 +788,19 @@ SEED, so one trail never mixes two windows. A poison trail's hop reads the pin b
 never sets one. A second family does not double a provider's head score. The seed hop,
 which never scores (§7.6), records its own source's hash.
 
+**The key of a window (egress hash scheme, amendment version 4).** `H` is
+`HMAC-SHA256(key, "urnetwork/egress-prefix/v1" ‖ masked_prefix)`. Before the scheme's
+amendment is in force the key is the one `egress_hash_key_id` names. From its first epoch
+each scoring window has a key of its own, 32 random bytes the server draws when the window
+starts and deletes a day after it ends, and the exact-address index above is keyed with the
+window's key too. A hop records its hash under the key of its trail's window, so two hashes
+of one prefix compare equal only within one window. Validators need nothing more than they
+do today: they compare egress hashes only within one native tempo and one settlement
+generation (`validator/stats.go` `TakeEgressIpHashes`, and the egress reset at a settlement
+advance). A trail seeded in the last moments of an epoch can bring the previous window's
+hash of a provider into the first tempo after the boundary, at most one more unit for that
+tempo.
+
 ### 8.2 Eligibility invariant: one provider ⇄ one egress IP per family
 
 The hop lookup must be unambiguous, so eligibility enforces a **bijection** between

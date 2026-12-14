@@ -64,7 +64,7 @@ func TestReleaseClientKeyHistoryBatchFullPopulationCaptureAndRecovery(t *testing
 					t.Fatalf("validator=%d operator=%d pass=%d count=%d error=%v", validatorIndex, noId, pass, len(captured), err)
 				}
 				for index, value := range captured {
-					if value.registration.ClientID != requests[index].ClientID || value.registration.Domain.NoID != noId || value.registration.PublicKey != ([32]byte{0x31}) || value.contentHash == "" {
+					if value.registration.ClientID() != requests[index].ClientID || value.registration.Domain().NoID != noId || value.registration.PublicKey() != ([32]byte{0x31}) || value.contentHash == "" {
 						t.Fatal("full census lost independent source identity")
 					}
 					if pass != 0 && value != original[noId][index] {

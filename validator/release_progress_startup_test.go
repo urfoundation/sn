@@ -77,7 +77,7 @@ func TestReleaseProgressStartupPublishesPhaseAndWeightsAge(t *testing.T) {
 	publisher.resume <- struct{}{}
 	publisher.attempted(t)
 	value := releaseProgressFileTestRead(t, path)
-	if reads != 1 || value.Startup == nil || value.Startup.Phase != "starting" || value.Startup.Stage != 5 || value.Startup.Stages != 6 {
+	if reads != 1 || value.Startup == nil || value.Startup.Phase != "starting" || value.Startup.Stage != 6 || value.Startup.Stages != 7 {
 		t.Fatalf("the replay stage was not published: reads=%d startup=%+v", reads, value.Startup)
 	}
 	if weights := value.Weights; weights == nil || !weights.Current || weights.Uid != 1 || weights.Block != 9701945 || weights.LastUpdate != 9701749 || weights.AgeBlocks != 196 {

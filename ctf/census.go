@@ -110,7 +110,9 @@ type Candidate struct {
 	// HMAC-SHA256(egress_hash_key, "urnetwork/egress-prefix/v1" ‖
 	// masked_prefix) of WHITEPAPER.md §8.4 and §8.6.2: its IPv4 /29 first,
 	// else its IPv6 /48, as server/model VerifyEgressIpHashWithSettings keys
-	// it under the signed policy's granularity.
+	// it under the signed policy's granularity. Under the egress hash scheme
+	// (amendment version 4) the key is the census epoch's own, k_e, so units
+	// compare only within one census.
 	Unit [32]byte
 	// Family is FamilyIPv4 or FamilyIPv6, the family of Unit's prefix.
 	Family uint8

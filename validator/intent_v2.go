@@ -317,11 +317,20 @@ func (self *IntentStore) readV2(ctx context.Context) (result *releaseIntentV2Rea
 			}
 		}
 	}
+	// When an origin's startup sign-in did not complete, its attempt objects
+	// can't be read, so the retained history is admitted from its own bytes
+	// and commitments, as the startup replay admitted its cuts (owner decision
+	// 57, 2026-12-12: "Replay locally, continue"). No entry is replayed at the
+	// origins, and none is remembered as completely verified.
+	local := self.v2.localAdmission()
+	if local && len(all) > 0 {
+		reusable, anchor = len(all), len(all)-1
+	}
 	// A failed read keeps the prefix it completely verified before the entry
 	// it could not, while every retained file it read is still unchanged.
 	verifiedEntries := 0
 	defer func() {
-		if resultErr != nil && digestible && verifiedEntries > 0 && result != nil && result.custody.check() == nil {
+		if resultErr != nil && digestible && !local && verifiedEntries > 0 && result != nil && result.custody.check() == nil {
 			startup.rememberIntents(digests[:verifiedEntries], false)
 		}
 	}()
@@ -406,7 +415,7 @@ func (self *IntentStore) readV2(ctx context.Context) (result *releaseIntentV2Rea
 	if err := errors.Join(result.custody.check(), ctx.Err()); err != nil {
 		return result, err
 	}
-	if digestible {
+	if digestible && !local {
 		self.v2.rememberVerifiedHistory(authority, digests, verifiedOptions)
 		startup.rememberIntents(digests, true)
 	}
@@ -582,8 +591,21 @@ func (self *IntentStore) measurementArtifactV2(ctx context.Context, intent *Stee
 			artifact, verified = nil, nil
 		}
 	}()
+	if self.v2.localAdmission() {
+		// the retained artifact, checked against its intent's commitments and
+		// not replayed at the origins (owner decision 57); nothing is verified
+		artifact, _, _, resultErr = self.readVerifiedMeasurementV2(ctx, custody, intent, nil, true, false)
+		return
+	}
 	artifact, verified, _, _, resultErr = self.readMeasurementV2(ctx, custody, intent)
 	return
+}
+
+// Whether this process admits its retained intents from their own bytes: an
+// origin's startup sign-in did not complete, so its startup replay admitted
+// every unit locally (releaseEvidenceV2StartupHistory.signInLocal).
+func (self *releaseIntentV2Owner) localAdmission() bool {
+	return self != nil && self.runtime != nil && self.runtime.history != nil && self.runtime.history.signInLocal
 }
 
 func (self *IntentStore) beginV2(ctx context.Context, intent SteeringIntent) (result *SteeringIntent, resultErr error) {
