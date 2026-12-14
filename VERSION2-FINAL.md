@@ -304,7 +304,11 @@ implementation.
 ## 5. Epoch lifecycle
 
 Windows come from the v1 coordinator's `policyAt(e)`, which is unchanged:
-epoch 50,400 blocks and root commit window 1,200. v1's 120-block close grace
+epoch 50,400 blocks and root commit window 1,200. The owner Safe may widen
+the root commit window from a later epoch under the same policy hash, up to
+the 14,400-block finalize offset, and validators read it from `policyAt(e)`
+([mainnet/ROOT-WINDOW.md](mainnet/ROOT-WINDOW.md)); the 1,200 of the table
+below is that window. v1's 120-block close grace
 does not apply to v2 epochs. vault2 fixes
 the challenge window at 14,400 blocks from the commit. v2 needs
 `epochBlocks >= rootCommitWindowBlocks + 14,400`; mainnet's 50,400 satisfies
@@ -443,7 +447,7 @@ least one account.
   shown as `providers: null`. It does so only by an explicit command naming
   the epoch, never as a fallback on error. The validator records every
   declaration and refuses it for an epoch whose valid rows it already holds.
-- **Missed close.** A close missed beyond its 1,200-block window defers the
+- **Missed close.** A close missed beyond its root commit window defers the
   epoch with `f_k = 0`. Its emission stays on the pool hotkey, and the next
   close captures it. A capture that the runtime refuses (dust, or a runtime
   failure) reverts and has the same outcome. The server alerts on any missed
@@ -859,7 +863,7 @@ Paths in this section are in `server/` unless marked.
   v1 driver never closes or commits a v1 epoch at or after `firstEpoch`,
   except in the phase C sweep.
 - **Order per epoch.**
-  1. Close inside the 1,200-block window.
+  1. Close inside the epoch's root commit window.
   2. Finalize the previous root if it can be finalized.
   3. Read the latest finalized root and the root count from chain.
   4. Build the ledger.
