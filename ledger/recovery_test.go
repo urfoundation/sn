@@ -1051,3 +1051,117 @@ func checkExactAllocation(t *testing.T, amount *uint256.Int, rows []protocol.Led
 		}
 	}
 }
+
+// An operator top-up (STSettlement2TopUp.topUp) reaches vault2 as a
+// SurplusAssigned of the operator's own alpha. RecoverySurplus subtracts each
+// epoch's top-ups from its assigned surplus, so the recovery is placed only
+// in surplus the owner assigned; without top-ups it is the assigned surplus
+// itself. Top-ups above an epoch's assigned surplus are refused.
+func TestRecoverySurplus(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		assigned, topUps map[uint64]uint256.Int
+		want             map[uint64]uint256.Int
+	}{
+		{"no top-ups", funded(5, 100, 6, 40), nil, funded(5, 100, 6, 40)},
+		{"no surplus", nil, nil, funded()},
+		{"a top-up beside an assignment", funded(5, 130), funded(5, 30), funded(5, 100)},
+		{"a top-up alone", funded(5, 100, 6, 30), funded(6, 30), funded(5, 100)},
+		{"zero top-ups change nothing", funded(5, 100), funded(5, 0), funded(5, 100)},
+		{"top-ups in several epochs", funded(5, 100, 6, 70, 7, 9), funded(6, 20, 7, 9), funded(5, 100, 6, 50)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := RecoverySurplus(c.assigned, c.topUps)
+			if err != nil || !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("surplus %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+	assigned := funded(5, 100)
+	if _, err := RecoverySurplus(assigned, funded(5, 101)); !errors.Is(err, ErrRecoveryTopUp) {
+		t.Fatalf("a top-up above its epoch's surplus: %v", err)
+	}
+	if _, err := RecoverySurplus(assigned, funded(6, 1)); !errors.Is(err, ErrRecoveryTopUp) {
+		t.Fatalf("a top-up in an epoch with no assignment: %v", err)
+	}
+	if !reflect.DeepEqual(assigned, funded(5, 100)) {
+		t.Fatalf("the input changed: %v", assigned)
+	}
+}
+
+// While a recovery is open, an operator top-up stays ordinary funding: the
+// recovery is placed in the owner's assignment, not in the top-up before it,
+// however the two are spread over the epochs.
+func TestPlanRecoveryKeepsTopUpsOrdinary(t *testing.T) {
+	schedule := &RecoverySchedule{NoID: 1, Sources: []Recovery{{Epoch: 3, Amount: 100}}, ThroughEpoch: 8}
+	plan := func(assigned, topUps map[uint64]uint256.Int, p, e uint64) (map[uint64][]Recovery, uint256.Int) {
+		t.Helper()
+		surplus, err := RecoverySurplus(assigned, topUps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return PlanRecovery(schedule, surplus, 4, p, e), RecoveryRemaining(schedule, surplus, 4, e)
+	}
+	// Counted as surplus, the epoch 5 top-up would place the recovery in epoch
+	// 5; it is the operator's, so the owner's epoch 6 assignment places it.
+	if got := PlanRecovery(schedule, funded(5, 100, 6, 100), 4, 4, 6); !reflect.DeepEqual(got, map[uint64][]Recovery{5: {{3, 100}}}) {
+		t.Fatalf("without the top-up subtracted: %v", got)
+	}
+	got, left := plan(funded(5, 100, 6, 100), funded(5, 100), 4, 6)
+	if !reflect.DeepEqual(got, map[uint64][]Recovery{6: {{3, 100}}}) || !left.IsZero() {
+		t.Fatalf("plan %v, %s unplaced", got, left.Dec())
+	}
+	// A top-up and an assignment in one epoch: only the assignment places it.
+	got, left = plan(funded(6, 160), funded(6, 100), 4, 6)
+	if !reflect.DeepEqual(got, map[uint64][]Recovery{6: {{3, 60}}}) || left.Uint64() != 40 {
+		t.Fatalf("plan %v, %s unplaced", got, left.Dec())
+	}
+	// Top-ups alone place nothing, however large.
+	got, left = plan(funded(5, 1_000, 6, 1_000), funded(5, 1_000, 6, 1_000), 4, 8)
+	if len(got) != 0 || left.Uint64() != 100 {
+		t.Fatalf("plan %v, %s unplaced", got, left.Dec())
+	}
+}
+
+// Mainnet pool 1's recovery was placed in epoch 8 (ThroughEpoch 8) by an
+// owner assignment of at least its total, and the first epoch a top-up can
+// fund is after epoch 9's close. For every root from epoch 8 on, the plan and
+// what stays unplaced are exactly the same with the top-ups subtracted as
+// without, so every root and ledger byte is unchanged.
+func TestRecoverySurplusLeavesMainnetUnchanged(t *testing.T) {
+	schedule := ScheduledRecovery(mainnetVault2, 1)
+	if schedule == nil || schedule.ThroughEpoch != 8 {
+		t.Fatalf("mainnet schedule %+v", schedule)
+	}
+	total := schedule.total()
+	placement := total
+	placement.AddUint64(&placement, 1_000_000_000_000)
+	assigned := map[uint64]uint256.Int{8: placement}
+	for _, topUps := range []map[uint64]uint256.Int{
+		nil,
+		funded(10, 3_000_000_000_000),
+		funded(10, 3_000_000_000_000, 11, 700_000_000_000, 12, 1),
+	} {
+		withTopUps := maps.Clone(assigned)
+		for k, amount := range topUps {
+			withTopUps[k] = amount
+		}
+		surplus, err := RecoverySurplus(withTopUps, topUps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, roots := range [][2]uint64{{7, 8}, {8, 10}, {9, 10}, {10, 11}, {7, 12}} {
+			p, e := roots[0], roots[1]
+			before, after := PlanRecovery(schedule, withTopUps, 4, p, e), PlanRecovery(schedule, surplus, 4, p, e)
+			if !reflect.DeepEqual(before, after) {
+				t.Fatalf("top-ups %v, root %d..%d: plan %v, was %v", topUps, p+1, e, after, before)
+			}
+			if b, a := RecoveryRemaining(schedule, withTopUps, 4, e), RecoveryRemaining(schedule, surplus, 4, e); !b.Eq(&a) || !a.IsZero() {
+				t.Fatalf("top-ups %v through %d: unplaced %s, was %s", topUps, e, a.Dec(), b.Dec())
+			}
+		}
+	}
+	if got := PlanRecovery(schedule, assigned, 4, 7, 8); !reflect.DeepEqual(got, map[uint64][]Recovery{8: {{3, recoveryEpoch3}}}) {
+		t.Fatalf("epoch 8's root carries %v", got)
+	}
+}
