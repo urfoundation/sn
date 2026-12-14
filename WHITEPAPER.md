@@ -650,7 +650,8 @@ version 2 lifecycle (`VERSION2-FINAL.md` §5), in blocks after the epoch's end b
 ```
   ≤ +1,200 (≈4h)     STSettlement2.closeOperatorEpoch(e,n), by anyone: vault2 captures the pool hotkey's
                      movable stake, first deferring any earlier unfunded epoch. The v2 close window is this
-                     root commit window, not v1's 120-block close grace.
+                     root commit window, not v1's 120-block close grace. The window is policyAt(e)'s, 1,200
+                     blocks at launch; the owner Safe may widen it (mainnet/ROOT-WINDOW.md).
   ≤ +1,200           After the close, the operator publishes e's ledger and its root signer commits the root
                      (commitDistribution): a Merkle sum tree over the pool's cumulative per-coldkey accounts,
                      covering every epoch since the last finalized root.
