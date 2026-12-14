@@ -815,6 +815,14 @@ func nowStatement(file *amendment.File, current uint64) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Current epoch %d:\n", current)
 	for _, key := range order {
+		if key.kind == amendment.KindCapSafeHarbor {
+			statement, err := capSafeHarborNowStatement(file, entries, key.noID, current)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&out, "  no %d, %s: %s\n", key.noID, key.kind, statement)
+			continue
+		}
 		in, err := file.At(key.noID, current, nil)
 		if err != nil {
 			return "", err

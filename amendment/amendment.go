@@ -30,6 +30,11 @@
 // deployment's configuration may stand in, and only there: configuration is the
 // fallback for an amendment whose signing cannot happen before its first epoch
 // starts (WHITEPAPER.md §8.6.7).
+//
+// Version 5 is the cap safe harbor (cap_safe_harbor.go, mainnet/CAP-SAFE-HARBOR.md):
+// a deposit of exactly the epoch cap is compliant while its source epoch's root is not
+// committed, and once that epoch's statement verifies. Only a signed entry puts it in
+// force.
 package amendment
 
 import (
@@ -123,6 +128,9 @@ const (
 )
 
 func (k Kind) String() string {
+	if k == KindCapSafeHarbor {
+		return "the cap safe harbor"
+	}
 	switch k {
 	case KindExtenders:
 		return "the extender pool"
@@ -318,6 +326,9 @@ func NewCaptureTheFlagMixed(chainID uint64, netuid uint16, noID, fromEpoch uint6
 
 // Kind is what the entry amends, zero for a version this package does not read.
 func (e *Entry) Kind() Kind {
+	if e.Version == V5 {
+		return KindCapSafeHarbor
+	}
 	switch e.Version {
 	case V1:
 		return KindExtenders
@@ -362,6 +373,9 @@ func (e *Entry) validate() error {
 	case e.NoID == 0 || e.NoID >= ctfPoolBase:
 		return fmt.Errorf("amendment: operator %d is not an operator id, which is 1 to %d", e.NoID, ctfPoolBase-1)
 	}
+	if e.Version == V5 {
+		return e.validateCapSafeHarbor()
+	}
 	switch e.Version {
 	case V1:
 		if e.Extender == nil || e.Ctf != nil {
@@ -399,6 +413,9 @@ func (e *Entry) validate() error {
 
 // clauses are the entry's line after its version, one clause per term.
 func (e *Entry) clauses() []string {
+	if e.Version == V5 {
+		return e.capSafeHarborClausesOf()
+	}
 	clauses := []string{
 		"chain " + strconv.FormatUint(e.ChainID, 10),
 		"sn " + strconv.FormatUint(uint64(e.Netuid), 10),
@@ -491,6 +508,9 @@ func ParseLine(line string) (*Entry, error) {
 		return nil, fmt.Errorf("amendment: the version: %w", err)
 	}
 	entry := &Entry{Version: Version(min(version, 255))}
+	if entry.Version == V5 {
+		return parseCapSafeHarbor(line, rest)
+	}
 	var count int
 	switch entry.Version {
 	case V1:

@@ -222,6 +222,11 @@ func ParseFallback(chainID uint64, netuid uint16, lines []string) (*Fallback, er
 		if entry.ChainID != chainID || entry.Netuid != netuid {
 			return nil, fmt.Errorf("amendment: configured line %d is for chain %d sn %d, not chain %d sn %d", i+1, entry.ChainID, entry.Netuid, chainID, netuid)
 		}
+		// The server and every validator switch to it at the same epoch only through
+		// the one signed file.
+		if entry.Kind() == KindCapSafeHarbor {
+			return nil, fmt.Errorf("amendment: configured line %d is the cap safe harbor, which only a signed entry puts in force", i+1)
+		}
 		entry.configured = true
 		fallback.entries = append(fallback.entries, *entry)
 	}
