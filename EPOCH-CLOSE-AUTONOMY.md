@@ -207,12 +207,20 @@ are rare.
     pre-signed approval is usable.
   - **Recommended: (a)** at the next renewal (due before ~2027-02-16), with the window the owner chooses (decision D3).
     The window is a dead-man's switch on the owner's authority; a ladder gives no security a long window lacks.
-- **Visibility (no decision):** the window's end becomes a horizon gauge (§8 pattern) and pages 60 and 14 days ahead.
-  The taskworker cannot read the approval; the api loads it (`controller/st_reserved_attempt_upload.go:216`). This needs a
-  small exported accessor in sn (`ValidatorUploadDeployment`'s approved window) and an api gauge, after the server's sn lock
-  bump. xops `health.py` can check the validator's own reading too.
-- **Lapse default:** steering stops and the stopgap keeps UID 1's weights with the pool at about 10% (reserve mode). The
-  close itself goes on; only the pool's share falls. Say explicitly in the runbook that this is the safe default.
+- **Decided (D3, owner 12-15):** the next renewal, due before ~2027-02-16, signs a **12-month** window.
+- **Visibility (built on branches, not merged):** the taskworker cannot read the approval; the api loads it with its
+  upload lane. sn `ValidatorUploadDeployment.ApprovalWindow()` reports the loaded approval's window (it copies the signed
+  values and grants nothing), and every api process serves
+  `urnetwork_api_reserved_upload_approval_valid_through_timestamp_seconds` (the newest native head's chain time plus 12 s
+  a block to the approval's last block), `_native_block` and `_native_epoch` (the signed values, so a renewal can confirm
+  that every api process loaded the new pin), on the api dashboard. warp `SnTreasuryApprovalNear` warns 60 days ahead and
+  `SnTreasuryApprovalCritical` pages 14 days ahead (and after a lapse), on the earliest end any api process serves, so a
+  process left on the old pin after a renewal keeps them firing until it restarts. xops `health.py` could also report the
+  validator's own reading.
+- **Lapse default, and it is the safe one:** when the window ends the validator stops steering (it signs no weights), the
+  api refuses its uploads, and the xops stopgap keeps UID 1's weights in reserve mode, with the pool at about 10%. Nothing
+  else stops: the deposit, the root, the statement and payouts go on; only the pool's share falls until a renewed approval
+  is installed on the validator and every api process has restarted onto its pin. A lapse is not an outage.
 
 ### B2. The operator gas policy: years, not months
 
@@ -230,8 +238,28 @@ are rare.
 
 ### B5, B6. Configuration and runtime changes
 
-Validator configuration changes need a signature by design; batch them into the yearly renewal. Runtime upgrades go
-through the existing allowlist process.
+Both stop steering by design, and neither stops the close. The safe default is the same as an approval lapse: the
+validator signs no weights, and the xops stopgap keeps UID 1's weights in reserve mode (pool at about 10%) until the
+cause is fixed.
+
+- **B5, any change to the validator's configuration.** The approval signs the whole configuration hash (only its own
+  reference is left out), so a changed configuration is refused at startup ("approval names a different complete
+  configuration") and the validator does not run.
+  - *Announced by* the validator health pages (SnValidatorUnitInactive, SnValidatorProgressDown, SnValidatorRestarted).
+  - *Avoid it:* batch configuration changes into the yearly renewal, and load a rendered configuration with the release's
+    own loader before any restart, as the renewal kit's verify step does.
+  - *No early gauge:* the api loads only its own pin, never the validator's live configuration, so it cannot see B5
+    coming. That needs a check in the validator's deployment that refuses the restart when the loader refuses the
+    rendered configuration, or a validator health gauge of the loaded configuration hash against the approval's.
+- **B6, a subtensor runtime that `runtime_successor_profile` does not admit** (a changed consumed interface, or a raised
+  transaction version no review covers). The validator holds steering and says why once a minute; trails, settlement
+  and the audit keep running. The api's upload lane refuses the validator's uploads until the api admits the runtime too.
+  - *Announced* before enactment by SnRuntimeUpgradePending (the runtime upgrade watch). After enactment
+    `SnValidatorApiRuntimeNotAdmitted` pages when no api process admits the live runtime for 5 minutes. It names the
+    spec and transaction version, from `urnetwork_api_reserved_upload_native_runtime_admitted`, and a process restart
+    does not reset it. The validator's own steering pages also fire.
+  - *Fix:* the existing allowlist process: review the runtime, add its tuple, and ship the validator and the api
+    together, with the fleet runtime authority document.
 
 ## 4. Where an owner signature stays
 
