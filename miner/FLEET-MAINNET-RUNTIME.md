@@ -11,8 +11,8 @@ require a separately reviewed authority document and its approved SHA-256:
 The provider ships no mainnet genesis, runtime pin, or approval: the approved
 documents and their SHA-256 are published in
 [`mainnet/fleet-runtime-authority/`](../mainnet/fleet-runtime-authority/README.md#published)
-(runtimes 501 and 502: [`catalog-501-502.json`](../mainnet/fleet-runtime-authority/catalog-501-502.json),
-SHA-256 `af9a2dcdc6cc6af115742c938c5da5d0cbe264e8cde060b374937ed4caf098c7`). An endpoint
+(runtime 506: [`runtime-506.json`](../mainnet/fleet-runtime-authority/runtime-506.json),
+SHA-256 `f82e9e7d2a5150e71f186b0130c7090b5e0bfb1cb7e617dc29cb67360f8c6be4`). An endpoint
 observation, testnet release lock, testnet profile receipt, or successful dry
 run cannot supply approval. The digest argument is the operator's explicit
 selection of previously reviewed bytes; it is not a signature or a replacement

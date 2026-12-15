@@ -56,7 +56,17 @@ version** ("coordinator policy fields do not match the canonical local policy").
    version the coordinator or the validators would refuse, or an epoch that starts within the hour, and
    preflights the call from the Safe and the owner's `execTransaction` at one head. Run it again right before
    sending: the transaction carries the Safe's nonce.
-4. Readback: the same command with `readback` instead of `review` and without `--safe`.
+
+   Each call spends one of the coordinator's 64 versions, so raise the campaign deposit cap in the same call
+   when it is due: `--campaign-deposit-cap-rao N` replaces it too (owner decision of 2026-12-15: once for
+   about two years, 104 epoch-cap deposits beyond what is reserved). Review then also refuses a cap the
+   validators would stop on (below the larger of the signed policy's campaign cap and the epoch cap,
+   `validator/release_deposit_price.go`), one that leaves less than one epoch-cap deposit beyond
+   `campaignReserved()`, or one equal to the last version's, and prints `campaign_reserved` and the
+   epoch-cap deposits the new cap admits. Validators accept a raise at any epoch; the window rule above is
+   what needs the new release.
+4. Readback: the same command with `readback` instead of `review` and without `--safe`, with the same
+   `--campaign-deposit-cap-rao` when the call raised it.
 
 The first window the version widens is epoch `E`'s own, which closes at `end(E)`, a week after `E` begins.
 
