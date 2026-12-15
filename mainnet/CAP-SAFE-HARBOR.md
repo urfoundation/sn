@@ -152,3 +152,25 @@ it before the owner signs:
 follows the same order, so the two can be signed together. A wider root window
 (`rootCommitWindowBlocks` up to the finalize offset) needs this rule live first: with a two-day window, a late root
 would otherwise leave the pool without weight for up to two days.
+
+## 9. Once it is in force: one standing price, nothing per epoch
+
+- **The price.** One priced entry stays in force from `E` on with no expiry
+  ([DEPOSIT-PRICES.md](DEPOSIT-PRICES.md), "What to expect"). The cap is the price while usage owes more than it, as in
+  every priced epoch so far.
+- **Retired from `E`:**
+  - holding a priced entry back until the previous root commits;
+  - zero-price bridge entries after a missed root, including any signed ahead as insurance for an epoch at or after
+    `E`;
+  - the rule never to publish epoch `e + 1`'s price before epoch `e`'s root.
+- **What still takes a signature:** a price change, or a later version 5 line.
+- **What it does not cover:** a zero price, a root committed whose statement never comes (§5), and nine or more
+  epochs in a row with no verified usage.
+- **The proof** is `validator/epoch_close_autonomy_test.go`. One validator decides twelve consecutive epochs under one
+  signed entry, one signed line and one configuration, unchanged throughout. The run holds a late root, a missed root,
+  two misses in a row, a zero-demand epoch and an epoch over the cap. A variant replaces the zero-demand epoch with a
+  zero-capture one: it has usage but no root, because nothing was funded.
+  - Every audit is compliant. In decisions 4, 6, 9, 11 and 12, the safe harbor's own audit keeps the weight.
+  - Without the line, those five lose it.
+  - With the cap deposited at every boundary but no line, the same audits are refused, so the deposit alone buys
+    nothing.
