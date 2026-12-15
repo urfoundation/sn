@@ -28,9 +28,10 @@
 // Verify reads is retried until that block.
 // A pool with a phase C recovery schedule (ledger.ScheduledRecovery) also
 // has the recovery components its covered epochs must carry read from
-// vault2's SurplusAssigned events, each source amount checked against
-// vault1's terminal RootMissed entitlement, and Verify requires exactly
-// those (VERSION2-FINAL.md §16 step 6).
+// vault2's SurplusAssigned events, less STSettlement2's OperatorTopUp
+// events (an operator top-up is ordinary funding), each source amount
+// checked against vault1's terminal RootMissed entitlement, and Verify
+// requires exactly those (VERSION2-FINAL.md §16 step 6).
 // The decision and the demand set, drawn once after the commit was seen, are
 // recorded before anything is sent, and sends take their trees from
 // custody; the auditor sender is idempotent, so a restart sends exactly the
@@ -108,7 +109,8 @@ type settlementV2AuditReader interface {
 	// or deleted while a demand was open, and the indexes of those demands.
 	demandHistory(ctx context.Context, state *settlementV2PoolState) (doublings uint, again []uint64, err error)
 	// recoveries returns the phase C recovery components the pending root's
-	// covered epochs must carry (ledger.PlanRecovery), each source amount
+	// covered epochs must carry (ledger.PlanRecovery over
+	// ledger.RecoverySurplus), each source amount
 	// checked against vault1 at state's pinned block, or nil for a pool
 	// without a recovery schedule.
 	recoveries(ctx context.Context, state *settlementV2PoolState) (map[uint64][]ledger.Recovery, error)
@@ -247,7 +249,7 @@ func newReleaseSettlementV2Audit(ctx context.Context, cfg *ReleaseConfig, chain 
 		}
 		pools[i] = settlementV2AuditPool{noID: operator.NoID, objects: objects}
 	}
-	reader := &settlementV2AuditChain{chain: chain, vault: addresses.Vault, settlementVault: common.HexToAddress(cfg.SettlementVault), deployBlock: cfg.DeployBlock}
+	reader := &settlementV2AuditChain{chain: chain, vault: addresses.Vault, settlement: addresses.Settlement, settlementVault: common.HexToAddress(cfg.SettlementVault), deployBlock: cfg.DeployBlock}
 	audit := newSettlementV2Audit(reader, custody, sender, pools, options.LedgerMaxBytes)
 	var fallback []string
 	if options.AmendmentsFallback != "" {

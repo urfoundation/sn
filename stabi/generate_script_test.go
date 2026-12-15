@@ -95,8 +95,9 @@ func (self *generatorTestBarrier) close() error {
 
 // generatorTestArtifacts are the forge artifacts generate.sh reads, each with
 // the ABI file and the binding it generates from it. The STSettlement2 proxy's
-// ABI and binding come from its newest implementation, STSettlement2Ctf, and
-// the settlement v2 contracts share one combined binding.
+// ABI and binding come from its newest implementation, STSettlement2Ctf; the
+// operator top-up implementation is bound as its own type; and the settlement
+// v2 contracts share one combined binding.
 var generatorTestArtifacts = []struct{ artifact, abi, binding string }{
 	{"STSubnet", "STSubnet", "stsubnet.go"},
 	{"STCoordinator", "STCoordinator", "stcoordinator.go"},
@@ -107,6 +108,7 @@ var generatorTestArtifacts = []struct{ artifact, abi, binding string }{
 	{"STSettlement2Ctf", "STSettlement2", "stsettlement2.go"},
 	{"STClaimBatcher", "STClaimBatcher", "stsettlement2.go"},
 	{"STCtfCarry", "STCtfCarry", "stsettlement2.go"},
+	{"STSettlement2TopUp", "STSettlement2TopUp", "stsettlement2.go"},
 }
 
 // newGeneratorTestEnvironment constructs a hermetic PATH plus a controllable

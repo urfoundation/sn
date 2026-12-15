@@ -197,34 +197,52 @@ var settlement2RecoverySchedule = ledger.ScheduledRecovery
 // an assignment must place all of it in one call, to an epoch the schedule
 // still covers: a short or split one would spread it across roots, and one
 // after the schedule's last epoch would be ordinary funding. The pool's
-// SurplusAssigned logs are read from the schedule's first block to the head.
-// A pool without a schedule, or whose recovery is placed, is not limited.
+// SurplusAssigned logs, and STSettlement2's OperatorTopUp logs of the pool
+// (an operator top-up is ordinary funding, ledger.RecoverySurplus), are read
+// in one query per span from the schedule's first block to the head. A pool
+// without a schedule, or whose recovery is placed, is not limited.
 func reviewSettlement2Recovery(ctx context.Context, chain *upgradeChain, head uint64, vault2 common.Address, call settlement2OwnerCall, firstEpoch uint64, facts map[string]string) error {
 	schedule := settlement2RecoverySchedule(vault2, call.noId)
 	if schedule == nil {
 		return nil
 	}
-	surplus := map[uint64]uint256.Int{}
-	topics := []any{[]common.Hash{settlement2SurplusAssignedTopic}, []common.Hash{common.BigToHash(new(big.Int).SetUint64(call.noId))}}
-	vaultAbi := stabi.NewSTSettlementVault2()
+	assigned, topUps := map[uint64]uint256.Int{}, map[uint64]uint256.Int{}
+	topics := []any{[]common.Hash{settlement2SurplusAssignedTopic, settlement2OperatorTopUpTopic}, []common.Hash{common.BigToHash(new(big.Int).SetUint64(call.noId))}}
+	addresses := []string{vault2.Hex(), call.settlement.Hex()}
+	vaultAbi, topUpAbi := stabi.NewSTSettlementVault2(), stabi.NewSTSettlement2TopUp()
 	for from := schedule.FromBlock; from <= head; from += settlement2LogChunkBlocks {
 		var logs []types.Log
-		filter := map[string]any{"address": vault2.Hex(), "fromBlock": hexutil.EncodeUint64(from), "toBlock": hexutil.EncodeUint64(min(from+settlement2LogChunkBlocks-1, head)), "topics": topics}
+		filter := map[string]any{"address": addresses, "fromBlock": hexutil.EncodeUint64(from), "toBlock": hexutil.EncodeUint64(min(from+settlement2LogChunkBlocks-1, head)), "topics": topics}
 		if err := chain.client.callUpgradeRead(ctx, "eth_getLogs", []any{filter}, &logs); err != nil {
-			return fmt.Errorf("vault2 SurplusAssigned logs from block %d: %w", from, err)
+			return fmt.Errorf("vault2 SurplusAssigned and settlement2 OperatorTopUp logs from block %d: %w", from, err)
 		}
 		for i := range logs {
-			event, err := vaultAbi.UnpackSurplusAssignedEvent(&logs[i])
-			if err != nil || logs[i].Address != vault2 || !event.NoId.IsUint64() || event.NoId.Uint64() != call.noId || !event.Epoch.IsUint64() {
-				return upgradeRefusal(fmt.Sprintf("vault2 log %d of block %d is not a SurplusAssigned of pool %d", logs[i].Index, logs[i].BlockNumber, call.noId))
+			var noId, epoch, value *big.Int
+			totals := assigned
+			switch {
+			case logs[i].Address == vault2 && len(logs[i].Topics) > 0 && logs[i].Topics[0] == settlement2SurplusAssignedTopic:
+				if event, err := vaultAbi.UnpackSurplusAssignedEvent(&logs[i]); err == nil {
+					noId, epoch, value = event.NoId, event.Epoch, event.Amount
+				}
+			case logs[i].Address == call.settlement && len(logs[i].Topics) > 0 && logs[i].Topics[0] == settlement2OperatorTopUpTopic:
+				if event, err := topUpAbi.UnpackOperatorTopUpEvent(&logs[i]); err == nil {
+					noId, epoch, value, totals = event.NoId, event.Epoch, event.Amount, topUps
+				}
 			}
-			amount, overflow := uint256.FromBig(event.Amount)
+			if noId == nil || !noId.IsUint64() || noId.Uint64() != call.noId || !epoch.IsUint64() {
+				return upgradeRefusal(fmt.Sprintf("log %d of block %d from %s is not a vault2 SurplusAssigned or a settlement2 OperatorTopUp of pool %d", logs[i].Index, logs[i].BlockNumber, logs[i].Address.Hex(), call.noId))
+			}
+			amount, overflow := uint256.FromBig(value)
 			if overflow {
-				return upgradeRefusal(fmt.Sprintf("vault2 log %d of block %d assigns 2^256 or more", logs[i].Index, logs[i].BlockNumber))
+				return upgradeRefusal(fmt.Sprintf("log %d of block %d adds 2^256 or more", logs[i].Index, logs[i].BlockNumber))
 			}
-			total := surplus[event.Epoch.Uint64()]
-			surplus[event.Epoch.Uint64()] = *total.Add(&total, amount)
+			total := totals[epoch.Uint64()]
+			totals[epoch.Uint64()] = *total.Add(&total, amount)
 		}
+	}
+	surplus, err := ledger.RecoverySurplus(assigned, topUps)
+	if err != nil {
+		return upgradeRefusal(err.Error())
 	}
 	unplaced := ledger.RecoveryRemaining(schedule, surplus, firstEpoch, call.epoch)
 	facts["recovery_unplaced"], facts["recovery_through_epoch"] = unplaced.Dec(), fmt.Sprint(schedule.ThroughEpoch)
@@ -255,6 +273,16 @@ var settlement2SurplusAssignedTopic = func() common.Hash {
 		panic(err)
 	}
 	return parsed.Events["SurplusAssigned"].ID
+}()
+
+// settlement2OperatorTopUpTopic is the top-up implementation's OperatorTopUp
+// event ID (evm/src/STSettlement2TopUp.sol).
+var settlement2OperatorTopUpTopic = func() common.Hash {
+	parsed, err := stabi.STSettlement2TopUpMetaData.ParseABI()
+	if err != nil {
+		panic(err)
+	}
+	return parsed.Events["OperatorTopUp"].ID
 }()
 
 // ownerCallView is upgradeView for a contract binding's packed call.

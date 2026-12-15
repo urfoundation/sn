@@ -153,9 +153,11 @@
 // code (ScheduledRecovery, keyed by vault2 and no_id; mainnet pool 1
 // recovers epoch 3 through epoch 8). Where it lands is a fact of the chain:
 // PlanRecovery makes the recovery the first part of the pool's vault2
-// SurplusAssigned amounts, in epoch order from firstEpoch through the
-// schedule's last epoch, so each epoch places as much of the unplaced total
-// as its own surplus holds. One assignment of the swept surplus places it in
+// SurplusAssigned amounts, less the pool's STSettlement2 OperatorTopUp
+// amounts (RecoverySurplus: a top-up is the operator's own alpha and stays
+// ordinary funding), in epoch order from firstEpoch through the schedule's
+// last epoch, so each epoch places as much of the unplaced total as its own
+// surplus holds. One assignment of the swept surplus places it in
 // one epoch; a split or short one is placed across epochs, never dropped;
 // once the total is placed no later surplus is recovery; and
 // RecoveryRemaining says what is still unplaced. A root carries the parts
