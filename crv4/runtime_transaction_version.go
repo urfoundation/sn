@@ -59,6 +59,15 @@ import "slices"
 // release-505) keep transaction version 3 and runtime502's consumed calls,
 // events, storage and signed extensions in their CI try-runtime builds; 505 is
 // pre-admitted from that build. Pinned in runtime505_metadata_test.go.
+// Runtime506 (subtensor tag v506, enacted on Finney from block 9729425,
+// 2026-12-15) keeps transaction version 3 and runtime502's consumed calls,
+// events, storage and signed extensions, so a producer payload differs from
+// runtime502's only in the signed spec version. Pinned in
+// runtime506_metadata_test.go.
+// Runtime507 (from block 9730747, 2026-12-15) is runtime506 with only the spec
+// version raised: transaction version 3 and every consumed call, event,
+// storage item and signed extension unchanged. Pinned in
+// runtime507_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -74,6 +83,8 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 506, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
