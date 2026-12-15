@@ -24,8 +24,8 @@ document works only while the chain runs a runtime it lists. Finney never ran 50
 went from 499 to 501 at block 9,693,957 on 2026-12-10 and to 502 at block 9,695,241
 the same day, and to 506 at block 9,729,425 on 2026-12-15. `runtime-506.json` lists
 506, which Finney runs, so fleet commands that use it work. Register and publish under
-506 need a provider release built from sn main at or after the merge of
-`fix/runtime-506-1215` (`f41bcda9`), which admits 506 at transaction version 3: an
+506 need a provider release built from sn main at or after `8fc99434`, the merge of
+`fix/runtime-506-1215`, which admits 506 at transaction version 3: an
 older provider refuses it before signing. The documents above it stay here, but they
 no longer work: Finney runs none of their runtimes. When Finney upgrades to a runtime no
 published document lists, mainnet fleet commands refuse until one that lists it is
