@@ -222,6 +222,10 @@ type ValidatorUploadAdmission struct {
 	historyPending bool
 	closed         bool
 	leases         sync.WaitGroup
+
+	// What the refreshes last read of the native chain, for NativeStatus;
+	// under stateLock.
+	nativeStatus ValidatorUploadNativeStatus
 }
 
 // File custody and canonical context syntax precede the first RPC. The API
@@ -550,6 +554,7 @@ func (self *ValidatorUploadAdmission) refresh(ctx context.Context, now time.Time
 		return err
 	}
 	nativeObserver, err := ValidatorUploadNativeObserverContext(ctx, self.native, self.config.Deployment)
+	self.observeNativeStatus(nativeObserver, err, self.clock())
 	if err != nil {
 		return err
 	}

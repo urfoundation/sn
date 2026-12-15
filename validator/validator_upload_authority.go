@@ -77,6 +77,9 @@ type ValidatorUploadNativeObserver struct {
 	Number          uint64
 	Hash            types.Hash
 	TimestampMillis uint64
+	// The runtime authenticated at Hash: the approved one or an admitted
+	// successor.
+	Runtime crv4.RuntimeVersionIdentity
 }
 
 // The fixed eight-byte native timestamp is retained only after closing
@@ -166,7 +169,7 @@ func validatorUploadNativeObserverAttempt(ctx context.Context, native *crv4.Chai
 	if err := finality.close(ctx, native, block); err != nil {
 		return result, err
 	}
-	return ValidatorUploadNativeObserver{Number: number, Hash: hash, TimestampMillis: timestamp}, nil
+	return ValidatorUploadNativeObserver{Number: number, Hash: hash, TimestampMillis: timestamp, Runtime: artifact.Version}, nil
 }
 
 // Reads one complete finalized header through the bounded real RPC transport.
