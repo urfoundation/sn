@@ -650,7 +650,8 @@ version 2 lifecycle (`VERSION2-FINAL.md` §5), in blocks after the epoch's end b
 ```
   ≤ +1,200 (≈4h)     STSettlement2.closeOperatorEpoch(e,n), by anyone: vault2 captures the pool hotkey's
                      movable stake, first deferring any earlier unfunded epoch. The v2 close window is this
-                     root commit window, not v1's 120-block close grace.
+                     root commit window, not v1's 120-block close grace. The window is policyAt(e)'s, 1,200
+                     blocks at launch; the owner Safe may widen it (mainnet/ROOT-WINDOW.md).
   ≤ +1,200           After the close, the operator publishes e's ledger and its root signer commits the root
                      (commitDistribution): a Merkle sum tree over the pool's cumulative per-coldkey accounts,
                      covering every epoch since the last finalized root.
@@ -809,8 +810,8 @@ function sets subnet weights.
   captured funding and emits an
   explicit dust deferral while the α remains on the same pool hotkey to accumulate; a price-read failure
   reverts for retry. Only an exact measured pool decrease and escrow increase enter the accounting ledger.
-  From E_s, vault2 captures each v2 pool the same way, except that the close window is the 1,200-block
-  (+4h) root commit window, closing an epoch first defers every earlier unfunded epoch of the pool, and a
+  From E_s, vault2 captures each v2 pool the same way, except that the close window is the epoch's root
+  commit window (1,200 blocks, +4h, at launch), closing an epoch first defers every earlier unfunded epoch of the pool, and a
   capture the runtime refuses (dust, or a runtime failure) reverts: the epoch is later deferred with zero
   funding, and its α stays on the pool hotkey for the next close. vault2 observes only the pool hotkey's
   movable stake (below). The pool must lose exactly the observed stake; escrow may gain one rao less, and
@@ -3242,7 +3243,7 @@ designs, §9.3/§13.6) is an open post‑launch question, not a committed roadma
   lowering existing balances; an account that is faulted but **never demanded** while the tree is
   withheld *and* admission is bypassed (an owner upgrade, or the root-signer and auditor keys) — watchers
   demand a value-weighted sample, so the larger the theft, the likelier it is caught; and an epoch whose
-  **close is missed** beyond its 1,200-block window, whose share moves to later earners. Nor is delivery
+  **close is missed** beyond its root commit window (1,200 blocks at launch), whose share moves to later earners. Nor is delivery
   time promised: at live rates about 1,450 α per epoch reaches the pool — the providers' momentum share,
   1/10 of the miner allocation, less θ = 3/10 for the head (§8.5) — ≈ 0.0145 α per
   provider per week at 100k providers, so a 250k-gas claim at a 5 gwei base fee (≈ 0.19 α; the rehearsal
@@ -3535,8 +3536,8 @@ re-registers its hotkey through `registerPoolUid`, paying the burn.
 | Parameter | Symbol | Suggested | Notes |
 |---|---|---|---|
 | Epoch length | `T_epoch` | 50 400 blocks (7 d), on mainnet from epoch 1 (epoch 0: 7,200 blocks) | settlement period |
-| Operator data deadline | — | +4 h (1,200 blocks) | `README.md`; the root commit window, unchanged in v2 settlement |
-| Close window | — | v1: 120 blocks after the epoch end; **v2: the 1,200-block commit window** | a v2 close missed beyond it defers the epoch with zero funding, and the next close captures its emission for later earners (§12.3) |
+| Operator data deadline | — | +4 h (1,200 blocks) at launch | `README.md`; the root commit window, `policyAt(e).rootCommitWindowBlocks`, unchanged in v2 settlement. The owner Safe may widen it from a later epoch under the same policy hash, up to the 14,400-block finalize offset, which validators accept ([mainnet/ROOT-WINDOW.md](mainnet/ROOT-WINDOW.md)) |
+| Close window | — | v1: 120 blocks after the epoch end; **v2: the root commit window** (1,200 blocks at launch) | a v2 close missed beyond it defers the epoch with zero funding, and the next close captures its emission for later earners (§12.3) |
 | Challenge window (v2) | `CHALLENGE_BLOCKS` | **14,400 blocks** (≈ 48 h) from the commit, a constant of vault2 | no v2 root finalizes earlier or with a path demand open; needs `T_epoch` ≥ commit window + 14,400 (mainnet's 50,400 holds; testnet's 360-block cadence does not), checked at pool registration; every later v1 policy must keep it, which no contract checks (§5). v1 instead finalizes 14,400 blocks after the epoch end |
 | Demand fee (v2) | `demandFeeWei` | 750,000 rao (7.5·10^14 wei): one answer's gas at the planning fee, 149,074 gas at 5 gwei, rounded up; a nonzero multiple of 10^9 wei | immutable in vault2 and kept by it, never paid to the answerer; the runtime moves only whole rao of a call's value. The rehearsal measured an answer at depth 29 at 149,074 gas and a demand at 98,268. Each account of each finalized root can be demanded once per pending root, so the possible demands grow with the number of roots, each paying the fee |
 | Root approval (v2) | — | owner-admitted auditor addresses (≤ 16); **quorum 1 at launch** (the validator); approve before the end of epoch `e+1` | a root still unfinalized at the end of epoch `e+1` can be replaced by the next commit, and its epochs' funding stays for that root (§13.1) |
