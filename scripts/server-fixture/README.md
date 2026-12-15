@@ -34,8 +34,9 @@ Both complete gates run the tool tests in normal and race mode inside their
 existing isolation phase; the full suite-resource guard remains unchanged.
 
 Suite mode admits the exact checked-in resource manifest before writing any
-output. It creates dedicated platform and OAuth signing keys, a fresh token
-pair for admin_refused clients (an RSA-3072 key then an ML-DSA-65 key, two
+output. It creates a dedicated platform signing key, a dedicated OAuth signer
+(an RSA-3072 and ML-DSA-65 pair under the kid its thumbprint gives, the only
+alg server's OAuth key sets take), a fresh token pair for admin_refused clients (an RSA-3072 key then an ML-DSA-65 key, two
 PKCS #8 blocks in `jwt-local-evaluator-pair.pem`, named under jwt.yml's
 `pair_key_paths`), proxy/WireGuard and observed-egress keys, valid synthetic
 tls pairs, and typed local resources.

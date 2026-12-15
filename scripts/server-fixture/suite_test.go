@@ -23,10 +23,12 @@ import (
 	"testing"
 	"time"
 
+	gojwt "github.com/golang-jwt/jwt/v5"
 	clientconnect "github.com/urnetwork/connect"
 	serverpkg "github.com/urnetwork/server"
 	servercontroller "github.com/urnetwork/server/controller"
 	servermodel "github.com/urnetwork/server/model"
+	serveroauth "github.com/urnetwork/server/oauth"
 	serversession "github.com/urnetwork/server/session"
 	"gopkg.in/yaml.v3"
 )
@@ -216,6 +218,45 @@ func TestServerFixtureSuiteTokenPairSignsAdminRefusedTokens(t *testing.T) {
 	}
 	if _, err := serversession.ParseByJwt(context.Background(), ordinary); err != nil {
 		t.Fatalf("the suite's single-key token did not verify: %v", err)
+	}
+}
+
+// The suite's dedicated OAuth signer is a pair, the only alg server's OAuth key
+// sets take (D-TEAM-43): the real oauth package loads it from auth.yml under
+// the kid its own thumbprint gives, and it signs and verifies a pair token.
+func TestServerFixtureSuiteOauthSignerIsAPairUnderItsThumbprint(t *testing.T) {
+	parent, _ := fixtureTestInputs(t)
+	server := suiteFixtureServerSource(t)
+	report, err := createSuiteFixture(parent, server, "127.0.0.1:35431", "127.0.0.1:36371")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WARP_HOME", report.Workspace)
+	t.Setenv("WARP_VAULT_HOME", filepath.Join(report.Workspace, "vault"))
+	t.Setenv("WARP_CONFIG_HOME", filepath.Join(report.Workspace, "config"))
+	t.Setenv("WARP_SITE_HOME", filepath.Join(report.Workspace, "site"))
+	key := serveroauth.SigningKey()
+	kid, err := serveroauth.SignerPairKid(&key.RsaKey.PublicKey, key.MlDsaKey.PublicKey())
+	if err != nil || key.Alg != serveroauth.SignerAlgPair || key.Kid != kid || len(serveroauth.VerificationKeys()) != 1 {
+		t.Fatalf("the suite's OAuth signer is not one pair under its thumbprint: %s %s %v", key.Alg, key.Kid, err)
+	}
+	if serveroauth.Issuer() != "https://auth.fixture.example" {
+		t.Fatalf("the suite's OAuth issuer is %s", serveroauth.Issuer())
+	}
+	signed, err := gojwt.NewWithClaims(serveroauth.SigningMethodPair, gojwt.RegisteredClaims{Subject: "fixture"}).SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(signed, ".")
+	if len(parts) != 3 {
+		t.Fatal("the OAuth pair token is not a JWS")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := serveroauth.SigningMethodPair.Verify(parts[0]+"."+parts[1], signature, key.PairPublicKey()); err != nil {
+		t.Fatalf("the suite's OAuth pair does not verify its own token: %v", err)
 	}
 }
 

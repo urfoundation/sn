@@ -251,12 +251,22 @@ func validateSuiteFixtureAuthorities(postgres, redis string) error {
 	return nil
 }
 
-// The RSA half of the suite's token pair: server's keyring reads only RSA-3072 there (§7.8; owner decision 821).
+// The RSA half of a signing pair: server reads only RSA-3072 there, in its token keyring and its OAuth signer keys
+// alike (§7.8; owner decision 821).
 const suiteFixturePairRsaBitCount = 3072
 
-// A fresh throwaway token pair, the signing key of the suite's admin_refused clients (§7.8): an RSA-3072 key then an
-// ML-DSA-65 key, two PKCS #8 "PRIVATE KEY" blocks, as server's local/testdata pair and its keyring read them.
-func suiteFixtureTokenPair() ([]byte, error) {
+// The OAuth signer keys' only alg since server dropped ES256 from every key set (D-TEAM-43): a pair, signed with both.
+const suiteFixtureOauthAlg = "PS256+ML-DSA-65"
+
+// A fresh throwaway signing pair (§7.8): an RSA-3072 key then an ML-DSA-65 key, encoded as two PKCS #8 "PRIVATE KEY"
+// blocks, the layout server's token keyring (pair_key_paths) and its OAuth signer keys both read.
+type suiteFixturePair struct {
+	rsa     *rsa.PrivateKey
+	mlDsa   *mldsa.PrivateKey
+	encoded []byte
+}
+
+func newSuiteFixturePair() (*suiteFixturePair, error) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, suiteFixturePairRsaBitCount)
 	if err != nil {
 		return nil, err
@@ -273,8 +283,21 @@ func suiteFixtureTokenPair() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaDer}),
-		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mlDsaDer})...), nil
+	encoded := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaDer}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mlDsaDer})...)
+	return &suiteFixturePair{rsa: rsaKey, mlDsa: mlDsaKey, encoded: encoded}, nil
+}
+
+// The pair's OAuth kid in the unprefixed (mcp) set, as server's oauth.SignerPairKid computes it: the base64url sha256
+// of the RSA key's and then the ML-DSA-65 key's RFC 7638 jwk thumbprints, whose member order is normative.
+func (self *suiteFixturePair) oauthKid() string {
+	n := base64.RawURLEncoding.EncodeToString(self.rsa.N.Bytes())
+	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(self.rsa.E)).Bytes())
+	rsaThumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"e":"%s","kty":"RSA","n":"%s"}`, e, n)))
+	pub := base64.RawURLEncoding.EncodeToString(self.mlDsa.PublicKey().Bytes())
+	mlDsaThumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"alg":"ML-DSA-65","kty":"AKP","pub":"%s"}`, pub)))
+	sum := sha256.Sum256(append(rsaThumbprint[:], mlDsaThumbprint[:]...))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // Fresh independent key material never crosses the public report boundary.
@@ -317,12 +340,17 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	// generated before any output exists, so a failure leaves the parent empty
-	pairPem, err := suiteFixtureTokenPair()
+	// generated before any output exists, so a failure leaves the parent empty: the
+	// admin_refused clients' token pair and the dedicated OAuth signer, both pairs
+	tokenPair, err := newSuiteFixturePair()
 	if err != nil {
 		return report, err
 	}
-	report, err = createFixtureWithPair(parent, server, pairPem)
+	oauthPair, err := newSuiteFixturePair()
+	if err != nil {
+		return report, err
+	}
+	report, err = createFixtureWithPair(parent, server, tokenPair.encoded)
 	if err != nil {
 		return report, err
 	}
@@ -332,18 +360,7 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 		}
 	}()
 
-	oauthKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return report, err
-	}
-	oauthDer, err := x509.MarshalECPrivateKey(oauthKey)
-	if err != nil {
-		return report, err
-	}
-	x := base64.RawURLEncoding.EncodeToString(oauthKey.X.FillBytes(make([]byte, 32)))
-	y := base64.RawURLEncoding.EncodeToString(oauthKey.Y.FillBytes(make([]byte, 32)))
-	thumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}`, x, y)))
-	kid := base64.RawURLEncoding.EncodeToString(thumbprint[:])
+	kid := oauthPair.oauthKid()
 	wgKey, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return report, err
@@ -383,8 +400,8 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	pg := []byte(fmt.Sprintf("authority: %q\nuser: bringyour\npassword: urnetwork-local-test\ndb: bringyour\n", postgres))
 	redisResource := []byte(fmt.Sprintf("authority: %q\npassword: \"\"\ndb: 0\ncluster: false\n", redis))
 	resources := map[string][]byte{
-		"vault/auth.yml":                []byte(fmt.Sprintf("reject_missing_expiration: true\nreject_expired: true\noauth:\n  issuer: https://auth.fixture.example\n  authorization_endpoint: https://auth.fixture.example/authorize\n  signer_keys:\n    - kid: %q\n      path: fixture-oauth.key\n      alg: ES256\n      create_time: '2000-01-01T00:00:00Z'\n", kid)),
-		"vault/fixture-oauth.key":       pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: oauthDer}),
+		"vault/auth.yml":                []byte(fmt.Sprintf("reject_missing_expiration: true\nreject_expired: true\noauth:\n  issuer: https://auth.fixture.example\n  authorization_endpoint: https://auth.fixture.example/authorize\n  signer_keys:\n    - kid: %q\n      path: fixture-oauth.key\n      alg: %s\n      create_time: '2000-01-01T00:00:00Z'\n", kid, suiteFixtureOauthAlg)),
+		"vault/fixture-oauth.key":       oauthPair.encoded,
 		"vault/jwt-local-evaluator.pem": jwtKey,
 		"vault/client.yml":              []byte(fmt.Sprintf("client_ip_hash_pepper: %q\n", hex.EncodeToString(secrets[0]))),
 		"vault/proxy.yml":               []byte(fmt.Sprintf("hosts:\n  proxy.fixture.example:\n    fixture:\n      socks: 1080\n      http: 8080\n      https: 8443\n      api: 8444\n      wg: 51820\nsecrets:\n  - %q\nwg:\n  private_key: %q\n  public_key: %q\n", hex.EncodeToString(secrets[1]), base64.StdEncoding.EncodeToString(wgKey.Bytes()), base64.StdEncoding.EncodeToString(wgKey.PublicKey().Bytes()))),
