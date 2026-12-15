@@ -34,8 +34,11 @@ Both complete gates run the tool tests in normal and race mode inside their
 existing isolation phase; the full suite-resource guard remains unchanged.
 
 Suite mode admits the exact checked-in resource manifest before writing any
-output. It creates dedicated platform and OAuth signing keys, proxy/WireGuard
-and observed-egress keys, valid synthetic tls pairs, and typed local resources.
+output. It creates dedicated platform and OAuth signing keys, a fresh token
+pair for admin_refused clients (an RSA-3072 key then an ML-DSA-65 key, two
+PKCS #8 blocks in `jwt-local-evaluator-pair.pem`, named under jwt.yml's
+`pair_key_paths`), proxy/WireGuard and observed-egress keys, valid synthetic
+tls pairs, and typed local resources.
 The existing server script's tls aliases determine filenames only: certificate
 subjects and names remain `fixture.example`. No source/live certificate, wallet,
 account, endpoint or host vault is imported. The only copied configuration

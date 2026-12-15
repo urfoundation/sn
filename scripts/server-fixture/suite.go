@@ -8,7 +8,9 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -31,7 +33,7 @@ import (
 // The generator owns this exact typed census. A changed upstream manifest
 // requires an explicit resource implementation, never a generic empty file.
 var suiteFixtureResourceKindNames = map[string][]string{
-	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "jwt.yml", "jwt-local-evaluator.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
+	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "jwt.yml", "jwt-local-evaluator.pem", "jwt-local-evaluator-pair.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
 	"vault_tree": {"tls"},
 	"config":     {"apple_roots.pem", "brevo.yml", "db.yml", "email.yml", "mmdb/places.yml", "pro.yml", "redis.yml", "settings.yml", "subsidy.yml", "tls.yml"},
 }
@@ -249,6 +251,32 @@ func validateSuiteFixtureAuthorities(postgres, redis string) error {
 	return nil
 }
 
+// The RSA half of the suite's token pair: server's keyring reads only RSA-3072 there (§7.8; owner decision 821).
+const suiteFixturePairRsaBitCount = 3072
+
+// A fresh throwaway token pair, the signing key of the suite's admin_refused clients (§7.8): an RSA-3072 key then an
+// ML-DSA-65 key, two PKCS #8 "PRIVATE KEY" blocks, as server's local/testdata pair and its keyring read them.
+func suiteFixtureTokenPair() ([]byte, error) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, suiteFixturePairRsaBitCount)
+	if err != nil {
+		return nil, err
+	}
+	mlDsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return nil, err
+	}
+	rsaDer, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	if err != nil {
+		return nil, err
+	}
+	mlDsaDer, err := x509.MarshalPKCS8PrivateKey(mlDsaKey)
+	if err != nil {
+		return nil, err
+	}
+	return append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaDer}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mlDsaDer})...), nil
+}
+
 // Fresh independent key material never crosses the public report boundary.
 func suiteFixtureSecret() ([]byte, error) {
 	value := make([]byte, 32)
@@ -289,7 +317,12 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	report, err = createFixture(parent, server)
+	// generated before any output exists, so a failure leaves the parent empty
+	pairPem, err := suiteFixtureTokenPair()
+	if err != nil {
+		return report, err
+	}
+	report, err = createFixtureWithPair(parent, server, pairPem)
 	if err != nil {
 		return report, err
 	}
