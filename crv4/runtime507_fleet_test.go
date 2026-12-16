@@ -26,8 +26,8 @@ func TestRuntime507FleetAuthorityMatchesTheReviewedRuntime(t *testing.T) {
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Schema != "urnetwork-mainnet-fleet-runtime-authority-v1" || document.RuntimeSourceCommit != "3b2f5daf69a64b6626f2d9f00939aaf1e96d307a" {
-		t.Fatalf("runtime-507.json is not the v1 document for subtensor release-507 3b2f5daf: %s, %s", document.Schema, document.RuntimeSourceCommit)
+	if document.Schema != "urnetwork-mainnet-fleet-runtime-authority-v1" || document.RuntimeSourceCommit != "c105acbefb108ef76170fcffeedd01a676ae2b40" {
+		t.Fatalf("runtime-507.json is not the v1 document for subtensor v507 c105acbe: %s, %s", document.Schema, document.RuntimeSourceCommit)
 	}
 	if document.RuntimeVersion != runtime507TestIdentity || document.RuntimeCodeHash != runtime507TestCodeHash || document.RuntimeMetadataHash != runtime507TestMetadataHash {
 		t.Fatalf("runtime-507.json is not runtime507: %+v %s %s", document.RuntimeVersion, document.RuntimeCodeHash, document.RuntimeMetadataHash)

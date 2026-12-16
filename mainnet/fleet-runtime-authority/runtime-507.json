@@ -5,7 +5,7 @@
   "evm_chain_id": 964,
   "netuid": 25,
   "coordinator": "0xc18925925e2b7bb9059b7d696b8c92762ae86406",
-  "runtime_source_commit": "3b2f5daf69a64b6626f2d9f00939aaf1e96d307a",
+  "runtime_source_commit": "c105acbefb108ef76170fcffeedd01a676ae2b40",
   "runtime_review_scope": "urnetwork-fleet-register-commitment-frontier-v1",
   "runtime_review_sha256": "PENDING_SHA256_OF_SIGNED_OFF_RUNTIME_507_REVIEW_________________",
   "runtime_version": {
