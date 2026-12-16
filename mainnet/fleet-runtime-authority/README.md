@@ -29,9 +29,10 @@ that use it work. Register and publish under 507 need a provider release built f
 main at or after `429defda`, the merge of `fix/runtime-507-1215`, which admits 507 at
 transaction version 3: an older provider refuses it before signing. Finney enacted 507
 at 22:21Z, before upstream published its source: the v507 tag and release (`c105acbe`,
-whose `deployment.json` and srtool digest name it) came at 23:34Z, and they add
-`32715a64` (set_children refuses an empty childkey update below the stake threshold) to
-the branch `release-507` at `3b2f5daf`, which raised only the spec version. The
+whose `deployment.json` and srtool digest name it) came at 23:34Z. Besides the spec
+version it carries `32715a64` (set_children refuses an empty childkey update below the
+stake threshold), which the branch `release-507` at `3b2f5daf`, raising only the spec
+version, lacks. The
 document's source is the tag's commit; the release's `subtensor.wasm` is `:code`, and an
 independent srtool rebuild of `c105acbe` reproduces it. The documents above it stay here, but they
 no longer work: Finney runs none of their runtimes. When Finney upgrades to a runtime no
