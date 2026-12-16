@@ -68,6 +68,11 @@ import "slices"
 // version raised: transaction version 3 and every consumed call, event,
 // storage item and signed extension unchanged. Pinned in
 // runtime507_metadata_test.go.
+// Runtime508 (subtensor tag v508, from block 9737440, 2026-12-16) keeps
+// transaction version 3, the 14 signed extensions in order and every consumed
+// call, event and storage item of runtime507; its metadata adds items and changes
+// only unconsumed Proxy and Lending types.
+// Pinned in runtime508_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -85,6 +90,7 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 506, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
