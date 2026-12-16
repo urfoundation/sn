@@ -15,18 +15,26 @@ says how one comes to exist.
 | Catalog of `node-subtensor` 499/2/1, `:code` `0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c`, source `3efc1d78`, and 500/3/1, `:code` `0x31d3fbe96013edee4ab51753224548f171fc7e2f9ceca873f7d3d43000f27288`, source `305feb21` | [`catalog-499-500.json`](catalog-499-500.json) | `6284d11ffd43ea65bd9e48a3bb8bf6e03d7b1d0f3b3daff1fbd695a3113e7238` | 2026-12-10 |
 | Catalog of `node-subtensor` 501/3/1, `:code` `0x5d6b4485af2db94738d748cbd66a01667e79cc4eb8ea62925b3dddac5c836902`, source `5e9fae3a`, and 502/3/1, `:code` `0x75c89480832a120dff0163a2abca837efd5b6ed6ea9da3e23ddb8efefff949d3`, source `5bc718c4` | [`catalog-501-502.json`](catalog-501-502.json) | `af9a2dcdc6cc6af115742c938c5da5d0cbe264e8cde060b374937ed4caf098c7` | 2026-12-11 |
 | `node-subtensor` 506/3/1, `:code` `0xbe2a94cfee6188af05c86378158c7d417d053f403dd137fca2f73f01404dafcb`, source `536013fa` | [`runtime-506.json`](runtime-506.json) | `f82e9e7d2a5150e71f186b0130c7090b5e0bfb1cb7e617dc29cb67360f8c6be4` | 2026-12-15 |
+| `node-subtensor` 507/3/1, `:code` `0x86a0dc0fc83da66ed325cbce1e79577504cba3aa36d7793c83c2bd70ae69506a`, source `c105acbe` | [`runtime-507.json`](runtime-507.json) | `93f024dd33d13a69b67046f1560cc8c182b5cd28cfba344c7f6229a83e315346` | 2026-12-16 |
 
 Fetch the current document's exact bytes with
-`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-506.json`,
+`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-507.json`,
 check them with `shasum -a 256 fleet-runtime-authority.json`, and compare the digest with
 its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. A
 document works only while the chain runs a runtime it lists. Finney never ran 500: it
 went from 499 to 501 at block 9,693,957 on 2026-12-10 and to 502 at block 9,695,241
-the same day, and to 506 at block 9,729,425 on 2026-12-15. `runtime-506.json` lists
-506, which Finney runs, so fleet commands that use it work. Register and publish under
-506 need a provider release built from sn main at or after `8fc99434`, the merge of
-`fix/runtime-506-1215`, which admits 506 at transaction version 3: an
-older provider refuses it before signing. The documents above it stay here, but they
+the same day, to 506 at block 9,729,425 on 2026-12-15 and to 507 at block 9,730,747
+the same evening. `runtime-507.json` lists 507, which Finney runs, so fleet commands
+that use it work. Register and publish under 507 need a provider release built from sn
+main at or after `429defda`, the merge of `fix/runtime-507-1215`, which admits 507 at
+transaction version 3: an older provider refuses it before signing. Finney enacted 507
+at 22:21Z, before upstream published its source: the v507 tag and release (`c105acbe`,
+whose `deployment.json` and srtool digest name it) came at 23:34Z. Besides the spec
+version it carries `32715a64` (set_children refuses an empty childkey update below the
+stake threshold), which the branch `release-507` at `3b2f5daf`, raising only the spec
+version, lacks. The
+document's source is the tag's commit; the release's `subtensor.wasm` is `:code`, and an
+independent srtool rebuild of `c105acbe` reproduces it. The documents above it stay here, but they
 no longer work: Finney runs none of their runtimes. When Finney upgrades to a runtime no
 published document lists, mainnet fleet commands refuse until one that lists it is
 published here.
