@@ -108,7 +108,7 @@ func TestRuntime507TupleIsExact(t *testing.T) {
 		{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 2, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 4, StateVersion: 1},
 		{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 2},
-		{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1},
+		{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1},
 		{SpecName: "synthetic-other-runtime", SpecVersion: 507, TransactionVersion: 3, StateVersion: 1},
 	} {
 		if reviewedRaisedTransactionVersion(foreign) {
@@ -123,7 +123,7 @@ func TestRuntime507TupleIsExact(t *testing.T) {
 	for _, test := range []struct {
 		spec, transaction uint32
 		ok                bool
-	}{{507, 3, true}, {506, 3, true}, {502, 3, true}, {507, 2, false}, {507, 4, false}, {508, 3, false}, {508, 2, false}} {
+	}{{507, 3, true}, {506, 3, true}, {502, 3, true}, {507, 2, false}, {507, 4, false}, {509, 3, false}, {509, 2, false}} {
 		prepared, _ := sourcePreparedTest(t)
 		prepared.SourceCommitment.RuntimeSpec, prepared.SourceCommitment.TransactionVersion = test.spec, test.transaction
 		if _, _, _, err := preparedSourceEncoding(prepared); (err == nil) != test.ok {
@@ -158,7 +158,7 @@ func TestRuntime507IsAnAdmittedSuccessor(t *testing.T) {
 	}
 }
 
-// 508, and 507 at another transaction or state version or API declaration,
+// 509, and 507 at another transaction or state version or API declaration,
 // stay refused.
 func TestRuntime507NeighboursAreRefused(t *testing.T) {
 	successor := RuntimeArtifactIdentity{Version: runtime507TestIdentity, CodeHash: runtime507TestCodeHash, MetadataHash: runtime507TestMetadataHash}
@@ -169,7 +169,7 @@ func TestRuntime507NeighboursAreRefused(t *testing.T) {
 		api     int
 		want    string
 	}{
-		{name: "spec508", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
+		{name: "spec509", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "transaction2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 2, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 2}, api: 4, want: "not a successor"},
 		{name: "api3", version: runtime507TestIdentity, api: 3, want: "is not an admitted successor"},
