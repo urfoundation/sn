@@ -64,9 +64,11 @@ import "slices"
 // events, storage and signed extensions, so a producer payload differs from
 // runtime502's only in the signed spec version. Pinned in
 // runtime506_metadata_test.go.
-// Runtime507 (from block 9730747, 2026-12-15) is runtime506 with only the spec
-// version raised: transaction version 3 and every consumed call, event,
-// storage item and signed extension unchanged. Pinned in
+// Runtime507 (subtensor tag v507, from block 9730747, 2026-12-15) keeps
+// runtime506's metadata apart from the spec version: transaction version 3 and
+// every consumed call, event, storage item and signed extension unchanged. Its
+// only runtime change besides the spec version is in set_children, which
+// nothing here signs. Pinned in
 // runtime507_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its

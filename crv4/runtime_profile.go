@@ -485,12 +485,14 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // consumed storage item, call, event and signed extension keeps runtime502's
 // index and encoding. It is admitted as node-subtensor/506/3/1 at version4 and
 // pinned in runtime506_metadata_test.go.
-// Finney then enacted runtime507 (upstream release-507 at 3b2f5daf, which is
-// v506 with only the spec version raised; from block 9730747, 2026-12-15,
-// :code hash 0x86a0dc0f). Its version reply declares runtime506's 29 runtime
-// APIs at their versions, and its metadata is runtime506's byte for byte apart
-// from the spec version in the System Version constant, so it is admitted as
-// node-subtensor/507/3/1 at version4. Pinned in runtime507_metadata_test.go.
+// Finney then enacted runtime507 (subtensor tag v507, c105acbe, published
+// after the enactment: v506 with the spec version raised and set_children
+// refusing an empty childkey update below the stake threshold; from block
+// 9730747, 2026-12-15, :code hash 0x86a0dc0f). Its version reply declares
+// runtime506's 29 runtime APIs at their versions, and its metadata is
+// runtime506's byte for byte apart from the spec version in the System Version
+// constant, so it is admitted as node-subtensor/507/3/1 at version4. Pinned in
+// runtime507_metadata_test.go.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
