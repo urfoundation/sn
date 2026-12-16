@@ -1,6 +1,7 @@
 //go:build linux || darwin
 
-// Runtime507 (upstream release-507: v506 with only the spec version raised),
+// Runtime507 (subtensor tag v507: v506 with the spec version raised and a
+// set_children change, its metadata v506's apart from the spec version),
 // enacted on Finney from block 9730747 on 2026-12-15, during the restart of a
 // validator that had just admitted 506. A validator that admits 506 but not
 // 507 held again; this admits 507 the same way.

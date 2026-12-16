@@ -14,8 +14,9 @@ import (
 )
 
 // Finney's state_getRuntimeVersion reply at block 9730747, the first block of
-// runtime507 (upstream release-507 at 3b2f5daf: v506 with only the spec
-// version raised). It declares runtime506's 29 runtime APIs at their versions.
+// runtime507 (subtensor tag v507, c105acbe: v506 with the spec version raised
+// and a set_children change; its metadata is v506's apart from the spec
+// version). It declares runtime506's 29 runtime APIs at their versions.
 // The code hash is Finney's :code hash at that block.
 const runtime507TestVersionReply = `{"apis":[["0xdf6acb689907609b",5],["0x37e397fc7c91f5e4",2],["0x40fe3ad401f8959a",6],["0xfbc577b9d747efd6",1],["0xd2bc9897eed08f15",3],["0xf78b278be53f454c",2],["0xdd718d5cc53262d4",1],["0x2ee41c8336785a43",3],["0x2e4eab44c4b4caae",3],["0xab3c0572291feb8b",1],["0xed99c5acb25eedf5",3],["0xbc9d89904f5b923f",1],["0x37c8bb1350a9a2a8",4],["0xf3ff14d5ab527059",3],["0x582211f65bb14b89",6],["0xe65b00e46cedd0aa",2],["0x68b66ba122c93fa7",2],["0x42e62be4a39e5b60",1],["0x806df4ccaa9ed485",1],["0x8375104b299b74c5",4],["0x5d1fbfbe852f2807",1],["0xc6886e2f8e598b0a",2],["0x43580abff6baab45",5],["0x292808ec5d0c890b",3],["0xc0de4984d112f3b4",1],["0xcbca25e39f142387",2],["0x4fd044c5acf6fd0b",2],["0xa8b093e6508d9e9c",1],["0x1c4585bd5c707202",2]],"authoringVersion":1,"implName":"node-subtensor","implVersion":1,"specName":"node-subtensor","specVersion":507,"stateVersion":1,"systemVersion":1,"transactionVersion":3}`
 
