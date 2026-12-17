@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 // Transaction is a parsed legacy or v0 transaction: the signature slots and
@@ -154,7 +156,7 @@ func (t *Transaction) Sign(key ed25519.PrivateKey) error {
 // SignedBy reports whether pub's slot holds a valid signature of the message.
 func (t *Transaction) SignedBy(pub PublicKey) bool {
 	i := t.slot(pub)
-	return i >= 0 && ed25519.Verify(ed25519.PublicKey(pub[:]), t.Message, t.Signatures[i][:])
+	return i >= 0 && connectprotocol.VerifyEd25519(pub[:], t.Message, t.Signatures[i][:])
 }
 
 // Serialize is the wire format ParseTransaction reads.
