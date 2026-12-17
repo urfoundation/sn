@@ -179,6 +179,9 @@ type VerifiedProviderAttemptMeasurement struct {
 type ProviderAttemptAuthoritySource struct {
 	authority ProviderAttemptAuthority
 	hash      [32]byte
+	// set by WithOperatorSecret: the secret, and the origins it goes to
+	operatorSecret  string
+	operatorOrigins map[string]bool
 }
 
 // The exact file is read through the existing protected reference owner.

@@ -22,6 +22,7 @@ import (
 
 func nativeRuntimeRenewalTestJob(t *testing.T, number string) historicalReplayJob {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv("URNETWORK_NATIVE_RUNTIME_RENEWAL_FIXTURE")
 	if !filepath.IsAbs(directory) {
 		t.Fatal("runtime renewal requires independently exported actual original jobs")
@@ -74,6 +75,7 @@ func nativeRuntimeRenewalTestPolicy(t *testing.T, policy economicEmissionPolicy,
 }
 
 func TestNativeRuntimeRenewalPublicMonitorUpgradeAndColdRestart(t *testing.T) {
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv("URNETWORK_NATIVE_RUNTIME_RENEWAL_FIXTURE")
 	nativeRuntimeRenewalTestJob(t, "101")
 	t.Setenv("URNETWORK_NATIVE_PRODUCER_FIXTURE", directory)

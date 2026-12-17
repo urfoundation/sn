@@ -58,7 +58,12 @@ with coordinate spread. These checks preserve the exact generated fixture
 bytes. Exporter and loader parity remains pending: the pinned server checkout
 does not provide the proposed `server/geo` API or GeoLite2 exporter. This
 fixture test does not claim that missing integration has passed.
-The manifest selects one of two exact resource profiles: the existing 30-file
+The manifest selects one of two exact resource profiles: the existing 31-file
 contract with disabled ipinfo and empty country/city catalogs, or the intended
-28-file place-list contract. Unknown, mixed, incomplete and duplicate profiles
+29-file place-list contract. Unknown, mixed, incomplete and duplicate profiles
 fail before any fixture output is created.
+
+Every fixture writes a fresh random `idempotency.yml` `idempotency_pepper`, the
+server pepper of idempotency records, which the server refuses when missing or
+blank. A server from before that resource (server 289d12cfc) names one file
+fewer in its manifest and is still admitted; it never reads the pepper.

@@ -65,12 +65,13 @@ func releaseClientKeyDecisionV2(cfg *ReleaseConfig, noID uint64, hotkey [32]byte
 // The measured client's key as its verified operator-signed registration
 // states it: the registered key, or zero for a signed removal. The collector
 // and the historical verifier both derive a binding row's local key from
-// exactly this value, never from the coordinator binding being judged.
-func releaseCapturedLocalClientKeyV2(registration protocol.ClientKeyRegistration) string {
-	if !registration.Present {
+// exactly this value, never from the coordinator binding being judged. A v1
+// and a v2 head state it the same way.
+func releaseCapturedLocalClientKeyV2(registration protocol.ClientKeyHistoryRegistration) string {
+	if !registration.Present() {
 		return releaseHex32([32]byte{})
 	}
-	return releaseHex32(registration.PublicKey)
+	return releaseHex32(registration.PublicKey())
 }
 
 // Nonce freshness belongs to live transport. The immutable local slot names
@@ -194,17 +195,20 @@ func (self *ChainClient) readReleaseClientKeyAuthorityUnsharedV2(ctx context.Con
 	return operator.RootSigner, nil
 }
 
-// The response contains each generation from one, a signed current head, and
-// its exact live request. Recovery supplies that original retained nonce only
-// after checking the artifact's complete capture hash and independent clocks.
-func verifyReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainClient, encoded []byte, maximum uint64, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, retained bool) (result protocol.ClientKeyRegistration, resultErr error) {
+// The response contains each served generation, a signed current head, and
+// its exact live request. A history starts at generation one, or, once the
+// operator serves v2 generations only (registration v2), at the v2 step whose
+// v1 head is withheld; every later generation follows the one before it.
+// Recovery supplies that original retained nonce only after checking the
+// artifact's complete capture hash and independent clocks.
+func verifyReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainClient, encoded []byte, maximum uint64, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, retained bool) (result protocol.ClientKeyHistoryRegistration, resultErr error) {
 	if ctx == nil {
 		return result, errors.New("client-key capture verifier context is absent")
 	}
 	defer func() {
 		resultErr = errors.Join(resultErr, ctx.Err())
 		if resultErr != nil {
-			result = protocol.ClientKeyRegistration{}
+			result = protocol.ClientKeyHistoryRegistration{}
 		}
 	}()
 	if owner, ok := ctx.Value(releaseClientKeyAuthorityV2ContextKey{}).(*releaseClientKeyAuthorityV2Reads); ok {
@@ -218,11 +222,11 @@ func verifyReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainClient, en
 // Batch callers have already charged the exact complete body before their
 // authority prefetch. Every canonical wrapper, signature and request is still
 // checked here; reservation changes only memory accounting, not acceptance.
-func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainClient, encoded []byte, maximum uint64, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, retained bool) (result protocol.ClientKeyRegistration, resultErr error) {
+func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainClient, encoded []byte, maximum uint64, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, retained bool) (result protocol.ClientKeyHistoryRegistration, resultErr error) {
 	defer func() {
 		resultErr = errors.Join(resultErr, ctx.Err())
 		if resultErr != nil {
-			result = protocol.ClientKeyRegistration{}
+			result = protocol.ClientKeyHistoryRegistration{}
 		}
 	}()
 	response, err := protocol.DecodeClientKeyHistoryResponse(encoded, maximum)
@@ -240,10 +244,10 @@ func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainCl
 	if retained {
 		request.Nonce = observation.Request.Nonce
 	}
-	if err := request.Validate(); err != nil || observation.Request != request || observation.Domain != domain || observation.Generation != uint64(len(response.History)) {
+	if err := request.Validate(); err != nil || observation.Request != request || observation.Domain != domain || observation.Generation < uint64(len(response.History)) {
 		return result, errors.Join(errors.New("client-key capture does not answer the independent decision request"), err)
 	}
-	var prior *protocol.ClientKeyRegistration
+	var prior *protocol.ClientKeyHistoryRegistration
 	var registrationSigner common.Address
 	// Repeated boundaries share reads in this response and, when owned by the
 	// caller, this one decision. Every new decision uses fresh actual reads.
@@ -252,18 +256,19 @@ func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainCl
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		wrapper, err := protocol.DecodeClientKeyEvidence(registrationBytes, domain, protocol.ClientKeyRegistrationEvidenceKind)
+		_, registration, err := protocol.DecodeClientKeyRegistrationEvidence(registrationBytes, domain)
+		if err := releaseRpcObservationError(err, registration.Domain() == domain && registration.ClientID() == request.ClientID, errors.New("client-key capture registration identity differs")); err != nil {
+			return result, err
+		}
+		if prior == nil {
+			err = registration.StartsServedHistory()
+		} else {
+			err = registration.Follows(prior)
+		}
 		if err != nil {
 			return result, err
 		}
-		registration, err := protocol.DecodeClientKeyRegistration(wrapper.Payload)
-		if err := releaseRpcObservationError(err, registration.Domain == domain && registration.ClientID == request.ClientID, errors.New("client-key capture registration identity differs")); err != nil {
-			return result, err
-		}
-		if err := registration.Follows(prior); err != nil {
-			return result, err
-		}
-		boundary := registration.EffectiveBoundary
+		boundary := registration.EffectiveBoundary()
 		if boundary.Block > request.DecisionBoundary.Block || boundary.Epoch > request.DecisionBoundary.Epoch || boundary.Block == request.DecisionBoundary.Block && boundary != request.DecisionBoundary {
 			return result, errors.New("client-key registration follows the independently pinned decision")
 		}
@@ -275,11 +280,16 @@ func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainCl
 			}
 			authorities[boundary] = registrationSigner
 		}
-		if registration.Signer != registrationSigner {
+		if registration.Signer() != registrationSigner {
 			return result, errors.New("client-key registration root differs from its historical operator")
 		}
 		result = registration
 		prior = &result
+	}
+	// The observation names the served head, whose generation the served
+	// census ends at; a history served from the v2 step starts past one.
+	if result.Generation() != observation.Generation {
+		return result, errors.New("client-key capture head differs from its observed generation")
 	}
 	observationSigner := authorities[request.DecisionBoundary]
 	if observationSigner == (common.Address{}) {
@@ -288,7 +298,7 @@ func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainCl
 			return result, err
 		}
 	}
-	if err := observation.VerifyRegistration(result, domain, request, registrationSigner, observationSigner); err != nil {
+	if err := observation.VerifyHistoryRegistration(result, domain, request, registrationSigner, observationSigner); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -296,7 +306,7 @@ func verifyReservedReleaseClientKeyCaptureV2(ctx context.Context, chain *ChainCl
 
 // The descriptor owner spans read, real HTTP/RPC callbacks, publication and
 // readback. A raced file is never replaced and late Close failure refuses it.
-func captureReleaseClientKeyV2(ctx context.Context, chain *ChainClient, reader *HTTPClientKeyHistoryReader, stateDir string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, maximum, maximumHistory uint64) (result protocol.ClientKeyRegistration, contentHash string, bytesUsed uint64, resultErr error) {
+func captureReleaseClientKeyV2(ctx context.Context, chain *ChainClient, reader *HTTPClientKeyHistoryReader, stateDir string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, maximum, maximumHistory uint64) (result protocol.ClientKeyHistoryRegistration, contentHash string, bytesUsed uint64, resultErr error) {
 	if ctx == nil || reader == nil || maximum == 0 || maximum > protocol.MaxClientKeyHistoryResponseBytes || maximumHistory == 0 {
 		return result, "", 0, errors.New("live client-key capture owner or bound is incomplete")
 	}
@@ -312,7 +322,7 @@ func captureReleaseClientKeyV2(ctx context.Context, chain *ChainClient, reader *
 	defer func() {
 		resultErr = errors.Join(resultErr, owner.finish(), ctx.Err())
 		if resultErr != nil {
-			result, contentHash, bytesUsed = protocol.ClientKeyRegistration{}, "", 0
+			result, contentHash, bytesUsed = protocol.ClientKeyHistoryRegistration{}, "", 0
 		}
 	}()
 	if err != nil {
@@ -413,28 +423,28 @@ func censusReleaseEvidenceCapturesV2(ctx context.Context, parent *attemptPrivate
 
 // Actual startup custody owns the file through publication. Older missing
 // observations remain an explicit unsupported historical evidence gap.
-func readRetainedReleaseClientKeyV2(ctx context.Context, chain *ChainClient, custody *releaseEvidenceV2StartupReferences, stateDir string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, contentHash string, maximum uint64) (protocol.ClientKeyRegistration, error) {
+func readRetainedReleaseClientKeyV2(ctx context.Context, chain *ChainClient, custody *releaseEvidenceV2StartupReferences, stateDir string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, contentHash string, maximum uint64) (protocol.ClientKeyHistoryRegistration, error) {
 	maximum = min(maximum, uint64(protocol.MaxClientKeyHistoryResponseBytes))
 	maximum, err := releaseClientKeyCaptureV2Maximum(ctx, maximum)
 	if err != nil {
-		return protocol.ClientKeyRegistration{}, err
+		return protocol.ClientKeyHistoryRegistration{}, err
 	}
 	if custody == nil || maximum == 0 || contentHash == "" {
-		return protocol.ClientKeyRegistration{}, errReleaseHistoricalClientKeyV2
+		return protocol.ClientKeyHistoryRegistration{}, errReleaseHistoricalClientKeyV2
 	}
 	if _, err := parseReleaseContentHash(contentHash); err != nil {
-		return protocol.ClientKeyRegistration{}, err
+		return protocol.ClientKeyHistoryRegistration{}, err
 	}
 	path, err := releaseClientKeyCaptureV2Path(stateDir, domain, request)
 	if err != nil {
-		return protocol.ClientKeyRegistration{}, err
+		return protocol.ClientKeyHistoryRegistration{}, err
 	}
 	encoded, err := custody.read(ctx, path, min(maximum, uint64(protocol.MaxClientKeyHistoryResponseBytes)), false)
 	if err != nil {
-		return protocol.ClientKeyRegistration{}, err
+		return protocol.ClientKeyHistoryRegistration{}, err
 	}
 	if ReleaseMeasurementContentHash(encoded) != contentHash {
-		return protocol.ClientKeyRegistration{}, errors.Join(errReleaseHistoricalClientKeyV2, errors.New("retained client-key capture differs from its complete byte identity"))
+		return protocol.ClientKeyHistoryRegistration{}, errors.Join(errReleaseHistoricalClientKeyV2, errors.New("retained client-key capture differs from its complete byte identity"))
 	}
 	registration, err := verifyReleaseClientKeyCaptureV2(ctx, chain, encoded, maximum, domain, request, true)
 	return registration, errors.Join(err, custody.check(), ctx.Err())

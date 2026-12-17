@@ -1,5 +1,7 @@
 // Provider key custody precedes client allocation and spans all proxy workers.
-// A missing retained key is recovery work, never a request for a new identity.
+// A missing retained key is recovery work, never a request for a new identity,
+// except on a signed-in device that never sent a registration, which
+// registers by itself (ProviderClientKeyOptions.SelfRegister).
 package clientauth
 
 import (
@@ -31,14 +33,30 @@ type ProviderClientKeyOwner struct {
 	seed  []byte
 	// this open generated the seed: the directory held no provider identity
 	created bool
+	// the directory was a signed-in device that never sent a registration
+	selfRegistering bool
 }
 
 // These are separate operator decisions. Legacy adoption asserts that the
 // retained seed is the recovered original; JWT claims cannot prove that link.
 // Adoption permits no new client allocation and cannot repair versioned history.
+//
+// SelfRegister lets a signed-in device that never sent a registration register
+// by itself, as AllowCreate would (owner 2026-12-10): the 2026.3.23 miner kept
+// only the network sign-in token and made a new client on every start, and its
+// installs run a bare provide. The directory must hold the sign-in token
+// (`jwt`, naming a network principal and no client) and no provider file but
+// the key, its identity marker and the owner lock (providerUnregistered). Such
+// an open creates the key when there is none, and SelfRegistering reports it
+// so that every slot may register; a key published by a first start that was
+// stopped before any request finishes the same way. Everything else keeps its
+// refusal: no sign-in, client history without its key, a key that differs
+// from its marker, a request already sent and unsafe custody. Like
+// AllowCreate, it is exclusive with legacy adoption.
 type ProviderClientKeyOptions struct {
 	AllowCreate    bool
 	AdoptLegacyKey bool
+	SelfRegister   bool
 }
 
 // This observer can stop only after actual seed publication and directory sync.
@@ -55,7 +73,7 @@ func openProviderClientKey(ctx context.Context, keyPath string, options Provider
 	if ctx == nil || filepath.Base(keyPath) != ".provider.key" {
 		return nil, errors.New("provider key requires its context and canonical key name")
 	}
-	if options.AllowCreate && options.AdoptLegacyKey {
+	if (options.AllowCreate || options.SelfRegister) && options.AdoptLegacyKey {
 		return nil, errors.New("provider legacy key adoption cannot authorize new creation")
 	}
 	if err := ctx.Err(); err != nil {
@@ -73,7 +91,14 @@ func openProviderClientKey(ctx context.Context, keyPath string, options Provider
 	}()
 	seed, err := store.read(".provider.key")
 	if errors.Is(err, os.ErrNotExist) {
-		if !options.AllowCreate {
+		allowCreate := options.AllowCreate
+		if !allowCreate && options.SelfRegister {
+			if allowCreate, err = providerUnregistered(store); err != nil {
+				return nil, err
+			}
+			self.selfRegistering = allowCreate
+		}
+		if !allowCreate {
 			return nil, &RegistrationRefusedError{Code: "provider_key_requires_explicit_recovery"}
 		}
 		names, err := store.names(4096)
@@ -122,11 +147,53 @@ func openProviderClientKey(ctx context.Context, keyPath string, options Provider
 	} else if !bytes.Equal(marker, expected) {
 		return nil, errors.New("provider client key differs from its retained public identity")
 	}
+	if options.SelfRegister && !options.AllowCreate && !self.created {
+		// A first start stopped after publishing the key, before any request.
+		// Best effort: a retained key started without this census before, so
+		// one that fails (an unreadable token, a directory over its bound)
+		// leaves the start as it was.
+		self.selfRegistering, _ = providerUnregistered(store)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	self.seed = seed
 	return self, nil
+}
+
+// Whether the directory is a signed-in device that never sent a registration:
+// it holds the network sign-in token, which names a network principal and no
+// client, and no provider file but the key, its identity marker and the owner
+// lock. Any other provider file is client history (a credential, a request,
+// its first-send anchor, an existing-client marker, a rejection, a slot lock,
+// a certificate or an unknown name), which keeps the explicit rules.
+func providerUnregistered(store *registrationStore) (bool, error) {
+	names, err := store.names(4096)
+	if err != nil {
+		return false, err
+	}
+	signedIn := false
+	for _, name := range names {
+		switch {
+		case name == "jwt":
+			signedIn = true
+		case name == ".provider.key", name == ".provider.key.identity", name == ".provider.key.registration.lock":
+		case strings.HasPrefix(name, ".provider"):
+			return false, nil
+		}
+	}
+	if !signedIn {
+		return false, nil
+	}
+	raw, err := store.read("jwt")
+	if err != nil {
+		return false, err
+	}
+	identity, err := registrationIdentity(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return false, nil
+	}
+	return validRegistrationIdentityId(identity.NetworkId) && validRegistrationIdentityId(identity.UserId) && identity.clientId == "" && identity.deviceId == "", nil
 }
 
 // A bare retained seed can finish the key-before-marker crash window. Existing
@@ -255,6 +322,11 @@ func (self *ProviderClientKeyOwner) Seed() []byte { return slices.Clone(self.see
 // provider. A seed retained from an earlier open, including one an interrupted
 // first start published, is not created again.
 func (self *ProviderClientKeyOwner) Created() bool { return self.created }
+
+// Whether this open found a signed-in device that never sent a registration
+// and was asked to let it register by itself (SelfRegister): every slot may
+// then register as with explicit creation permission.
+func (self *ProviderClientKeyOwner) SelfRegistering() bool { return self.selfRegistering }
 
 // Closing belongs to the enclosing service after every user has joined.
 func (self *ProviderClientKeyOwner) Close() error {

@@ -343,6 +343,9 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 
 // Both allocating commands parse explicit permission; ordinary starts keep it
 // false. The flag never supplies a validator identity or bypasses disk checks.
+// Without it, a device that isn't signed in allocates nothing; a signed-in
+// device that never registered registers by itself
+// (provider_self_registration_test.go).
 func TestProviderRegistrationCreationFlagIsExplicit(t *testing.T) {
 	for _, command := range []string{"provide", "auth-provide"} {
 		for _, mode := range []string{"none", "create", "adopt"} {
@@ -368,6 +371,9 @@ func TestProviderRegistrationCreationFlagIsExplicit(t *testing.T) {
 		}
 	}
 	fixture := newProviderRegistrationFixture(t)
+	if err := os.Remove(filepath.Join(fixture.dir, "jwt")); err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.run(t.Context(), false, providerRegistrationHooks{}); err == nil {
 		t.Fatal("provider startup created identity without explicit permission")
 	}

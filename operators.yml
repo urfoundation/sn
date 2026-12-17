@@ -17,3 +17,5 @@ operators:
   - domain: bringyour.com
     api_url: https://api.bringyour.com
     connect_url: wss://connect.bringyour.com
+# serial: 1
+# signature: 0x5ac8f2484f0d2abf683bd5c9fcb7e8178f3de1b09f92729636f2a13bfc720b532154bccef77f0beb19d4a25162a9b2f85a2b7ef0f29c80f31b2635d315fb1ed91b

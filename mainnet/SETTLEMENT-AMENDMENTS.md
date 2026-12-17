@@ -66,6 +66,32 @@ sidecar's TLS, SMTP and MX edges (`tlsedge`, `smtpedge` and `mxedge`), each a cl
 networks ([WHITEPAPER.md](../WHITEPAPER.md) §8.6.2). The registry refuses any other kind. A new kind is a new
 rule, so it needs a new signed entry.
 
+**The egress hash scheme is version 4 (drafted 2026-12-12, not signed).** From its first epoch the operator keys
+each settlement epoch's egress prefix hashes ([WHITEPAPER.md](../WHITEPAPER.md) §8.4, [VALIDATOR.md](../VALIDATOR.md)
+§8.1) with 32 random bytes of that epoch's own and deletes them a day after the epoch, so the operator can no
+longer test an address against an old epoch's hashes. The policy's `egress_hash_key_id` (`mainnet-v1`) then names
+the scheme rather than one key, and the operator's `GET /verify/stats` publishes `mainnet-epoch-v1` as
+`egress_hash_scheme_id`, beside the policy's `egress_hash_key_id`, from that epoch. The amendment changes no settlement value: validators compare egress hashes only within one native tempo
+and one settlement generation, which the scheme needs and nothing more. It is a line rather than a successor
+policy because a new policy hash would move every payout consent out of the new epochs' domain (the `amendment`
+package's doc). Its line, from the epoch the owner announces:
+
+```text
+UR settlement amendment v4: chain 964, sn 25, no 1, from epoch <E>, egress hash scheme mainnet-epoch-v1, one random key per settlement epoch, units egress prefix, key deleted one day after its epoch
+```
+
+A reader built without version 4 refuses a file that lists a version 4 line, so the order is:
+
+1. Validator and `snclaim` releases that read version 4 are out, and every validator runs one. So does the
+   server, built against this sn (its source lock bumped): its settlement builder holds no verified file with a
+   line it cannot read, and builds no epoch's rows without one. The site's amendments gate (web
+   `scripts/amendments-gate.mjs`) reads version 4, so ur.xyz can publish the file.
+2. The server's switch is configured for `<E>`: verify.yml `egress_epoch_keys_from_epoch: <E>` and
+   `egress_epoch_key_scheme_id: mainnet-epoch-v1`, and the api, connect and taskworker restarted onto it before
+   `<E>` starts.
+3. The owner signs the line during epoch `<E> − 1`, as below, and it is merged and served before `<E>` starts.
+4. A day after `<E>`'s first key is in use, the static `egress_hash_key` leaves vault/main/verify.yml.
+
 For each line, in this repository:
 
 1. Print what to sign. The owner supplies the signing key's derivation path:
@@ -136,3 +162,18 @@ mistake, from its own first epoch.
 
 `sign --key-file=PATH` signs with a key held in a file, readable only by its owner, and attaches the entry. It
 refuses any key but the pinned signer's, so it is not the owner's path: the owner's key is on its Ledger.
+
+## Version 5, the cap safe harbor
+
+The cap safe harbor ([CAP-SAFE-HARBOR.md](CAP-SAFE-HARBOR.md), owner decision 2026-12-14, not signed): from its first
+epoch, a deposit of exactly the epoch cap in force is compliant while the source epoch's root is not committed,
+inside its window or after it, weighted by the last verified usage, and stays compliant once the source statement
+verifies. Its line, signed and attached with the same commands as above:
+
+```text
+UR settlement amendment v5: chain 964, sn 25, no 1, from epoch <E>, cap safe harbor, deposit exactly the epoch cap, compliant while the source root is not committed or once its statement verifies, pool weight from last verified usage within 8 epochs
+```
+
+It has no configured fallback: a configured version 5 line is refused, so it applies only from a signed entry. A
+reader built without version 5 refuses a file that lists its line, so the validator, the server, `snclaim` and the
+site's amendments gate read it before it is signed (CAP-SAFE-HARBOR.md §8).

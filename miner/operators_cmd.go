@@ -306,7 +306,7 @@ func operatorAuth(ctx context.Context, opts docopt.Opts, prompts loginPrompts, o
 	}
 	fmt.Fprintf(out, "Jwt written to %s\n", jwtPath)
 	if _, err := os.Stat(filepath.Join(filepath.Dir(jwtPath), ".provider.key")); errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintln(out, "This operator has no provider client yet; its first run needs: provider provide --all-operators --allow-client-registration")
+		fmt.Fprintln(out, "This operator has no provider client yet; its first run registers one")
 	}
 	return nil
 }

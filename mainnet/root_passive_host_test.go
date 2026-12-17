@@ -43,6 +43,7 @@ type rootPassiveHostFixture struct {
 
 func newRootPassiveHostFixture(t *testing.T) *rootPassiveHostFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	return newRootPassiveHostFixtureForChain(t, newBootstrapRootPassiveFixture(t))
 }
 
@@ -50,6 +51,7 @@ func newRootPassiveHostFixture(t *testing.T) *rootPassiveHostFixture {
 // independent approval before its first custody claim.
 func newRootPassiveHostFixtureForChain(t *testing.T, chain *bootstrapChainFixture) *rootPassiveHostFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	directory := filepath.Dir(chain.path)
 	root := filepath.Dir(directory)
 	if err := os.Chmod(root, 0755); err != nil {

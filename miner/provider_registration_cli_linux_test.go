@@ -18,14 +18,22 @@ import (
 
 // The command retains its historic zero completion status while emitting
 // actionable, secret-free guidance for key/legacy/proxy admission failures.
+// A signed-in directory without client history registers by itself since
+// 2026-12-10 (provider_self_registration_test.go), so the first case is a
+// retained request whose key is lost.
 func TestProviderRegistrationCliRefusalHasClosedGuidance(t *testing.T) {
 	if os.Getenv("SN_TEST_PROVIDER_REFUSAL_CHILD") == "1" {
 		Run([]string{"provide", "--api_url=" + os.Getenv("SN_TEST_PROVIDER_API"), "--connect_url=" + os.Getenv("SN_TEST_PROVIDER_CONNECT")})
 		return
 	}
-	for _, phase := range []string{"fresh", "legacy", "duplicate"} {
+	for _, phase := range []string{"lost-key", "legacy", "duplicate"} {
 		fixture := newProviderRegistrationFixture(t)
 		privateHome := providerRegistrationPrivateDir(t)
+		if phase == "lost-key" {
+			if err := os.WriteFile(filepath.Join(fixture.dir, ".provider.jwt.registration"), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if phase == "legacy" {
 			if err := os.WriteFile(filepath.Join(fixture.dir, ".provider.key"), bytes.Repeat([]byte{31}, 32), 0600); err != nil {
 				t.Fatal(err)

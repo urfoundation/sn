@@ -79,6 +79,10 @@ func verifyOwnerRecycleDepositAuditSource(claimed DepositAudit, operator release
 		return errors.New("owner-recycle deposit audit differs from its source epoch's settlement")
 	}
 	if operator.usageSettled {
+		// A cap deposit under the cap safe harbor (cap_safe_harbor.go).
+		if capSafeHarborAuditClaimed(claimed) {
+			return verifyOwnerRecycleCapSafeHarborSource(claimed, operator, observed)
+		}
 		if claimed.Status == DepositAuditCompliant || claimed.Status == DepositAuditMismatch {
 			commit, signer := operator.usageCommit, strings.ToLower(operator.sourceVersion.RootSigner.Hex())
 			if commit == nil || claimed.CommittedArtifactHash != releaseHex32(commit.ledgerHash) || claimed.PayoutRoot != releaseHex32(commit.root) || claimed.RootCommitter != signer || claimed.RootSigner != signer || claimed.RootCommitBlock != commit.block ||
@@ -192,6 +196,7 @@ func ObserveOwnerRecycleMeasurementOperators(ctx context.Context, authority *Own
 	query := releaseDecisionChainV2Query{domain: domain, policy: authority.config.Policy,
 		boundary:     AttemptBoundary{SettlementEpoch: artifact.SettlementEpoch, EVMBlock: artifact.EVMSnapshotBlock, EVMBlockHash: artifact.EVMSnapshotHash},
 		maxOperators: options.MaxOperators, maxControlBytes: options.MaxControlBytes, settlementV2: releaseSettlementV2Addresses(&authority.config), priceEntry: priceEntry, ctf: releaseCtfResolves(artifact)}
+	query.capSafeHarbor = releaseCapSafeHarborClaims(artifact.DepositAudits)
 	for _, input := range artifact.Inputs {
 		operator := releaseDecisionChainV2OperatorQuery{noID: input.NoID}
 		// The full verifier already bounded and authenticated this membership.

@@ -20,6 +20,7 @@ import (
 // later authority file exists, but its contents cannot authorize missing work.
 func economicProviderUnavailableFixture(t *testing.T) *economicEntitlementFixture {
 	t.Helper()
+	skipWithoutSealedEngineSupervisor(t)
 	f := newEconomicEntitlementFixture(t)
 	raw := []byte("{}\n")
 	path := filepath.Join(filepath.Dir(f.source.path), "synthetic-provider-attempt-authority.json")

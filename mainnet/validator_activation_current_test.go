@@ -37,6 +37,7 @@ type validatorActivationCurrentFixture struct {
 // unfinished work requires a distinct recovery policy and remains refused here.
 func newValidatorActivationCurrentFixture(t *testing.T) *validatorActivationCurrentFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	stake, readiness := validatorActivationHealthTestReadiness(t)
 	f := stake.activation
 	self := &validatorActivationCurrentFixture{f: f, readiness: readiness, private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0xa7}, ed25519.SeedSize))}

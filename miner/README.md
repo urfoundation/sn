@@ -101,8 +101,8 @@ provider provide --all-operators --allow-client-registration
 ```
 
 An operator authenticated with `provider auth --operator` has no provider
-client yet, so its first run needs `--allow-client-registration`. Later runs
-don't. An operator without a jwt gets no provider: the miner logs
+client yet; its first run registers one by itself, as any signed-in device
+that never registered does (`PROVIDER-REGISTRATION.md`). Later runs reuse it. An operator without a jwt gets no provider: the miner logs
 `operator <domain> is awaiting auth: provider auth --operator=<domain>` and
 checks again every five minutes.
 

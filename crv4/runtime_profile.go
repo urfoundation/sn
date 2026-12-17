@@ -255,7 +255,7 @@ func runtimeProfileSelectedShape(metadata *types.Metadata, storageNamesKVs, call
 		return out, nil
 	}
 	extensions := make([]any, 0, len(metadata.AsMetadataV14.Extrinsic.SignedExtensions))
-	for _, extension := range metadata.AsMetadataV14.Extrinsic.SignedExtensions {
+	for index, extension := range metadata.AsMetadataV14.Extrinsic.SignedExtensions {
 		value, err := shape(extension.Type)
 		if err != nil {
 			return nil, err
@@ -264,10 +264,33 @@ func runtimeProfileSelectedShape(metadata *types.Metadata, storageNamesKVs, call
 		if err != nil {
 			return nil, err
 		}
+		if runtimeProfileWireInertExtension(metadata, index, value, additional) {
+			continue
+		}
 		extensions = append(extensions, []any{string(extension.Identifier), value, additional})
 	}
 	out["signed-extensions"] = []any{uint8(metadata.AsMetadataV14.Extrinsic.Version), extensions}
 	return out, nil
+}
+
+// Runtime500 (subtensor v500) inserts pallet_pq_keys' CheckPqBinding directly
+// before the final CheckMetadataHash. Its explicit and implicit types are both
+// empty, so a classical signer's extrinsic and signing payload keep every byte
+// (chain.go gives it a no-op mutator). It only refuses a classical signature
+// from an account bound to a post-quantum key, and, while root holds EcFrozen
+// set, a classical call outside the freeze allowlist. Exactly that empty entry
+// at that position leaves the consumed wire profile; any other name, path,
+// shape or position still changes it.
+func runtimeProfileWireInertExtension(metadata *types.Metadata, index int, value, additional any) bool {
+	extensions := metadata.AsMetadataV14.Extrinsic.SignedExtensions
+	if index < 0 || index+2 != len(extensions) || string(extensions[index].Identifier) != "CheckPqBinding" || string(extensions[index+1].Identifier) != "CheckMetadataHash" {
+		return false
+	}
+	lookup := metadata.AsMetadataV14.EfficientLookup[extensions[index].Type.Int64()]
+	if lookup == nil || len(lookup.Path) != 3 || string(lookup.Path[0]) != "pallet_pq_keys" || string(lookup.Path[1]) != "extension" || string(lookup.Path[2]) != "CheckPqBinding" {
+		return false
+	}
+	return reflect.DeepEqual(value, []any{"composite", []any{}}) && reflect.DeepEqual(additional, []any{"tuple", []any{}})
 }
 
 // Only compatibility of the consumed wire interfaces is claimed. The complete
@@ -397,6 +420,88 @@ func ValidateProvisionalRuntimeMetadata(metadata *types.Metadata) error {
 // here. Its consumed metadata interfaces and signed extensions are unchanged, so
 // it is admitted as node-subtensor/499/2/1 at version4
 // (runtime_transaction_version.go). Pinned in runtime499_metadata_test.go.
+// Runtime500 (subtensor v500, 305feb21; proposed on Finney at block 9687346,
+// 2026-12-09, and reviewed before it was enacted from the release's srtool Wasm,
+// SHA-256 77f2aa32, :code hash 0x31d3fbe9) declares runtime499's 26 runtime
+// APIs at their versions, SubnetInfoRuntimeApi version4 included, and adds two
+// consensus APIs (PqConsensusApi, PqGrandpaConsensusApi) that nothing here
+// calls. It raises the transaction version from 2 to 3 because swap_coldkey
+// moves from 7/71 to 7/200 with a new argument list. v499..v500 adds the
+// PqKeys pallet (post-quantum account bindings, an emergency EcFrozen freeze
+// that is off until root sets it) and dormant post-quantum consensus
+// authorities, so the Aura, Grandpa and MEV-shield authority types, the
+// extrinsic signature type (MultiSignature becomes SubtensorSignature, whose
+// Ed25519, Sr25519 and Ecdsa variants keep indices 0-2 and their encodings) and
+// a few admin and drand calls change shape. None of it is read here. Its one
+// consumed change is the zero-size CheckPqBinding signed extension before
+// CheckMetadataHash (runtimeProfileWireInertExtension); every consumed call,
+// event and storage item keeps its index and encoding, so it is admitted as
+// node-subtensor/500/3/1 at version4 (runtime_transaction_version.go). Pinned
+// in runtime500_metadata_test.go.
+// Finney skipped 500: it enacted runtime501 (subtensor v501, 5e9fae3a, which
+// contains v500) at block 9693957 on 2026-12-10 (:code hash 0x5d6b4485, the
+// BLAKE2b-256 of the release's srtool Wasm). Its metadata is runtime500's byte
+// for byte apart from the spec version in the System Version constant, and its
+// version reply declares runtime500's 28 runtime APIs at their versions, so it
+// is admitted as node-subtensor/501/3/1 at version4 on runtime500's review.
+// Runtime502 (subtensor tag v502, 5bc718c4, a hardening release on v501;
+// Finney from block 9695241, 2026-12-10, :code hash 0x75c89480) keeps every
+// runtime API and transaction version 3. Its metadata only adds the
+// Crowdloan.CallWeightExceeded error and the MevShield.LastAnnouncedBlock
+// storage, apart from the System Version constant; the signed extensions are
+// runtime501's. None of it is read here, so it is admitted as
+// node-subtensor/502/3/1 at version4. Both are pinned in
+// runtime502_metadata_test.go.
+// Runtime504 (subtensor PR 3434, head f951bb0b, not yet proposed on Finney;
+// upstream skips 503) is pre-admitted from its CI try-runtime build, whose
+// Core_version is node-subtensor/504/1/3 with state version 1 and whose 28
+// runtime APIs keep runtime502's versions (SubnetInfoRuntimeApi version4) beside
+// one added LendingRuntimeApi. Its metadata adds a Lending pallet and two
+// SubtensorModule errors; every consumed storage item, call, event and signed
+// extension keeps runtime502's index and encoding. 503/3/1 is admitted as the
+// same hedge. Neither is reviewed against enacted code: the identity only lets
+// the successor path read the enacted block's own metadata, which must still
+// pass every consumed interface check (runtime_succession.go). Pinned in
+// runtime504_metadata_test.go.
+// Upstream then closed PR 3434 unmerged. Runtime503 is subtensor hotfix/v502
+// (18f9c888: deployed runtime502 merged into main with lending), whose CI
+// try-runtime build declares node-subtensor/503/1/3 at state version 1 with the
+// 504 build's runtime APIs; its metadata is runtime502's plus the Lending
+// pallet and the two SubtensorModule errors, with every consumed item unchanged.
+// Runtime505 (subtensor PR 3443, release-505: release-503 with the v502 hotfix
+// and the lending follow-ups) is pre-admitted the same way from its CI
+// try-runtime build at node-subtensor/505/1/3, state version 1, SubnetInfoRuntimeApi
+// version4, as node-subtensor/505/3/1. Both are pinned in
+// runtime505_metadata_test.go; neither is reviewed against enacted code.
+// Finney then enacted runtime506 (subtensor tag v506, 536013fa; from block
+// 9729425, 2026-12-15, :code hash 0xbe2a94cf, the BLAKE2b-256 of the release's
+// Wasm), node-subtensor/506/1/3 at state version 1. It declares runtime502's 28
+// runtime APIs, ShieldApi at version 2 instead of 1 (an added
+// carrier_dispatched method), and LendingRuntimeApi at version 2, neither of
+// which is called here. Its metadata is runtime502's plus the Lending pallet,
+// three SubtensorModule errors, eight SubtensorModule storage items (basket
+// sell allowance, automatic miner burn and recycle, cumulative TAO emission)
+// and Crowdloan.PreimageOwned, apart from the System Version constant; every
+// consumed storage item, call, event and signed extension keeps runtime502's
+// index and encoding. It is admitted as node-subtensor/506/3/1 at version4 and
+// pinned in runtime506_metadata_test.go.
+// Finney then enacted runtime507 (subtensor tag v507, c105acbe, published
+// after the enactment: v506 with the spec version raised and set_children
+// refusing an empty childkey update below the stake threshold; from block
+// 9730747, 2026-12-15, :code hash 0x86a0dc0f). Its version reply declares
+// runtime506's 29 runtime APIs at their versions, and its metadata is
+// runtime506's byte for byte apart from the spec version in the System Version
+// constant, so it is admitted as node-subtensor/507/3/1 at version4. Pinned in
+// runtime507_metadata_test.go.
+// Finney then enacted runtime508 (upstream tag v508 at 2ef149c0; from block
+// 9737440, 2026-12-16, :code hash 0xfff89d91). Its version reply declares
+// runtime507's 29 runtime APIs at their versions plus TaoRemovalRuntimeApi
+// (0x35cd623a4e02bb0d) at version 1, which is not called here. Its metadata
+// adds AdminUtils, Lending and SubtensorModule calls, events, errors and
+// storage items and a Lending proxy type; every consumed storage item, call,
+// event and signed extension keeps runtime507's index and encoding, so it is
+// admitted as node-subtensor/508/3/1 at version4. Pinned in
+// runtime508_metadata_test.go.
 // This exception grants no source or artifact authority: each caller still
 // authenticates its exact block artifact and checks its consumed interfaces.
 func validateProvisionalRuntimeApis(raw json.RawMessage) error {
@@ -421,7 +526,7 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		value, err := decodeRuntimeVersionUint("SubnetInfoRuntimeApi", pair[1], 32)
 		if found || err != nil || value != 2 && value != 3 && value != 4 {
-			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499 version4")
+			return errors.New("consumed SubnetInfoRuntimeApi is not version2, reviewed runtime481/482/483/484/486/488/490/491/492/493/494/495/497 version3 or reviewed runtime498/499/500/501/502/506/507/508 or pre-admitted runtime503/504/505 version4")
 		}
 		if value == 3 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
@@ -431,8 +536,8 @@ func validateProvisionalRuntimeApis(raw json.RawMessage) error {
 		}
 		if value == 4 {
 			identity, err := DecodeRuntimeVersionIdentity(raw)
-			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) {
-				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 tuple"), err)
+			if err != nil || identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 498, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 2, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 501, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 502, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 503, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 504, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 505, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 506, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 1}) && identity != (RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1}) {
+				return errors.Join(errors.New("consumed SubnetInfoRuntimeApi version4 requires the reviewed node-subtensor/498/2/1 or node-subtensor/499/2/1 or node-subtensor/500/3/1 or node-subtensor/501/3/1 or node-subtensor/502/3/1 or node-subtensor/503/3/1 or node-subtensor/504/3/1 or node-subtensor/505/3/1 or node-subtensor/506/3/1 or node-subtensor/507/3/1 or node-subtensor/508/3/1 tuple"), err)
 			}
 		}
 		found = true

@@ -35,6 +35,8 @@ var (
 	settlementV2VaultABI, _       = stabi.STSettlementVault2MetaData.ParseABI()
 	settlementV2CoordinatorABI, _ = stabi.STCoordinatorMetaData.ParseABI()
 	settlementV2Vault             = stabi.NewSTSettlementVault2()
+	settlementV2TopUpABI, _       = stabi.STSettlement2TopUpMetaData.ParseABI()
+	settlementV2TopUp             = stabi.NewSTSettlement2TopUp()
 )
 
 // settlementV2AuditChain reads the chain through the validator's release
@@ -42,6 +44,10 @@ var (
 type settlementV2AuditChain struct {
 	chain *ChainClient
 	vault common.Address
+	// settlement is the STSettlement2 proxy, whose OperatorTopUp events
+	// name the operator top-ups among the pool's assigned surplus; a reader
+	// without it, such as a CTF pool's, reads none.
+	settlement common.Address
 	// settlementVault is the v1 vault, whose entitlements the recovery
 	// sources are checked against.
 	settlementVault common.Address
@@ -52,7 +58,8 @@ type settlementV2AuditChain struct {
 	// schedule returns a pool's recovery schedule; nil is
 	// ledger.ScheduledRecovery.
 	schedule func(vault [20]byte, noID uint64) *ledger.RecoverySchedule
-	// surplus holds each scheduled pool's SurplusAssigned index.
+	// surplus holds each scheduled pool's SurplusAssigned and OperatorTopUp
+	// index.
 	surplus map[uint64]*settlementV2SurplusIndex
 	// sources holds the recovered source epochs, by pool, whose vault1
 	// entitlement checked: RootMissed is terminal, so a check holds for good.
@@ -453,11 +460,12 @@ func (self *settlementV2AuditChain) demandHistory(ctx context.Context, state *se
 }
 
 // recoveries plans the pending root's recovery components (§16 step 6) with
-// ledger.PlanRecovery from the pool's SurplusAssigned totals through the
-// pending commit, after which no epoch the root covers can receive surplus,
-// read through the pool's checkpointed index; each placed source's amount must
-// be vault1's RootMissed entitlement of it at the pinned block. A pool
-// without a schedule reads nothing.
+// ledger.PlanRecovery from the pool's SurplusAssigned totals less its
+// OperatorTopUp totals (ledger.RecoverySurplus: a top-up is the operator's own
+// alpha, ordinary funding) through the pending commit, after which no epoch
+// the root covers can receive surplus, read through the pool's checkpointed
+// index; each placed source's amount must be vault1's RootMissed entitlement
+// of it at the pinned block. A pool without a schedule reads nothing.
 func (self *settlementV2AuditChain) recoveries(ctx context.Context, state *settlementV2PoolState) (map[uint64][]ledger.Recovery, error) {
 	lookup := self.schedule
 	if lookup == nil {
@@ -472,17 +480,21 @@ func (self *settlementV2AuditChain) recoveries(ctx context.Context, state *settl
 	}
 	index := self.surplus[state.noID]
 	if index == nil {
-		index = &settlementV2SurplusIndex{from: max(schedule.FromBlock, self.deployBlock), surplus: map[uint64]uint256.Int{}}
+		index = &settlementV2SurplusIndex{from: max(schedule.FromBlock, self.deployBlock), surplus: map[uint64]uint256.Int{}, topUps: map[uint64]uint256.Int{}}
 		self.surplus[state.noID] = index
 	}
-	if err := index.extend(ctx, self.chain, self.vault, state.noID, state.pending.CommittedBlock); err != nil {
+	if err := index.extend(ctx, self.chain, self.vault, self.settlement, state.noID, state.pending.CommittedBlock); err != nil {
 		return nil, err
 	}
 	p := state.firstEpoch - 1
 	if state.previous != nil {
 		p = state.previous.Epoch
 	}
-	plan := ledger.PlanRecovery(schedule, index.surplus, state.firstEpoch, p, state.pending.Epoch)
+	surplus, err := ledger.RecoverySurplus(index.surplus, index.topUps)
+	if err != nil {
+		return nil, fmt.Errorf("pool %d's surplus through block %d: %w", state.noID, index.scannedThrough, err)
+	}
+	plan := ledger.PlanRecovery(schedule, surplus, state.firstEpoch, p, state.pending.Epoch)
 	for _, components := range plan {
 		for _, component := range components {
 			key := [2]uint64{state.noID, component.Epoch}
@@ -507,23 +519,26 @@ func (self *settlementV2AuditChain) recoveries(ctx context.Context, state *settl
 	return plan, nil
 }
 
-// settlementV2SurplusIndex holds a pool's vault2 SurplusAssigned totals by
-// epoch from its schedule's first block through scannedThrough. Each scan
-// first reads the block it scans to with eth_getBlockByNumber: a node serves
-// a block's logs once it serves the block, and every block before it, so a
-// node whose log index lags fails the scan, which is retried, instead of
-// answering a range short. The checkpoint's hash is checked against the
-// chain before a scan resumes from it.
+// settlementV2SurplusIndex holds a pool's vault2 SurplusAssigned totals and
+// its STSettlement2 OperatorTopUp totals by epoch from its schedule's first
+// block through scannedThrough. Each scan first reads the block it scans to
+// with eth_getBlockByNumber: a node serves a block's logs once it serves the
+// block, and every block before it, so a node whose log index lags fails the
+// scan, which is retried, instead of answering a range short. The
+// checkpoint's hash is checked against the chain before a scan resumes from
+// it.
 type settlementV2SurplusIndex struct {
 	from           uint64
 	scannedThrough uint64
 	scannedHash    [32]byte
 	surplus        map[uint64]uint256.Int
+	topUps         map[uint64]uint256.Int
 }
 
-// extend scans the pool's SurplusAssigned logs after the checkpoint, or from
-// the first block, through block to.
-func (self *settlementV2SurplusIndex) extend(ctx context.Context, chain *ChainClient, vault common.Address, noID, to uint64) error {
+// extend scans the pool's SurplusAssigned logs, and with a settlement proxy
+// its OperatorTopUp logs, after the checkpoint, or from the first block,
+// through block to.
+func (self *settlementV2SurplusIndex) extend(ctx context.Context, chain *ChainClient, vault, settlement common.Address, noID, to uint64) error {
 	if to < self.from || (self.scannedThrough != 0 && to <= self.scannedThrough) {
 		return nil
 	}
@@ -542,9 +557,34 @@ func (self *settlementV2SurplusIndex) extend(ctx context.Context, chain *ChainCl
 		}
 		from = self.scannedThrough + 1
 	}
-	surplus := maps.Clone(self.surplus)
+	surplus, topUps := maps.Clone(self.surplus), maps.Clone(self.topUps)
+	if topUps == nil {
+		topUps = map[uint64]uint256.Int{}
+	}
 	topics := [][]common.Hash{{settlementV2VaultABI.Events["SurplusAssigned"].ID}, {common.BigToHash(new(big.Int).SetUint64(noID))}}
+	topUpTopics := [][]common.Hash{{settlementV2TopUpABI.Events["OperatorTopUp"].ID}, {common.BigToHash(new(big.Int).SetUint64(noID))}}
 	for start := from; start <= to; start += getLogsChunkBlocks {
+		if settlement != (common.Address{}) {
+			logs, err := readSettlementV2Logs(ctx, chain, settlement, topUpTopics, start, min(start+getLogsChunkBlocks-1, to))
+			if err != nil {
+				return fmt.Errorf("settlement2 top-ups: %w", err)
+			}
+			for i := range logs {
+				event, err := settlementV2TopUp.UnpackOperatorTopUpEvent(&logs[i])
+				if err != nil {
+					return fmt.Errorf("settlement2 log %d of block %d: %w", logs[i].Index, logs[i].BlockNumber, err)
+				}
+				if !event.NoId.IsUint64() || event.NoId.Uint64() != noID || !event.Epoch.IsUint64() {
+					return fmt.Errorf("settlement2 OperatorTopUp log %d of block %d names another pool or epoch", logs[i].Index, logs[i].BlockNumber)
+				}
+				amount, overflow := uint256.FromBig(event.Amount)
+				if overflow {
+					return fmt.Errorf("settlement2 OperatorTopUp log %d of block %d has an amount of 2^256 or more", logs[i].Index, logs[i].BlockNumber)
+				}
+				total := topUps[event.Epoch.Uint64()]
+				topUps[event.Epoch.Uint64()] = *total.Add(&total, amount)
+			}
+		}
 		logs, err := readSettlementV2Logs(ctx, chain, vault, topics, start, min(start+getLogsChunkBlocks-1, to))
 		if err != nil {
 			return fmt.Errorf("vault2 surplus: %w", err)
@@ -565,7 +605,7 @@ func (self *settlementV2SurplusIndex) extend(ctx context.Context, chain *ChainCl
 			surplus[event.Epoch.Uint64()] = *total.Add(&total, amount)
 		}
 	}
-	self.surplus, self.scannedThrough, self.scannedHash = surplus, to, toHash
+	self.surplus, self.topUps, self.scannedThrough, self.scannedHash = surplus, topUps, to, toHash
 	return nil
 }
 

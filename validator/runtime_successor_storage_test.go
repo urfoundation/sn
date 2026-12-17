@@ -56,8 +56,11 @@ func runtimeSuccessorStorageTestMetadata(t *testing.T, name string, size int, sh
 // production on 2026-11-06; runtime490 (2026-11-10), runtime491 (2026-11-16),
 // runtime492 (2026-11-19), runtime493 (2026-11-20), runtime494 (2026-11-23, transaction version 2), runtime495
 // (2026-11-24, transaction version 2), runtime497 (2026-11-25, transaction version 2), runtime498 (proposed
-// 2026-12-02, SubnetInfoRuntimeApi version 4) and runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4) must pass it
-// too, or the reviewed API tuple alone would still leave the validator refusing them.
+// 2026-12-02, SubnetInfoRuntimeApi version 4), runtime499 (2026-12-08, SubnetInfoRuntimeApi version 4), runtime500
+// (proposed 2026-12-09, transaction version 3, never enacted), runtime501 (2026-12-10, transaction version 3) and
+// runtime502 (2026-12-10, transaction version 3) and the pre-admitted runtime504, runtime503 and runtime505 (their CI
+// try-runtime builds), the enacted runtime506 and runtime507 (2026-12-15) and runtime508 (2026-12-16) must pass it too, or the reviewed API tuple alone would
+// still leave the validator refusing them.
 func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 	for _, runtime := range []struct {
 		name, sha256, hash string
@@ -73,6 +76,15 @@ func TestReviewedRuntimeSuccessorsKeepProductionStorage(t *testing.T) {
 		{name: "runtime497-metadata.scale.gz.base64", size: 409264, sha256: "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecdd4e", hash: "0x9a042e5c8bb2864af87d97cfa6739ad4d3d1a852de901df51e6a8d843bc76451"},
 		{name: "runtime498-metadata.scale.gz.base64", size: 412195, sha256: "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6", hash: "0xe3648787aefc118777ec623e31f42709a28eb9542d839026042f93067bab23eb"},
 		{name: "runtime499-metadata.scale.gz.base64", size: 413082, sha256: "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22", hash: "0xd1b08ab87bedcdc2e7a17eb582b245db9bc646e9f3f766d8cec9363010e1d23d"},
+		{name: "runtime500-metadata.scale.gz.base64", size: 433073, sha256: "e5af815bf97a3c12d87f6f91adfbe34ec1726128e36b92edadc6bd4bdeae7acd", hash: "0xf6da4ad0270036af9f33d3367ca2ff155bc59d0a593f49e504b7a567e7d11b16"},
+		{name: "runtime501-metadata.scale.gz.base64", size: 433073, sha256: "a06f730e1a78a677d3ade5ff4f88044078869bc3c8fe62410f6780c26642dc5b", hash: "0x8321ebac97880dd8c0dea6857b109ed1d63b79476e1858c3f6f781842f94e394"},
+		{name: "runtime502-metadata.scale.gz.base64", size: 433277, sha256: "df0562612bef33d6f1351366781be4868cd01b9182cac785d218f0aefa16263a", hash: "0x350d1a364cf005b648672589ec38b2e458d5131352a6012823a2cbe812b87b8c"},
+		{name: "runtime504-metadata.scale.gz.base64", size: 455830, sha256: "228188cdb9e3b0a717ee81497356da5999a4891911404545a4a5f31f6e0651f7", hash: "0xc1f3e3ad750718de802b53fabad2593b0505852b7d1f3da8930c6855e36ad351"},
+		{name: "runtime503-metadata.scale.gz.base64", size: 456034, sha256: "a70fd7774b1c15f0b0d30942d7385a0d63ec2a50f6a9fdd0dd0ea6f55ef9e873", hash: "0xf6cf6d43411d1b5fc712032fdc7b0f906287a8e0375976b1f4b7584908bf0da7"},
+		{name: "runtime505-metadata.scale.gz.base64", size: 457367, sha256: "06f99761970130ed8c2151fa086faa5b28b91723eb5c79f4f08d687c0f3e3a8e", hash: "0x13862652057d61ff4e6ce696a305499fc03cd95381fbfd0140928ea0d3ebacf7"},
+		{name: "runtime506-metadata.scale.gz.base64", size: 463436, sha256: "53e1aa8e72b19cb981abc3be489582dd43f0a94cae7dfd38e325257868a445f8", hash: "0xa9a1a67f7bc5d7a90f0999a6c06a268046251894a6e3e362c10fa746992b2a93"},
+		{name: "runtime507-metadata.scale.gz.base64", size: 463436, sha256: "c2d1e3162972ef9b28f507e528acb9649562a268da70039ca5c28bbf58e2c601", hash: "0x469b900de52f96b02e2fc5dadd916b47ecc5a81f0899b53174bc44d78d25c9c2"},
+		{name: "runtime508-metadata.scale.gz.base64", size: 471040, sha256: "c2a196289e8a289a9880fffdd0144900b7dcd28a80d6c9d4ba1808265de4d528", hash: "0x5253853b337fc30e062230bf54164a1f7cc5eb66fbfe9a233ab9de5b1484be7e"},
 	} {
 		t.Run(runtime.name, func(t *testing.T) {
 			metadata := runtimeSuccessorStorageTestMetadata(t, runtime.name, runtime.size, runtime.sha256, runtime.hash)

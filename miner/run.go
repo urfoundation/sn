@@ -971,7 +971,12 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		output.observe(providerStartupRecoveryRequired, 0, false, err, 0, nil)
 		return err
 	}
-	keyOwner, err := clientauth.OpenProviderClientKey(ctx, keyPath, clientauth.ProviderClientKeyOptions{AllowCreate: self.allowClientRegistration, AdoptLegacyKey: self.adoptLegacyProviderKey})
+	// A signed-in device that never sent a registration registers by itself
+	// (owner 2026-12-10; clientauth ProviderClientKeyOptions.SelfRegister). A
+	// capture launch needs its retained identity, and legacy adoption
+	// allocates nothing, so neither does.
+	selfRegister := !self.allowClientRegistration && !self.adoptLegacyProviderKey && workProfile == nil && contractProfile == nil
+	keyOwner, err := clientauth.OpenProviderClientKey(ctx, keyPath, clientauth.ProviderClientKeyOptions{AllowCreate: self.allowClientRegistration, AdoptLegacyKey: self.adoptLegacyProviderKey, SelfRegister: selfRegister})
 	if err != nil {
 		if ctx.Err() == nil {
 			output.observe(providerStartupRecoveryRequired, 0, false, err, 0, nil)
@@ -979,6 +984,7 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		return err
 	}
 	defer func() { returnErr = errors.Join(returnErr, keyOwner.Close()) }()
+	allowRegistration := self.allowClientRegistration || keyOwner.SelfRegistering()
 	// a state directory lost with its container makes the next start a new
 	// device again (state_persistence.go)
 	if self.hostRoot != "" {
@@ -1067,7 +1073,7 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		}
 
 		seed := keyOwner.Seed()
-		byClientJwt, clientId, err := authenticateProvider(proxyCtx, api, networkJwtPath, clientJwtPath, keyOwner, providerRegistrationSlot(proxySettings), self.allowClientRegistration, self.registrationRetry, output, index)
+		byClientJwt, clientId, err := authenticateProvider(proxyCtx, api, networkJwtPath, clientJwtPath, keyOwner, providerRegistrationSlot(proxySettings), allowRegistration, self.registrationRetry, output, index)
 		if err != nil {
 			if proxyCtx.Err() == nil {
 				output.observe(providerAuthenticationRecoveryEvent(err), index, true, err, 0, nil)

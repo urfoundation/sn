@@ -291,7 +291,8 @@ provider operators [--operators-url=<url>] [-v...]
   - The supervisor forwards SIGINT/SIGTERM to every child and waits for them.
 - **Auto mode.** With `--auto-register`, every child also gets `--allow-client-registration`, so a new operator directory
   can create its first provider client. The flag never replaces a retained identity. Without `--auto-register`, a child
-  gets it only when the user passed it. The one-line auto mode is
+  gets it only when the user passed it; a signed-in operator directory that never registered registers by itself
+  anyway (2026-12-10, miner `PROVIDER-REGISTRATION.md`). The one-line auto mode is
   `provider provide --all-operators --auto-register --hotkey_seed_file=<path>`.
 - **Missing JWT** for an operator:
   - with `--auto-register`, `hotkeyauth.SignIn` runs and writes it;
@@ -581,10 +582,14 @@ Wire encodings:
 | Route | Auth | Request | Response |
 | --- | --- | --- | --- |
 | `POST /sn/wallet/hotkey-consent` | network JWT | `{originals: [HotkeyWalletMappingConsent...]}`, the complete chain from generation 1 | `{hotkey_ss58, head_hash, generation}` |
-| `POST /sn/wallet/hotkey-consent/history` | public | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-consent/history` | operator secret, or an admitted validator's bearer and class token | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
 | `POST /sn/wallet/hotkey-delegation` | network JWT, no `client_id` | `{hotkey_ss58, consent_head_hash, consent_generation, from_epoch, through_epoch}` | `{message}` (the challenge) |
 | `POST /sn/wallet` (existing accept) | network JWT, no `client_id` | delegation message plus the hotkey `signature` (hex), in the same body shape as a network consent | `{mapping_hash, mapping_generation}` |
-| `POST /sn/wallet/hotkey-delegation/history` | public | `{domain, network_id, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-delegation/history` | operator secret, or an admitted validator's bearer and class token | `{domain, network_id, head_hash, generation}` | `{originals}` |
+
+The two history routes answer only the operator's monitor, with the operator secret (`X-UR-Operator-Secret`), and admitted
+validators, with their bearer and validator class token; everyone else is answered 401 (owner decision 53, 2026-12-12). A
+delegation names the account's user and network and the hotkey, and a history answer is the whole chain.
 
 - **`POST /sn/wallet/hotkey-consent`:**
   - verifies the lineage and that the subnet equals the operator domain's subnet;

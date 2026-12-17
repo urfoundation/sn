@@ -168,7 +168,9 @@ func productionAuthenticationAttemptContext(ctx context.Context) (context.Contex
 
 // All evidence owners below are real, and their constructors are local. A
 // credential getter never exposes the temporary network bootstrap credential.
-func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op OperatorConfig, epochFn func() uint64, resolver AttemptBoundaryResolver, state *releaseAttemptState, seed []byte, key ed25519.PrivateKey, artifacts *HTTPArtifactReader, seedInterval time.Duration, strategy *connect.ClientStrategy, api *sdk.Api) (_ *releaseOperatorRuntime, returnErr error) {
+// signedIn, when the startup signed this operator in before its replay, is
+// the session's first sign-in result, handled as the worker's own.
+func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op OperatorConfig, epochFn func() uint64, resolver AttemptBoundaryResolver, state *releaseAttemptState, seed []byte, key ed25519.PrivateKey, artifacts *HTTPArtifactReader, seedInterval time.Duration, strategy *connect.ClientStrategy, api *sdk.Api, signedIn *releaseStartupSignInResult) (_ *releaseOperatorRuntime, returnErr error) {
 	owner := &productionOperatorAuthentication{admitted: make(chan struct{})}
 	owner.trailContext, owner.cancelTrails = context.WithCancel(ctx)
 	var durableCredential atomic.Value
@@ -237,16 +239,38 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 		return nil, err
 	}
 	scope := clientauth.RegistrationScope{Endpoint: endpoint, DeploymentId: cfg.DeploymentID, ChainId: cfg.ChainID, GenesisHash: strings.ToLower(cfg.GenesisHash), Netuid: cfg.Netuid, ValidatorId: cfg.ValidatorID, OperatorNoId: op.NoID, ClientKey: "0x" + hex.EncodeToString(key.Public().(ed25519.PublicKey))}
+	// The runtime's api identity, built below and installed when owner.run
+	// admits this session (releaseOperatorAPIIdentity).
+	var apiIdentity *releaseOperatorAPIIdentity
+	removeStartupIdentity := func() {
+		if signedIn != nil && signedIn.removeIdentity != nil {
+			signedIn.removeIdentity()
+		}
+	}
+	// A session that is lost serves no identity, the startup's included; its
+	// api is read as before, without credentials.
+	dropIdentities := func() {
+		removeStartupIdentity()
+		apiIdentity.close()
+	}
 	owner.run = func(service context.Context) error {
 		var token string
 		var clientId connect.Id
+		first := signedIn
 		for {
-			// One operation owns a finite 300s ceiling. A later poll replays
-			// only the same durable request; service lifetime is independent.
-			attempt, cancel := productionAuthenticationAttemptContext(service)
 			var err error
-			token, clientId, err = clientauth.LoadOrRegisterClientJwt(attempt, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, op.AllowClientRegistration)
-			cancel()
+			if first != nil && (first.token != "" || first.failure != nil) {
+				// the startup's sign-in of this session, before its replay
+				token, clientId, err = first.token, first.clientID, first.failure
+				first = nil
+			} else {
+				first = nil
+				// One operation owns a finite 300s ceiling. A later poll replays
+				// only the same durable request; service lifetime is independent.
+				attempt, cancel := productionAuthenticationAttemptContext(service)
+				token, clientId, err = clientauth.LoadOrRegisterClientJwt(attempt, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, op.AllowClientRegistration)
+				cancel()
+			}
 			if err == nil {
 				break
 			}
@@ -258,6 +282,7 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 				if productionRegistrationLocalFailure(err) {
 					owner.recoveryRequired.Store(true)
 					owner.cancelTrails()
+					dropIdentities()
 					api.Close()
 					observeProductionAuthentication(ctx, op.NoID, owner)
 					releaseDiagnostic(ctx, "operator", productionRegistrationRecoveryCode(err), 0, false, 0, releaseDiagnosticFacts{operatorId: op.NoID, operatorKnown: true, cause: releaseDiagnosticHardError})
@@ -290,6 +315,7 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 			owner.recoveryRequired.Store(true)
 			owner.ready.Store(false)
 			owner.cancelTrails()
+			dropIdentities()
 			upload.close()
 			transport.Close()
 			api.Close()
@@ -321,6 +347,7 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 			owner.recoveryRequired.Store(true)
 			owner.ready.Store(false)
 			owner.cancelTrails()
+			dropIdentities()
 			upload.close()
 			transport.Close()
 			api.Close()
@@ -346,22 +373,30 @@ func newProductionReleaseOperator(ctx context.Context, cfg *ReleaseConfig, op Op
 		owner.engine = NewTrailEngine(clientId, key, transport, NewApiServerKeyRing(api), NewFindProvidersSeedPicker(api, clientId), state.stats, state.store, epochFn, TrailEngineConfig{M: cfg.Policy.Verify.TrailDepth, StepTimeout: time.Duration(cfg.Policy.Verify.StepTimeoutSeconds) * time.Second, SeedAttemptInterval: seedInterval, AttemptLedger: state.ledger, AttemptBoundaryResolver: resolver, RequestJournal: requests})
 		durableCredential.Store(token)
 		owner.ready.Store(true)
+		// This session's identity takes over from the startup's.
+		removeStartupIdentity()
+		if err := apiIdentity.install(); err != nil {
+			owner.ready.Store(false)
+			return err
+		}
 		close(owner.admitted)
 		observeProductionAuthentication(ctx, op.NoID, owner)
 		releaseDiagnostic(ctx, "operator", "authentication_ready", 0, false, 0, releaseDiagnosticFacts{operatorId: op.NoID, operatorKnown: true})
 		api.StartJwtRefresh()
 		return nil
 	}
-	// while it holds a rate class token, every api request carries it and the bearer
-	uninstallIdentity, err := installReleaseValidatorAPIIdentity(ctx, op, credential, state.uploadSource)
+	// while it holds a rate class token, every api request carries it and the
+	// bearer, once owner.run admits this session (releaseOperatorAPIIdentity)
+	validatorIdentity, err := newReleaseValidatorAPIIdentity(ctx, op, credential, state.uploadSource)
 	if err != nil {
 		return nil, err
 	}
+	apiIdentity = &releaseOperatorAPIIdentity{origin: op.APIURL, identity: validatorIdentity}
 	closeWithIdentity := closeResources
 	closeResources = func() error {
-		uninstallIdentity()
+		apiIdentity.close()
 		return closeWithIdentity()
 	}
 	transferred = true
-	return &releaseOperatorRuntime{measurement: measurement, stats: state.stats, engine: owner, close: newReleaseOperatorClose(state.stats, op.StateDir, closeResources), attemptUpload: upload, attemptSource: state.uploadSource, attemptLedger: state.ledger, authentication: owner}, nil
+	return &releaseOperatorRuntime{measurement: measurement, stats: state.stats, engine: owner, close: newReleaseOperatorClose(state.stats, op.StateDir, closeResources), attemptUpload: upload, attemptSource: state.uploadSource, attemptLedger: state.ledger, authentication: owner, apiIdentity: apiIdentity}, nil
 }

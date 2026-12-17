@@ -89,9 +89,13 @@ func TestServerFixtureSuiteSatisfiesActualResourceCensus(t *testing.T) {
 		}
 		count++
 	}
-	wantCount := 28
+	wantCount := 29
 	if strings.Contains(string(manifest), "\nvault=ipinfo.yml\n") {
-		wantCount = 30
+		wantCount = 31
+	}
+	// a server from before its idempotency pepper names one resource fewer
+	if !strings.Contains(string(manifest), "\nvault=idempotency.yml\n") {
+		wantCount--
 	}
 	if count != wantCount {
 		t.Fatalf("independent suite census changed: %d", count)
@@ -469,6 +473,59 @@ func TestServerFixtureSuiteHeliusWebhookVerifiesSyntheticSecret(t *testing.T) {
 	}
 	if err := verify(""); err == nil {
 		t.Fatal("a Helius webhook without the fixture's secret was accepted")
+	}
+}
+
+// Server 289d12cfc gave the idempotency records' pepper its own vault resource,
+// idempotency.yml, and the fixture refused that manifest as naming an unknown
+// resource, so neither the SN release gate nor the server's private portable
+// mode could start against it. Each fixture now writes a fresh synthetic
+// pepper that the owning server's vault reader returns as one non-blank value,
+// which its pepper loader requires, and which is not client.yml's pepper. A
+// server from before that resource names none; it still gets the pepper,
+// which it never reads.
+func TestServerFixtureSuiteIdempotencyPepperIsFreshAndReadable(t *testing.T) {
+	peppers := map[string]bool{}
+	for _, named := range []bool{true, false} {
+		parent, server := suiteFixtureTestInputs(t)
+		path := filepath.Join(server, "local", "suite-resource-manifest.txt")
+		manifest, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the same input whichever server checkout is beside this one
+		manifest = bytes.ReplaceAll(manifest, []byte("vault=idempotency.yml\n"), nil)
+		if named {
+			manifest = append(manifest, []byte("vault=idempotency.yml\n")...)
+		}
+		if err := os.WriteFile(path, manifest, 0600); err != nil {
+			t.Fatal(err)
+		}
+		report, err := createSuiteFixture(parent, server, "127.0.0.1:35431", "127.0.0.1:36371")
+		if err != nil {
+			t.Fatalf("named=%v: %v", named, err)
+		}
+		t.Setenv("WARP_VAULT_HOME", filepath.Join(report.Workspace, "vault"))
+
+		resource, err := serverpkg.Vault.SimpleResource("idempotency.yml")
+		if err != nil {
+			t.Fatalf("named=%v: %v", named, err)
+		}
+		pepper := resource.String("idempotency_pepper")
+		if len(pepper) != 1 || strings.TrimSpace(pepper[0]) == "" {
+			t.Fatalf("named=%v: the fixture's idempotency pepper is missing or blank", named)
+		}
+		client, err := serverpkg.Vault.SimpleResource("client.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(client.String("client_ip_hash_pepper"), pepper[0]) {
+			t.Fatalf("named=%v: the idempotency pepper is client.yml's pepper", named)
+		}
+		if peppers[pepper[0]] {
+			t.Fatal("two fixtures share one idempotency pepper")
+		}
+		peppers[pepper[0]] = true
 	}
 }
 

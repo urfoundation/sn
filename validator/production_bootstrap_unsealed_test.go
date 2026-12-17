@@ -29,7 +29,7 @@ func productionBootstrapUnsealedTestFixture(t *testing.T, configure ...func(*Rel
 	if err != nil {
 		t.Fatal(err)
 	}
-	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot)
+	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, "")
 	if err := errors.Join(err, history.close()); err != nil {
 		t.Fatal(err)
 	}

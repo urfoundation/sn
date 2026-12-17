@@ -118,6 +118,10 @@ type InForce struct {
 	Extenders *Entry
 	// CaptureTheFlag is capture the flag's entry; its FromEpoch is E_c.
 	CaptureTheFlag *Entry
+	// EgressHash is the egress hash scheme's entry (version 4): from its FromEpoch the
+	// operator keys each settlement epoch's egress hashes with a key of that epoch's
+	// own. With none in force the policy's egress_hash_key_id names one key.
+	EgressHash *Entry
 }
 
 // At is the amendments in force for operator noID in epoch: for each kind, the
@@ -145,7 +149,7 @@ func (f *File) At(noID, epoch uint64, fallback *Fallback) (InForce, error) {
 		}
 		return inForce(configured, kind, noID, epoch)
 	}
-	return InForce{Extenders: at(KindExtenders), CaptureTheFlag: at(KindCaptureTheFlag)}, nil
+	return InForce{Extenders: at(KindExtenders), CaptureTheFlag: at(KindCaptureTheFlag), EgressHash: at(KindEgressHash)}, nil
 }
 
 // inForce is the entry of kind for operator noID with the latest first epoch at or
@@ -221,6 +225,11 @@ func ParseFallback(chainID uint64, netuid uint16, lines []string) (*Fallback, er
 		}
 		if entry.ChainID != chainID || entry.Netuid != netuid {
 			return nil, fmt.Errorf("amendment: configured line %d is for chain %d sn %d, not chain %d sn %d", i+1, entry.ChainID, entry.Netuid, chainID, netuid)
+		}
+		// The server and every validator switch to it at the same epoch only through
+		// the one signed file.
+		if entry.Kind() == KindCapSafeHarbor {
+			return nil, fmt.Errorf("amendment: configured line %d is the cap safe harbor, which only a signed entry puts in force", i+1)
 		}
 		entry.configured = true
 		fallback.entries = append(fallback.entries, *entry)

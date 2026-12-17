@@ -79,6 +79,11 @@ LINE is the amendment's exact line, quoted for the shell. Version 3, for example
 
   UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x..., shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
 
+and version 4, the egress hash scheme, which every validator and snclaim must read
+before it is signed:
+
+  UR settlement amendment v4: chain 964, sn 25, no 1, from epoch 15, egress hash scheme mainnet-epoch-v1, one random key per settlement epoch, units egress prefix, key deleted one day after its epoch
+
 N is the current epoch. URL is an EVM RPC endpoint for chain 964, from which the
 current epoch is read. An amendment is signed before its first epoch starts, so the
 earliest first epoch is N + 1.
@@ -815,13 +820,24 @@ func nowStatement(file *amendment.File, current uint64) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Current epoch %d:\n", current)
 	for _, key := range order {
+		if key.kind == amendment.KindCapSafeHarbor {
+			statement, err := capSafeHarborNowStatement(file, entries, key.noID, current)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&out, "  no %d, %s: %s\n", key.noID, key.kind, statement)
+			continue
+		}
 		in, err := file.At(key.noID, current, nil)
 		if err != nil {
 			return "", err
 		}
 		applies := in.Extenders
-		if key.kind == amendment.KindCaptureTheFlag {
+		switch key.kind {
+		case amendment.KindCaptureTheFlag:
 			applies = in.CaptureTheFlag
+		case amendment.KindEgressHash:
+			applies = in.EgressHash
 		}
 		statement := "none applies yet."
 		if applies != nil {

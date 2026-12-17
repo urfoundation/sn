@@ -31,7 +31,7 @@ import (
 // The generator owns this exact typed census. A changed upstream manifest
 // requires an explicit resource implementation, never a generic empty file.
 var suiteFixtureResourceKindNames = map[string][]string{
-	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "jwt.yml", "jwt-local-evaluator.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
+	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "idempotency.yml", "jwt.yml", "jwt-local-evaluator.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
 	"vault_tree": {"tls"},
 	"config":     {"apple_roots.pem", "brevo.yml", "db.yml", "email.yml", "mmdb/places.yml", "pro.yml", "redis.yml", "settings.yml", "subsidy.yml", "tls.yml"},
 }
@@ -192,6 +192,12 @@ func validateSuiteFixtureManifest(encoded []byte) (bool, error) {
 			want[name] = true
 		}
 	}
+	// A server from before its idempotency pepper (server 289d12cfc) names no
+	// idempotency.yml. The fixture writes the pepper either way; such a server
+	// never reads it.
+	if !seen["vault=idempotency.yml"] {
+		delete(want, "vault=idempotency.yml")
+	}
 	for line := range seen {
 		if !want[line] {
 			return false, fmt.Errorf("suite fixture manifest contains unknown resource %q", line)
@@ -318,7 +324,7 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	secrets := make([][]byte, 5)
+	secrets := make([][]byte, 6)
 	for index := range secrets {
 		secrets[index], err = suiteFixtureSecret()
 		if err != nil {
@@ -357,6 +363,7 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 		"vault/fixture-oauth.key":       pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: oauthDer}),
 		"vault/jwt-local-evaluator.pem": jwtKey,
 		"vault/client.yml":              []byte(fmt.Sprintf("client_ip_hash_pepper: %q\n", hex.EncodeToString(secrets[0]))),
+		"vault/idempotency.yml":         []byte(fmt.Sprintf("idempotency_pepper: %q\n", hex.EncodeToString(secrets[5]))),
 		"vault/proxy.yml":               []byte(fmt.Sprintf("hosts:\n  proxy.fixture.example:\n    fixture:\n      socks: 1080\n      http: 8080\n      https: 8443\n      api: 8444\n      wg: 51820\nsecrets:\n  - %q\nwg:\n  private_key: %q\n  public_key: %q\n", hex.EncodeToString(secrets[1]), base64.StdEncoding.EncodeToString(wgKey.Bytes()), base64.StdEncoding.EncodeToString(wgKey.PublicKey().Bytes()))),
 		"vault/wireguard.yml":           []byte(fmt.Sprintf("handoff_encryption_key: %q\n", hex.EncodeToString(secrets[2]))),
 		"vault/pg.yml":                  pg, "vault/pg_maintenance.yml": pg, "vault/redis.yml": redisResource,

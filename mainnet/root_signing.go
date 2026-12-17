@@ -208,6 +208,15 @@ func nativeSigningProfileForSignature(metadata *types.Metadata, signatureVariant
 	values := []string{"unit", "unit", "unit", "unit", "era", "compact32", "unit", "compact64", "unit", "unit", "unit", "unit", "mode"}
 	additional := []string{"unit", "u32", "u32", "account", "account", "unit", "unit", "unit", "unit", "unit", "unit", "unit", "optional-hash"}
 	extensions := metadata.AsMetadataV14.Extrinsic.SignedExtensions
+	// Runtime500 (subtensor v500) inserts pallet_pq_keys' CheckPqBinding,
+	// empty both ways, directly before the final CheckMetadataHash. It adds no
+	// byte to this envelope, so exactly that entry in exactly that position joins
+	// the reviewed list; any other extension, shape or position still refuses.
+	if last := len(names) - 1; len(extensions) == len(names)+1 && nativeSigningInertPqBinding(metadata, extensions[last]) {
+		names = append(append(append([]string{}, names[:last]...), "CheckPqBinding"), names[last:]...)
+		values = append(append(append([]string{}, values[:last]...), "unit"), values[last:]...)
+		additional = append(append(append([]string{}, additional[:last]...), "unit"), additional[last:]...)
+	}
 	if len(extensions) != len(names) {
 		return errors.New("native signed extension count changed")
 	}
@@ -258,6 +267,19 @@ func nativeSigningProfileForSignature(metadata *types.Metadata, signatureVariant
 		}
 	}
 	return nil
+}
+
+// Runtime500's CheckPqBinding: that identifier, pallet_pq_keys' own type with
+// no field, and no implicit data. A single-field wrapper or any other path is
+// not it.
+func nativeSigningInertPqBinding(metadata *types.Metadata, extension types.SignedExtensionMetadataV14) bool {
+	explicit := metadata.AsMetadataV14.EfficientLookup[extension.Type.Int64()]
+	implicit := metadata.AsMetadataV14.EfficientLookup[extension.AdditionalSigned.Int64()]
+	if string(extension.Identifier) != "CheckPqBinding" || explicit == nil || implicit == nil || len(explicit.Path) != 3 ||
+		string(explicit.Path[0]) != "pallet_pq_keys" || string(explicit.Path[1]) != "extension" || string(explicit.Path[2]) != "CheckPqBinding" {
+		return false
+	}
+	return explicit.Def.IsComposite && len(explicit.Def.Composite.Fields) == 0 && implicit.Def.IsTuple && len(implicit.Def.Tuple) == 0
 }
 
 // Root weights retain their original independently checked call profile.

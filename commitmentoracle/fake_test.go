@@ -38,8 +38,46 @@ type fakeNative struct {
 	headers       map[[32]byte]uint64
 	stateReads    [][32]byte
 	headErr       error
+	// Set, every read fails with it: an endpoint that does not answer.
+	downErr error
+	// Set, every read blocks until its context ends: an endpoint that hangs.
+	hang bool
+	// Set, the state reads fail with it.
+	stateErr error
+	// Set, a state read at a hash with no header here fails as a Substrate
+	// node's does: UnknownBlock.
+	unknownBlocks bool
 	// Every native read by method name.
 	reads map[string]int
+}
+
+// The error of any read, if the endpoint does not answer.
+func (self *fakeNative) unanswered(ctx context.Context) error {
+	if self.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return self.downErr
+}
+
+// The error of a state read at blockHash, if it fails.
+func (self *fakeNative) stateReadErr(ctx context.Context, method string, blockHash [32]byte) error {
+	if err := self.unanswered(ctx); err != nil {
+		return err
+	}
+	if self.stateErr != nil {
+		return self.stateErr
+	}
+	if _, ok := self.headers[blockHash]; self.unknownBlocks && !ok {
+		return unknownBlockErr(method, blockHash)
+	}
+	return nil
+}
+
+// A state read at a block the node does not hold, as wss://archive.chain.opentensor.ai
+// answered the oracle on 2026-12-11.
+func unknownBlockErr(method string, blockHash [32]byte) error {
+	return nativeCallErr("wss://archive.example", method, fmt.Errorf("Client error: UnknownBlock: Header was not found in the database: 0x%x", blockHash))
 }
 
 func newFakeNative(finalized nativeHead) *fakeNative {
@@ -78,12 +116,18 @@ func (self *fakeNative) block(number uint64, hash [32]byte) {
 
 func (self *fakeNative) finalizedHead(ctx context.Context) (nativeHead, error) {
 	self.read("finalizedHead")
+	if err := self.unanswered(ctx); err != nil {
+		return nativeHead{}, err
+	}
 	return self.finalized, self.headErr
 }
 
 func (self *fakeNative) commitments(ctx context.Context, netuid uint16, blockHash [32]byte) ([]rawCommitment, error) {
 	self.read("commitments")
 	self.stateReads = append(self.stateReads, blockHash)
+	if err := self.stateReadErr(ctx, "state_getKeysPaged", blockHash); err != nil {
+		return nil, err
+	}
 	entries := []rawCommitment{}
 	for hotkey, raw := range self.registrations[blockHash] {
 		entries = append(entries, rawCommitment{hotkey: hotkey, raw: raw})
@@ -95,26 +139,39 @@ func (self *fakeNative) commitments(ctx context.Context, netuid uint16, blockHas
 func (self *fakeNative) commitment(ctx context.Context, netuid uint16, hotkey [32]byte, blockHash [32]byte) ([]byte, error) {
 	self.read("commitment")
 	self.stateReads = append(self.stateReads, blockHash)
+	if err := self.stateReadErr(ctx, "state_getStorage", blockHash); err != nil {
+		return nil, err
+	}
 	return self.registrations[blockHash][hotkey], nil
 }
 
 func (self *fakeNative) lastCommitment(ctx context.Context, netuid uint16, hotkey [32]byte, blockHash [32]byte) ([]byte, error) {
 	self.read("lastCommitment")
 	self.stateReads = append(self.stateReads, blockHash)
+	if err := self.stateReadErr(ctx, "state_getStorage", blockHash); err != nil {
+		return nil, err
+	}
 	return self.lasts[blockHash][hotkey], nil
 }
 
 func (self *fakeNative) blockHash(ctx context.Context, number uint64) ([32]byte, error) {
 	self.read("blockHash")
+	if err := self.unanswered(ctx); err != nil {
+		return [32]byte{}, err
+	}
 	hash, ok := self.hashes[number]
 	if !ok {
-		return [32]byte{}, fmt.Errorf("no block %d", number)
+		// chain_getBlockHash answers null past the node's chain.
+		return [32]byte{}, fmt.Errorf("no block %d: %w", number, errBlockNotHeld)
 	}
 	return hash, nil
 }
 
 func (self *fakeNative) headerNumber(ctx context.Context, blockHash [32]byte) (uint64, error) {
 	self.read("headerNumber")
+	if err := self.unanswered(ctx); err != nil {
+		return 0, err
+	}
 	number, ok := self.headers[blockHash]
 	if !ok {
 		return 0, errors.New("no header")
@@ -505,7 +562,7 @@ func newTestHarness(t *testing.T, native *fakeNative, evm *fakeEvm, settings Set
 		now:         clock.get,
 		logf:        log.logf,
 	}
-	oracle := newOracle(settings, address, connections{primary: native, evm: evm}, send, clock.get, log.logf)
+	oracle := newOracle(settings, address, connections{natives: []nativeReader{native}, evm: evm}, send, clock.get, log.logf)
 	// Each confirmation poll advances the clock; tests choose whether the
 	// chain moves.
 	oracle.sleep = func(ctx context.Context, duration time.Duration) error {

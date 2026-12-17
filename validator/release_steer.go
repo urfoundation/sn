@@ -163,15 +163,9 @@ func (s *ReleaseSteerer) validatePinnedChains(ctx context.Context, snapshot *Rel
 	if snapshot.Policy.EpochDepositCapRao == nil || snapshot.Policy.CampaignDepositCapRao == nil {
 		return errors.New("coordinator policy contains nil deposit caps")
 	}
-	initialCadence := snapshot.Policy.EpochBlocks == s.cfg.Policy.Settlement.EpochBlocks &&
-		snapshot.Policy.RootCommitWindowBlocks == s.cfg.Policy.Settlement.RootCommitWindowBlocks &&
-		snapshot.Policy.FinalizeOffsetBlocks == s.cfg.Policy.Settlement.FinalizeOffsetBlocks &&
-		snapshot.Policy.CloseGraceBlocks == s.cfg.Policy.Settlement.CloseGraceBlocks
-	productionCadence := snapshot.Policy.EpochBlocks == s.cfg.Policy.ProductionCadence.EpochBlocks &&
-		snapshot.Policy.RootCommitWindowBlocks == s.cfg.Policy.ProductionCadence.RootCommitWindowBlocks &&
-		snapshot.Policy.FinalizeOffsetBlocks == s.cfg.Policy.ProductionCadence.FinalizeOffsetBlocks &&
-		snapshot.Policy.CloseGraceBlocks == s.cfg.Policy.ProductionCadence.CloseGraceBlocks &&
-		snapshot.Policy.EffectiveEpoch >= s.cfg.Policy.ProductionCadence.AfterAcceleratedEpochs
+	// The root commit window may be widened on chain under the same hash
+	// (release_cadence.go); the rest of the cadence matches exactly.
+	cadence := releaseCadenceMatches(s.cfg.Policy, snapshot.Policy)
 	// The one read of the published price in a steering pass. The rest of the pass
 	// takes its price from this refresh, and its amendments from the next.
 	s.depositPrices.refresh(ctx)
@@ -185,7 +179,7 @@ func (s *ReleaseSteerer) validatePinnedChains(ctx context.Context, snapshot *Rel
 	if priceEntry != nil && s.cfg.SettlementV2 == nil {
 		fmt.Printf("release steer: error: %s\n", releaseDepositPriceWithoutSettlementV2)
 	}
-	if (!initialCadence && !productionCadence) ||
+	if !cadence ||
 		snapshot.Policy.ClaimTTLEpochs != s.cfg.Policy.Settlement.ClaimTTLEpochs ||
 		snapshot.Policy.ClaimGraceEpochs != s.cfg.Policy.Settlement.ClaimGraceEpochs ||
 		snapshot.Policy.MaximumBindingValidityEpochs != s.cfg.Policy.Binding.MaximumValidityEpochs ||

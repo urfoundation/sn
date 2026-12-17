@@ -185,7 +185,8 @@ What each one is *for*:
 
 ### 3.3 The published proof
 
-When a trail reaches depth `M`, the server publishes and returns:
+When a trail reaches depth `M`, the server returns the proof to the validator that walked it, and keeps it in its
+proof index (§6.2):
 
 ```
 proof = {
@@ -203,13 +204,25 @@ preimage (the server attests the egress-IP-hash, not just the client_id), so a f
 cannot forge which IPs it routed. (The ASSIGN/FINAL canonical encodings of Appendix A
 gain this field; a hop tuple is `(client_id, time_ms, egress_ip_hash)`.)
 
-Anyone with the server's published Ed25519 public key can verify:
+Anyone who holds a proof and the server's published Ed25519 public keys (§3.5) can verify:
 
 - `final_sig` ⇒ the server attests this timed path occurred, and
 - `verifier_sig` ⇒ the holder of `vpk` walked exactly this path.
 
 Together they are a non-repudiable completed trail credited to `vpk`. (Recall from
 §1: this attests *transit*, not honest relay.)
+
+**Who reads the proof index.** A proof names providers' client ids, when each hop was confirmed and a keyed
+hash of each one's egress prefix, so the operator's indexes are not public (owner decision, 2026-12-12: "Sign-in
+only"). `GET /verify/proofs` and `GET /verify/stats` answer two readers:
+
+- the operator's own monitor, which sends the operator secret in `X-UR-Operator-Secret`;
+- an admitted validator, which sends its bearer with the validator rate class token the operator minted for that
+  client in `X-UR-Validator-Class` (`POST /sn/validator-class`).
+
+Everyone else is answered `401`. Only the monitor is served the original transitions (`originals=true`); a
+validator that asks for them is answered `403`. A validator verifies and keeps its own trails from the FINAL it is
+returned. No validator reads the indexes for scoring (§7).
 
 ### 3.4 Time
 
@@ -527,9 +540,9 @@ assignments, confirmations          // counters
 latency samples (reservoir or t-digest for percentiles)
 ```
 
-### 6.2 Published proofs (Postgres)
+### 6.2 Kept proofs (Postgres)
 
-Persist completed proofs durably for audit and point accounting:
+Persist completed and expired proofs for audit and point accounting, readable only as §3.3 says:
 ```sql
 CREATE TABLE verify_trail (
     trail_id      uuid PRIMARY KEY,
@@ -547,6 +560,13 @@ CREATE TABLE verify_trail (
 ```
 Use `server.Tx` / `server.Db` (`db.go:540` / `:376`). Points per proof are computed
 from this table; the scoring function is out of scope here.
+
+**Kept 30 days.** A trail row, and each original transition with the request index rows that name it, is kept
+30 days after it was written, then deleted by the operator's retention task alone (owner decision, 2026-12-12:
+"30 days"). A guard on each table refuses every other delete, every update and every truncate: it admits a delete
+only in a transaction that sets `urnetwork.verify_retention`, and only of a row past its 30 days
+(`server/verify_retention_schema.go`). A recovery request for an original past its 30 days (`POST
+/verify/original`) is answered with none retained.
 
 ---
 
@@ -767,6 +787,19 @@ seven days) when the mirror does not carry it. A trail's hops pin in the window 
 SEED, so one trail never mixes two windows. A poison trail's hop reads the pin but
 never sets one. A second family does not double a provider's head score. The seed hop,
 which never scores (§7.6), records its own source's hash.
+
+**The key of a window (egress hash scheme, amendment version 4).** `H` is
+`HMAC-SHA256(key, "urnetwork/egress-prefix/v1" ‖ masked_prefix)`. Before the scheme's
+amendment is in force the key is the one `egress_hash_key_id` names. From its first epoch
+each scoring window has a key of its own, 32 random bytes the server draws when the window
+starts and deletes a day after it ends, and the exact-address index above is keyed with the
+window's key too. A hop records its hash under the key of its trail's window, so two hashes
+of one prefix compare equal only within one window. Validators need nothing more than they
+do today: they compare egress hashes only within one native tempo and one settlement
+generation (`validator/stats.go` `TakeEgressIpHashes`, and the egress reset at a settlement
+advance). A trail seeded in the last moments of an epoch can bring the previous window's
+hash of a provider into the first tempo after the boundary, at most one more unit for that
+tempo.
 
 ### 8.2 Eligibility invariant: one provider ⇄ one egress IP per family
 
@@ -1065,8 +1098,11 @@ clean up an expired, deregistered or UID-reused binding.
 **Privacy.** Publishing `client_id → hotkey` (→ egress IP via §8.1) **does**
 deanonymize the provider — exactly what §9 works to prevent for the general population.
 So the binding is **opt-in self-deanonymization**, only for providers claiming a public
-top-level slot; claiming the public UID *is* the consent. The long tail stays
-`client_id`-pseudonymous inside the pools.
+top-level slot; claiming the public UID *is* the consent. The long tail publishes no
+hotkey, but it is not `client_id`-pseudonymous: the published ledger puts each paid
+provider's `client_id` beside its payout coldkey, its trail hops carry its `client_id`,
+`network_id` and keyed egress hash, and the operator holds the key behind that hash
+(`WHITEPAPER.md` §11.4).
 
 ### 11.3 The two-channel weight vector
 
@@ -1166,7 +1202,13 @@ published under the other version's kind. Two statements that verify for the sam
 different totals or extender pools, or a history of more than eight, are `artifact_equivocation`. Each of these costs only that pool its
 weight on that pass: nothing an operator controls can stop steering. From the start of each priced
 epoch until the source epoch's usage is committed on chain, its totals are published and the deposit
-has landed, the pool carries no weight. The weight prices the same usage at the conviction‑zero tier,
+has landed, the pool carries no weight. Under the cap safe harbor, settlement amendment version 5
+(`mainnet/CAP-SAFE-HARBOR.md`), a deposit of exactly the cap in force is `cap_safe_harbor` while the
+source epoch's root is not committed, inside its window or after it, weighted by the last verified
+usage: the statement of the latest earlier epoch, at most eight back, whose root was committed in its
+own window, read and retained like a source statement, under the source epoch's observation. Once the
+root is committed the cap deposit stays compliant when the statement verifies, weighted by its usage.
+The audit carries the signed entry it applied and names the epoch it read in `usage_source_epoch`. The weight prices the same usage at the conviction‑zero tier,
 so below the per‑epoch cap a NO that staked into a lower tier posts less α for the same usage and earns the same
 weight (the stake is a discount). A capped NO's demand is truncated to `cap × rate(0) / rate(tier_n)`
 with one priced component, so at the cap a lower tier raises its weight. Under the zero‑price launch

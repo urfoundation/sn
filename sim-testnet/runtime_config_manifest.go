@@ -129,8 +129,9 @@ func expectedRuntimeConfigFiles(cfg *ResolvedConfig, stateDir string) (map[strin
 			return err
 		}
 		// The production provider probe is explicitly disabled in sim-testnet.
-		// Its operator ingest credential is neither needed nor copied into the
-		// runtime, even if it is later added to the source local vault.
+		// Its operator ingest credential is never copied into the runtime, even
+		// if it is later added to the source local vault: the simulator writes
+		// its own evidence secret there (renderOperatorEvidenceSecret).
 		if filepath.ToSlash(relative) == "provider_egress.yml" {
 			return nil
 		}
@@ -148,7 +149,7 @@ func expectedRuntimeConfigFiles(cfg *ResolvedConfig, stateDir string) (map[strin
 		}
 		// These inputs are generated even when the source vault has no copy.
 		// Their exact private paths must not depend on incidental source files.
-		for _, relative := range []string{"vault/st.yml", "vault/pg.yml", "vault/pg_maintenance.yml", "vault/verify.yml", "vault/minio.yml", "site/settings.yml", "config/tls.yml", "config/provider_egress_probe.yml"} {
+		for _, relative := range []string{"vault/st.yml", "vault/pg.yml", "vault/pg_maintenance.yml", "vault/verify.yml", "vault/minio.yml", "vault/provider_egress.yml", "site/settings.yml", "config/tls.yml", "config/provider_egress_probe.yml"} {
 			if err := addRuntimeConfigPath(paths, stateDir, filepath.Join(root, filepath.FromSlash(relative)), 0o600); err != nil {
 				return nil, err
 			}

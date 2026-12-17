@@ -32,7 +32,10 @@ const minerLogMaxBytes = 20 << 20
 
 // providePreflight stops a start that can only fail, with a plain message
 // and minerExitNeedsSetup. For start in a terminal it asks before
-// registering a new device. It returns false when the miner should not start.
+// registering a new device; outside one (a service) a signed-in new device
+// starts, and the miner registers it by itself as provide does (owner
+// 2026-12-10: defaults just work). It returns false when the miner should not
+// start.
 func providePreflight(opts docopt.Opts, start bool, in *os.File, out io.Writer, stderr io.Writer) bool {
 	for _, option := range []string{"--whole-work-capture", "--original-contract-capture", "--close-report-domain"} {
 		if value, _ := opts.String(option); value != "" {
@@ -82,10 +85,9 @@ func providePreflight(opts docopt.Opts, start bool, in *os.File, out io.Writer, 
 		fmt.Fprintln(out, "Not registered. Run provider start again when you're ready.")
 		return false
 	}
-	writeCliError(stderr, "This is the first start on this device, so it needs its own miner identity.\n"+
-		"  Register it as a new device with:\n"+
-		"  provider start --allow-client-registration")
-	return false
+	// a signed-in device that never registered registers by itself
+	// (clientauth ProviderClientKeyOptions.SelfRegister)
+	return true
 }
 
 // startTerminalUi reports a terminal start in a few plain lines. The raw

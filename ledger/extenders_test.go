@@ -511,6 +511,33 @@ func TestCheckCensusRows(t *testing.T) {
 	}
 }
 
+// A client's rows that name a coldkey name one; a row may name none, as a row
+// that is not eligible is published without its wallet (provider sweep
+// Q12, step one).
+func TestCheckCensusRowsColdkeys(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		census []CensusRow
+		want   error
+	}{
+		{"an eligible row and an inactive row without a wallet", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 0, 0, 0), active(3, 22, 8, 1)}, nil},
+		{"an inactive row without a wallet before the eligible one", []CensusRow{censusRow(1, 21, 0, 0, 0), active(2, 21, 9, 1)}, nil},
+		{"a duplicate without a wallet", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 0, 2, CensusActive|CensusDuplicate)}, nil},
+		{"a client none of whose rows names a wallet", []CensusRow{active(1, 21, 9, 1), censusRow(3, 22, 0, 2, CensusActive|CensusGated), censusRow(4, 22, 0, 0, CensusRevoked)}, nil},
+		{"a client whose rows name one wallet twice and none once", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 0, 0, 0), censusRow(5, 21, 9, 0, 0)}, nil},
+		{"two wallets", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 7, 0, 0)}, ErrCensusClient},
+		{"two wallets with a row without one between", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 0, 0, 0), censusRow(5, 21, 7, 0, 0)}, ErrCensusClient},
+		{"two wallets after a row without one", []CensusRow{censusRow(1, 21, 0, 0, 0), censusRow(2, 21, 9, 0, 0), active(5, 21, 7, 1)}, ErrCensusClient},
+		{"another client's wallet is not compared", []CensusRow{active(1, 21, 9, 1), censusRow(2, 21, 0, 0, 0), active(3, 22, 7, 2), censusRow(4, 22, 0, 0, 0)}, nil},
+		{"a client counted twice still fails", []CensusRow{active(1, 21, 9, 1), active(2, 21, 0, 2)}, ErrCensusClient},
+	} {
+		err := CheckCensusRows(c.census)
+		if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) {
+			t.Fatalf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
 // The header: an epoch's extender component is its last key, its relay list
 // between its census and its share rows, a header with one is v3, and one
 // without keeps the v2 bytes. Decoding refuses a schema that does not match, a
