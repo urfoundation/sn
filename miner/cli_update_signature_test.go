@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -270,7 +271,9 @@ func TestUpdateUnsignedRefusedByBuiltInPolicy(t *testing.T) {
 }
 
 func TestUpdateUsesBuiltInPolicy(t *testing.T) {
-	if minerUpdatePolicy != releasesig.DefaultPolicy || minerUpdatePolicy.State < releasesig.State1 || minerUpdatePolicy.RequireBothFrom == "" {
+	releaseA := releaseADay(t)
+	if minerUpdatePolicy != releasesig.DefaultPolicy || minerUpdatePolicy.State < releasesig.State1 ||
+		minerUpdatePolicy.RequireBothFrom != dayVersion(releaseA.AddDate(0, 0, 28)) {
 		t.Fatalf("the provider must demand connect/releasesig's built-in policy, Ed25519 and a date for both: %+v", minerUpdatePolicy)
 	}
 	if len(minerUpdateKeys.Ed25519) == 0 ||
@@ -330,6 +333,7 @@ func TestUpdateMlDsaStrippedIsRefusedLater(t *testing.T) {
 // connect/releasesig holds the exact day.
 func TestUpdateMlDsaStrippedIsRefusedFromTheBuiltInDate(t *testing.T) {
 	skipOnWindows(t)
+	afterA := dayVersion(releaseADay(t).AddDate(0, 0, 1)) + "-1121000000"
 	from := "v" + releasesig.DefaultPolicy.RequireBothFrom + "-1130100000"
 	for _, c := range []struct {
 		tag     string
@@ -337,7 +341,7 @@ func TestUpdateMlDsaStrippedIsRefusedFromTheBuiltInDate(t *testing.T) {
 		refused bool
 		state   string
 	}{
-		{tag: "v2026.12.24-1121000000", sigs: "ed25519", refused: false, state: "(state 1)"},
+		{tag: "v" + afterA, sigs: "ed25519", refused: false, state: "(state 1)"},
 		{tag: from, sigs: "ed25519", refused: true},
 		{tag: from, sigs: "both", refused: false, state: "(state 2)"},
 	} {
@@ -428,6 +432,7 @@ func TestCheckReleaseCommandBuiltInPolicy(t *testing.T) {
 	}
 	script := []byte("#!/bin/sh\necho hello\n")
 	sum := sha256.Sum256(script)
+	afterA := dayVersion(releaseADay(t).AddDate(0, 0, 1)) + "-1121000000"
 	from := releasesig.DefaultPolicy.RequireBothFrom + "-1130100000"
 	for _, c := range []struct {
 		version string
@@ -435,9 +440,9 @@ func TestCheckReleaseCommandBuiltInPolicy(t *testing.T) {
 		ml      bool
 		want    int
 	}{
-		{version: "2026.12.24-1121000000", ed: false, ml: false, want: checkReleaseRefused},
-		{version: "2026.12.24-1121000000", ed: false, ml: true, want: checkReleaseRefused},
-		{version: "2026.12.24-1121000000", ed: true, ml: false, want: checkReleaseOk},
+		{version: afterA, ed: false, ml: false, want: checkReleaseRefused},
+		{version: afterA, ed: false, ml: true, want: checkReleaseRefused},
+		{version: afterA, ed: true, ml: false, want: checkReleaseOk},
 		{version: from, ed: true, ml: false, want: checkReleaseRefused},
 		{version: from, ed: true, ml: true, want: checkReleaseOk},
 	} {
@@ -468,5 +473,74 @@ func TestCheckReleaseCommandBuiltInPolicy(t *testing.T) {
 		if code := checkReleaseCmd(opts, out, out); code != c.want {
 			t.Errorf("%s, ed25519 %v, ml-dsa-87 %v: exit %d, want %d\n%s", c.version, c.ed, c.ml, code, c.want, out)
 		}
+	}
+}
+
+// releaseADay is the day of connect/releasesig's ReleaseA, or the test stops:
+// release A+1 merges only once release A has landed and its day is filled in.
+func releaseADay(t *testing.T) time.Time {
+	t.Helper()
+	if releasesig.ReleaseA == "" {
+		t.Fatal("connect/releasesig ReleaseA is empty: fill in the day release A landed before release A+1 merges")
+	}
+	var year, month, day int
+	if n, err := fmt.Sscanf(releasesig.ReleaseA, "%d.%d.%d", &year, &month, &day); n != 3 || err != nil {
+		t.Fatalf("ReleaseA %q is not a release day: %v", releasesig.ReleaseA, err)
+	}
+	return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+}
+
+// dayVersion is the release version of a day, unpadded as warpctl writes it.
+func dayVersion(day time.Time) string {
+	return fmt.Sprintf("%d.%d.%d", day.Year(), int(day.Month()), day.Day())
+}
+
+// The provider takes the date from which both signatures are demanded from
+// connect/releasesig alone (ReleaseA plus 28 days). No Go file in SN sets a
+// Policy's RequireBothFrom to a literal outside its tests, or names the
+// both-signatures day the 12-10 plan assumed, ReleaseA's day or the day it
+// gives.
+func TestNoHardCodedReleaseSignatureDate(t *testing.T) {
+	literal := regexp.MustCompile(`RequireBothFrom:\s*"`)
+	stale := []string{"2027.1.7"}
+	if releasesig.ReleaseA != "" {
+		stale = append(stale, `"`+releasesig.ReleaseA+`"`, `"`+releasesig.DefaultPolicy.RequireBothFrom+`"`)
+	}
+	var checked int
+	err := filepath.WalkDir("..", func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name := entry.Name(); path != ".." && (strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "third_party") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		checked++
+		for i, line := range strings.Split(string(data), "\n") {
+			if !strings.HasSuffix(path, "_test.go") && literal.MatchString(line) {
+				t.Errorf("%s:%d: RequireBothFrom set by hand; use releasesig.DefaultPolicy: %s", path, i+1, strings.TrimSpace(line))
+			}
+			for _, date := range stale {
+				if strings.Contains(line, date) && !strings.Contains(line, "stale := ") {
+					t.Errorf("%s:%d: names %s; derive it from releasesig.ReleaseA", path, i+1, date)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 100 {
+		t.Fatalf("checked %d Go files; the walk did not reach the module", checked)
 	}
 }
