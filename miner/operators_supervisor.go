@@ -13,6 +13,10 @@ package miner
 //     operator (operatorChildPreviousExitEnv).
 //   - the child of a delisted operator, or one whose urls or memory share
 //     changed, gets SIGTERM and SIGKILL 60s later. The state directory stays.
+//   - an operator's endpoints are pinned in its state directory at first use
+//     (operatorlist.CheckPin). A signed list may move them. The only unsigned
+//     list is a cache from before lists were signed, and an operator it moves
+//     is left out, as if delisted, so its credentials never go there.
 //   - SIGINT, SIGTERM and SIGQUIT are forwarded to every child, and the
 //     supervisor returns once all of them have exited.
 //   - with --hotkey_seed_file and a hotkey wallet chain (section 5.2), every
@@ -374,7 +378,8 @@ func (self *operatorSupervisor) walletUpkept(upkeep operatorWalletUpkeep) {
 	fmt.Fprintf(self.log, "hotkey wallet generation %d is delegated at %d of %d authenticated operators\n", upkeep.generation, adopted, len(upkeep.results))
 }
 
-// Marks which operators are listed and logs what changed.
+// Marks which operators are listed and logs what changed. An operator whose
+// pinned endpoints the list cannot move is left out.
 func (self *operatorSupervisor) applyList(snapshot *operatorlist.Snapshot) {
 	if snapshot == nil {
 		fmt.Fprintln(self.log, "waiting for the operator list")
@@ -388,9 +393,21 @@ func (self *operatorSupervisor) applyList(snapshot *operatorlist.Snapshot) {
 	if snapshot.Cached {
 		source = "cached"
 	}
-	fmt.Fprintf(self.log, "operator list %s (%s): %d operators\n", snapshot.Sha256, source, len(snapshot.List.Operators))
+	signature := fmt.Sprintf("signed, serial %d", snapshot.Serial)
+	if !snapshot.Signed {
+		signature = "unsigned, cached before operator lists were signed"
+	}
+	fmt.Fprintf(self.log, "operator list %s (%s, %s): %d operators\n", snapshot.Sha256, source, signature, len(snapshot.List.Operators))
 	listed := map[string]bool{}
 	for _, operator := range snapshot.List.Operators {
+		previous, err := operatorlist.CheckPin(self.settings.baseStateDir, operator, snapshot.Signed)
+		if err != nil {
+			fmt.Fprintf(self.log, "operator %s is left out: %v\n", operator.Domain, err)
+			continue
+		}
+		if previous != nil {
+			fmt.Fprintf(self.log, "operator %s moved by the signed operator list (serial %d): api %s to %s, connect %s to %s\n", operator.Domain, snapshot.Serial, previous.ApiUrl, operator.ApiUrl, previous.ConnectUrl, operator.ConnectUrl)
+		}
 		listed[operator.Domain] = true
 		state, ok := self.operators[operator.Domain]
 		switch {
@@ -511,6 +528,7 @@ func (self *operatorSupervisor) checkCredentials(requestCtx context.Context, dom
 	state.signingIn = true
 	self.signInCount++
 	apiUrl := state.operator.ApiUrl
+	operator := state.operator.Domain
 	if quarantined {
 		fmt.Fprintf(self.log, "operator %s: signing in again with the hotkey after %d rejected network sign-ins in a row\n", domain, quarantine.Consecutive)
 	} else {
@@ -518,7 +536,7 @@ func (self *operatorSupervisor) checkCredentials(requestCtx context.Context, dom
 	}
 	go func() {
 		result := operatorSignIn{domain: domain}
-		network, err := self.hooks.signIn(requestCtx, hotkeyauth.Settings{ApiUrl: apiUrl, Hotkey: self.settings.hotkey})
+		network, err := self.hooks.signIn(requestCtx, hotkeyauth.Settings{ApiUrl: apiUrl, Operator: operator, Hotkey: self.settings.hotkey})
 		if err == nil {
 			result.created = network.Created
 			err = clientauth.WriteNetworkTokenWithContext(requestCtx, jwtPath, network.ByJwt)

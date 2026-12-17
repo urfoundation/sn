@@ -28,6 +28,24 @@ package protocol
 // where the client has no binding in force for epoch 8: the window never
 // displaces a binding made before epoch 8.
 //
+// The provider pool (owner, 2026-11-29: credit pool share until release). The
+// SN25 validator release and the network operator's server release that carry
+// the window went live later than planned, and a window device earns head
+// score for its fleet only for the work the validator measures once its
+// release is live. So a device bound for epoch 8 only through the window
+// keeps its epoch 8 provider pool share for the work measured before the
+// validator release went live, and its fleet's head score counts from then
+// on. Epoch 8's provider rows hold its usage of the contracts that closed
+// before the timestamp of the block at which the release went live, not head
+// excluded, and none of its later work, which its fleet's head score pays:
+// each piece of its work is paid in one tier. The operator's server holds that
+// block (controller StEpoch8LateBindingValidatorReleaseBlock), refuses epoch
+// 8's rows until it is set, and cuts the rows there; the validator's audit
+// holds epoch 8's provider rows to the coordinator's own bindingAt answers,
+// without the window (Epoch8LateBindingPoolCredit). The extender pool's census
+// and capture the flag's census and draw still count a window binding as
+// bound for all of epoch 8.
+//
 // The window must never generalize: there is no setting, and no other epoch,
 // block range or deployment has one.
 
@@ -80,6 +98,16 @@ func FleetBindingFirstEpoch(chainID uint64, coordinator [20]byte, validFromEpoch
 // event that covers it.
 func FleetBindingCoversEpoch(chainID uint64, coordinator [20]byte, validFromEpoch uint64, validToEpoch uint64, landedBlock uint64, epoch uint64) bool {
 	return FleetBindingFirstEpoch(chainID, coordinator, validFromEpoch, landedBlock) <= epoch && epoch <= validToEpoch
+}
+
+// Epoch8LateBindingPoolCredit reports whether an epoch's provider rows keep a
+// device bound for it only through the window in the provider pool, so that
+// their head flags follow the coordinator's own bindingAt answers, without the
+// window: epoch 8 on the mainnet coordinator, and nothing else. The device's
+// row holds only its work from before the validator release that carries the
+// window went live.
+func Epoch8LateBindingPoolCredit(chainID uint64, coordinator [20]byte, epoch uint64) bool {
+	return Epoch8LateBindingDeployment(chainID, coordinator) && epoch == Epoch8LateBindingEpoch
 }
 
 // Epoch8LateBindingAppliesAt reports whether a read of the coordinator's

@@ -300,8 +300,17 @@ func testRuntimeConfigsAcceptedByReleaseLoaders(t *testing.T, provisional bool) 
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || settings.Enabled {
 			t.Fatalf("operator %d provider egress probe isolation mode=%v settings=%+v err=%v", operator, mode, settings, err)
 		}
-		if _, err := os.Lstat(filepath.Join(root, "vault", "provider_egress.yml")); !os.IsNotExist(err) {
-			t.Fatalf("operator %d retained an unnecessary provider egress credential: %v", operator, err)
+		// the copied credential is gone, and the simulator's own evidence
+		// secret is in its place
+		var credential struct {
+			IngestSecret string `yaml:"ingest_secret"`
+		}
+		credentialPath := filepath.Join(root, "vault", "provider_egress.yml")
+		if err := strictYAML(credentialPath, &credential); err != nil || credential.IngestSecret != operatorEvidenceSecret(cfg, operator) {
+			t.Fatalf("operator %d holds no evidence secret of the simulator's own: %v", operator, err)
+		}
+		if info, err := os.Lstat(credentialPath); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+			t.Fatalf("operator %d evidence secret is not a private regular file: %v", operator, err)
 		}
 	}
 	for i := 1; i <= cfg.Config.Topology.Validators; i++ {

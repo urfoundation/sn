@@ -169,19 +169,34 @@ func (self *validatorAPITransportWrapper) CloseIdleConnections() {
 // (owner decision 2026-11-24). A request that carries its own bearer keeps it,
 // and the class token names that bearer's client. The request is cloned
 // before its headers change.
+//
+// A request whose context requires the validator's credentials
+// (withValidatorAPICredentialRequired) is never sent without them to an api
+// whose activation this validator holds: without a class token or a bearer
+// it fails with errValidatorAPICredentialMissing, which a caller retries. An
+// api with no installed identity, one this validator holds no activation at,
+// or one whose newest class mint answered 404 (it has no validator class, so
+// its reads are open) still gets the request as it is.
 func (self *validatorAPITransportWrapper) RoundTrip(r *http.Request) (*http.Response, error) {
 	identity := validatorAPIIdentityOf(r)
 	if identity == nil || identity.class == nil || r.URL.Path == validatorClassMintPath || r.Header.Get(protocol.ValidatorClassHeader) != "" {
 		return self.base.RoundTrip(r)
 	}
+	required := validatorAPICredentialRequired(r.Context())
 	token := identity.class.current(r.Context())
 	if token == "" {
+		if required && !identity.class.absent() {
+			return nil, errValidatorAPICredentialMissing
+		}
 		return self.base.RoundTrip(r)
 	}
 	bearer := ""
 	if r.Header.Get("Authorization") == "" {
 		credential := identity.credential()
 		if credential == "" {
+			if required {
+				return nil, errValidatorAPICredentialMissing
+			}
 			return self.base.RoundTrip(r)
 		}
 		bearer = "Bearer " + credential
@@ -192,6 +207,28 @@ func (self *validatorAPITransportWrapper) RoundTrip(r *http.Request) (*http.Resp
 	}
 	clone.Header.Set(protocol.ValidatorClassHeader, token)
 	return self.base.RoundTrip(clone)
+}
+
+// A request with this in its context must carry the validator's bearer and
+// class token to an api whose activation the validator holds (owner decision
+// 51, 2026-12-12: the api answers the attempt objects only to its monitor and
+// admitted validators once its reads close).
+type validatorAPICredentialRequiredKey struct{}
+
+// The transport had no class token or bearer for a request that requires
+// them. A mint is retried in the background, so a later request may carry
+// them: a read classifies this as retryable (classifyReleaseRetryBounded).
+var errValidatorAPICredentialMissing = errors.New("validator api credential is not available yet for a request that requires it")
+
+// ctx, for a request the api answers only with this validator's credentials.
+func withValidatorAPICredentialRequired(ctx context.Context) context.Context {
+	return context.WithValue(ctx, validatorAPICredentialRequiredKey{}, true)
+}
+
+// Whether ctx's request must carry the validator's credentials.
+func validatorAPICredentialRequired(ctx context.Context) bool {
+	required, _ := ctx.Value(validatorAPICredentialRequiredKey{}).(bool)
+	return required
 }
 
 // One api origin's class tokens. A token is used until the refresh margin,
@@ -225,6 +262,11 @@ type validatorClassTokens struct {
 	ready  bool
 	failed bool
 	closed bool
+	// the newest mint's answer: its HTTP status (0 when none came), the
+	// cause of its failure, and its error
+	status int
+	cause  releaseDiagnosticCause
+	err    error
 }
 
 func newValidatorClassTokens(ctx context.Context, noID uint64, origin string, credential func() string, signer *validatorAttemptUploadSigner) (*validatorClassTokens, error) {
@@ -292,9 +334,10 @@ func (self *validatorClassTokens) liveWithLock(now time.Time) string {
 func (self *validatorClassTokens) refresh(minting chan struct{}) {
 	defer close(minting)
 	now := self.now()
-	token, expires, cause, err := self.mint(now)
+	token, expires, status, cause, err := self.mint(now)
 	self.lock.Lock()
 	self.minting = nil
+	self.status, self.cause, self.err = status, cause, err
 	code := ""
 	if err != nil {
 		self.retry = min(max(2*self.retry, validatorClassRetryInterval), maximumValidatorClassRetryInterval)
@@ -329,53 +372,121 @@ func (self *validatorClassTokens) close() {
 }
 
 // One mint: the class consent for the current credential, beside it. The
-// cause classifies a failure for the diagnostics only.
-func (self *validatorClassTokens) mint(now time.Time) (string, time.Time, releaseDiagnosticCause, error) {
+// status is the answer's HTTP status, 0 when none came; the cause classifies
+// a failure for the diagnostics and for a sign-in (await).
+func (self *validatorClassTokens) mint(now time.Time) (string, time.Time, int, releaseDiagnosticCause, error) {
 	credential := self.credential()
 	if credential == "" {
-		return "", time.Time{}, releaseDiagnosticUnavailable, errors.New("validator class mint has no api session")
+		return "", time.Time{}, 0, releaseDiagnosticUnavailable, errors.New("validator class mint has no api session")
 	}
 	header, err := self.signer.classHeaderAt(credential, now)
 	if err != nil {
-		return "", time.Time{}, releaseDiagnosticHardError, err
+		return "", time.Time{}, 0, releaseDiagnosticHardError, err
 	}
 	ctx, cancel := context.WithTimeout(self.ctx, validatorClassMintTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, self.endpoint, nil)
 	if err != nil {
-		return "", time.Time{}, releaseDiagnosticHardError, err
+		return "", time.Time{}, 0, releaseDiagnosticHardError, err
 	}
 	request.Header.Set("Authorization", "Bearer "+credential)
 	request.Header.Set(protocol.ValidatorClassIntentHeader, header)
 	response, err := self.client.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", time.Time{}, releaseDiagnosticTimeout, err
+			return "", time.Time{}, 0, releaseDiagnosticTimeout, err
 		}
-		return "", time.Time{}, releaseDiagnosticTransport, err
+		return "", time.Time{}, 0, releaseDiagnosticTransport, err
 	}
 	defer response.Body.Close()
+	status := response.StatusCode
 	body, err := io.ReadAll(io.LimitReader(response.Body, 16*1024))
 	if err != nil {
-		return "", time.Time{}, releaseDiagnosticTransport, err
+		return "", time.Time{}, status, releaseDiagnosticTransport, err
 	}
 	switch {
-	case response.StatusCode == http.StatusOK:
-	case 500 <= response.StatusCode:
-		return "", time.Time{}, releaseDiagnosticUnavailable, errors.New("validator class mint answered " + response.Status)
+	case status == http.StatusOK:
+	case 500 <= status:
+		return "", time.Time{}, status, releaseDiagnosticUnavailable, errors.New("validator class mint answered " + response.Status)
 	default:
-		// refused: the admission does not admit this validator, or the consent
-		return "", time.Time{}, releaseDiagnosticHardError, errors.New("validator class mint answered " + response.Status)
+		// refused: the admission does not admit this validator, or the
+		// consent; a 404 is an api without the validator class (absent)
+		return "", time.Time{}, status, releaseDiagnosticHardError, errors.New("validator class mint answered " + response.Status)
 	}
 	var result struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
-		return "", time.Time{}, releaseDiagnosticHardError, err
+		return "", time.Time{}, status, releaseDiagnosticHardError, err
 	}
 	if result.Token == "" || maximumValidatorClassTokenBytes < len(result.Token) || !now.Before(result.ExpiresAt) || now.Add(validatorClassMaximumLifetime).Before(result.ExpiresAt) {
-		return "", time.Time{}, releaseDiagnosticHardError, errors.New("validator class mint answered no usable token")
+		return "", time.Time{}, status, releaseDiagnosticHardError, errors.New("validator class mint answered no usable token")
 	}
-	return result.Token, result.ExpiresAt, releaseDiagnosticUnknown, nil
+	return result.Token, result.ExpiresAt, status, releaseDiagnosticUnknown, nil
+}
+
+// Whether the newest mint answered 404: this api has no validator class, so
+// its attempt reads are still open, and a request that requires the
+// validator's credentials is sent as it is. Operator servers have served the
+// mint since 2026-11-24; a later mint can still find the class.
+func (self *validatorClassTokens) absent() bool {
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	return self.status == http.StatusNotFound
+}
+
+// What a sign-in learns from a mint (await).
+type validatorClassOutcome int
+
+const (
+	// a live class token is held
+	validatorClassHeld validatorClassOutcome = iota
+	// the mint answered 404: the api has no validator class, and its reads
+	// are open
+	validatorClassAbsent
+	// the mint was refused, or answered no usable token: the operator must
+	// act
+	validatorClassRefused
+	// the mint failed for now: 5xx, a timeout, the transport, or no session
+	validatorClassUnavailable
+)
+
+// The outcome of a mint, for a sign-in that must know it before its reads
+// start. Without a live token a mint runs now, whatever the backoff, and is
+// waited for; one already running is joined. The error is the mint's.
+func (self *validatorClassTokens) await(ctx context.Context) (validatorClassOutcome, error) {
+	self.lock.Lock()
+	if self.liveWithLock(self.now()) != "" {
+		self.lock.Unlock()
+		return validatorClassHeld, nil
+	}
+	if self.closed {
+		self.lock.Unlock()
+		return validatorClassUnavailable, errors.New("validator class tokens are closed")
+	}
+	minting := self.minting
+	if minting == nil {
+		minting = make(chan struct{})
+		self.minting = minting
+		go self.refresh(minting)
+	}
+	self.lock.Unlock()
+	select {
+	case <-minting:
+	case <-ctx.Done():
+		return validatorClassUnavailable, ctx.Err()
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	switch {
+	case self.liveWithLock(self.now()) != "":
+		return validatorClassHeld, nil
+	case self.status == http.StatusNotFound:
+		return validatorClassAbsent, self.err
+	case self.cause == releaseDiagnosticHardError:
+		return validatorClassRefused, self.err
+	default:
+		return validatorClassUnavailable, self.err
+	}
 }

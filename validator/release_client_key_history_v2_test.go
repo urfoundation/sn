@@ -343,7 +343,7 @@ func TestReleaseClientKeyHistoryLiveHeadRetainsActualCaptureForRecovery(t *testi
 		// Removing the HTTP credential proves recovery performs no new POST.
 		fixture.steerer.contexts[binding.NoID].ClientKeyHistory.byJwt = func() string { return "" }
 		registration, err := readRetainedReleaseClientKeyV2(t.Context(), fixture.steerer.chain, custody, fixture.steerer.cfg.StateDir, domain, request, binding.ClientKeyObservationHash, 1024*1024)
-		if err != nil || !registration.Present || releaseHex32(registration.PublicKey) != binding.LocalClientKey {
+		if err != nil || !registration.Present() || releaseHex32(registration.PublicKey()) != binding.LocalClientKey {
 			t.Fatalf("retained real key recovery differs: %v", err)
 		}
 	}
@@ -377,7 +377,7 @@ func TestReleaseClientKeyHistoryFreshDecisionRejectsOldSignedResponse(t *testing
 		t.Fatal(err)
 	}
 	result, hash, _, err := captureReleaseClientKeyV2(t.Context(), fixture.steerer.chain, reader, fixture.steerer.cfg.StateDir, domain, request, 1024*1024, 32*1024*1024)
-	if err == nil || result != (protocol.ClientKeyRegistration{}) || hash != "" {
+	if err == nil || result != (protocol.ClientKeyHistoryRegistration{}) || hash != "" {
 		t.Fatal("fresh capture accepted an old request's valid operator signature")
 	}
 	path, _ := releaseClientKeyCaptureV2Path(fixture.steerer.cfg.StateDir, domain, request)
@@ -434,7 +434,7 @@ func TestReleaseClientKeyHistoryRejectsTamperOmissionAndUnapprovedRoot(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result, err := verifyReleaseClientKeyCaptureV2(t.Context(), fixture.steerer.chain, candidate, 1024*1024, expected, request, false); err == nil || result != (protocol.ClientKeyRegistration{}) {
+		if result, err := verifyReleaseClientKeyCaptureV2(t.Context(), fixture.steerer.chain, candidate, 1024*1024, expected, request, false); err == nil || result != (protocol.ClientKeyHistoryRegistration{}) {
 			t.Fatalf("%s source fault reached a key consumer", fault)
 		}
 	}

@@ -120,12 +120,15 @@ func OpenValidatorEvidenceConsentRecoveryV2(ctx context.Context, cfg *ReleaseCon
 	var api *sdk.Api
 	var strategy *connect.ClientStrategy
 	var upload *releaseAttemptUploadV2
-	var initOnce, closeOnce sync.Once
-	var initErr, closeErr error
+	var uninstallIdentity func()
+	var closeOnce sync.Once
+	var closeErr error
 	closeManaged = func() error {
 		closeOnce.Do(func() {
 			cancel()
-			initOnce.Do(func() { initErr = errors.New("managed recovery upload owner is closed") })
+			if uninstallIdentity != nil {
+				uninstallIdentity()
+			}
 			if upload != nil {
 				upload.close()
 			}
@@ -184,36 +187,53 @@ func OpenValidatorEvidenceConsentRecoveryV2(ctx context.Context, cfg *ReleaseCon
 	if err != nil {
 		return result, closeManaged, err
 	}
+	// The operator answers its attempt objects only to its monitor and to
+	// admitted validators once it closes their reads (owner decisions 51 and
+	// 55, 2026-12-12), so the recovery signs in before its core replay reads
+	// them, not lazily on its first metadata write. It refreshes the existing
+	// normal client only, never creating one, and installs this validator's
+	// api identity, whose class token and bearer the replay's reads carry.
+	strategy = connect.NewClientStrategy(ownedCtx, connect.DefaultClientStrategySettings())
+	api = sdk.NewApi(ownedCtx, strategy, op.APIURL)
+	endpoint, err := api.NetworkClientRegistrationEndpoint()
+	if err != nil {
+		return result, closeManaged, err
+	}
+	scope := clientauth.RegistrationScope{Endpoint: endpoint, DeploymentId: cfg.DeploymentID, ChainId: cfg.ChainID, GenesisHash: strings.ToLower(cfg.GenesisHash), Netuid: cfg.Netuid, ValidatorId: cfg.ValidatorID, OperatorNoId: op.NoID, ClientKey: "0x" + hex.EncodeToString(privateKey.Public().(ed25519.PublicKey))}
+	operation, stop := productionAuthenticationAttemptContext(ownedCtx)
+	_, _, err = clientauth.LoadOrRegisterClientJwt(operation, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, false)
+	stop()
+	if err != nil {
+		return result, closeManaged, fmt.Errorf("no_id %d recovery sign-in: %w", op.NoID, err)
+	}
+	identity := &validatorAPIIdentity{credential: api.GetByJwt}
+	if identity.class, err = newValidatorClassTokens(ownedCtx, op.NoID, op.APIURL, api.GetByJwt, signer); err != nil {
+		return result, closeManaged, err
+	}
+	if uninstallIdentity, err = installValidatorAPIIdentity(op.APIURL, identity); err != nil {
+		identity.class.close()
+		return result, closeManaged, err
+	}
+	// A held class token, or an api with no validator class (its reads are
+	// still open), lets the replay read; anything else stops the recovery.
+	if outcome, err := identity.class.await(ownedCtx); outcome != validatorClassHeld && outcome != validatorClassAbsent {
+		return result, closeManaged, fmt.Errorf("no_id %d recovery validator class: %w", op.NoID, err)
+	}
+	if upload, err = newReleaseAttemptUploadV2(ownedCtx, op, cfg.EvidenceV2.Bounds, api.GetByJwt); err != nil {
+		return result, closeManaged, err
+	}
 	reader, err := newHttpAttemptStreamV2Reader(op.APIURL, cfg.EvidenceV2.Bounds.Cut, max(attemptStreamV2MetadataBytes(cfg.EvidenceV2.Bounds.Cut), cfg.EvidenceV2.Bounds.MaxTransitionBytes))
 	if err != nil {
 		return result, closeManaged, err
 	}
-	// Refresh only the existing normal client, lazily on the first protected
-	// metadata write after core replay, authority checks and durable PREPARED.
+	// A protected metadata write follows core replay, authority checks and
+	// durable PREPARED, over the session signed in above.
 	writeMetadata := func(operation context.Context, contentHash string, raw []byte) error {
 		if observed, err := reader.ReadMetadata(operation, contentHash, uint64(len(raw))); err == nil {
 			if !bytes.Equal(observed, raw) {
 				return errors.New("existing recovery metadata differs from exact prepared bytes")
 			}
 			return nil
-		}
-		initOnce.Do(func() {
-			strategy = connect.NewClientStrategy(ownedCtx, connect.DefaultClientStrategySettings())
-			api = sdk.NewApi(ownedCtx, strategy, op.APIURL)
-			endpoint, err := api.NetworkClientRegistrationEndpoint()
-			if err != nil {
-				initErr = err
-				return
-			}
-			scope := clientauth.RegistrationScope{Endpoint: endpoint, DeploymentId: cfg.DeploymentID, ChainId: cfg.ChainID, GenesisHash: strings.ToLower(cfg.GenesisHash), Netuid: cfg.Netuid, ValidatorId: cfg.ValidatorID, OperatorNoId: op.NoID, ClientKey: "0x" + hex.EncodeToString(privateKey.Public().(ed25519.PublicKey))}
-			if _, _, err := clientauth.LoadOrRegisterClientJwt(operation, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d", cfg.ValidatorID, op.NoID), scope, false); err != nil {
-				initErr = err
-				return
-			}
-			upload, initErr = newReleaseAttemptUploadV2(ownedCtx, op, cfg.EvidenceV2.Bounds, api.GetByJwt)
-		})
-		if initErr != nil {
-			return initErr
 		}
 		return upload.writeWithSigner(operation, "metadata", contentHash, raw, signer)
 	}

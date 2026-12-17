@@ -321,7 +321,8 @@ They don't exchange membership. The server keeps a superset by construction.
 ### 2.6 Admission once room frees
 
 The draw order. Each draw takes the first source with an eligible member that
-isn't on dead-hop probation (`server/model/verify_cohort_model.go:426-546`):
+isn't on the dead-hop bench (`VALIDATOR.md` §5.1) or whose probe is due
+(`server/model/verify_cohort_model.go`, `sampleVerifyCohortNextHop`):
 
 | Tier | Who | Bound | Growth gate |
 | --- | --- | --- | --- |
@@ -347,10 +348,15 @@ isn't on dead-hop probation (`server/model/verify_cohort_model.go:426-546`):
      nothing);
   2. otherwise one whose prefix isn't held by a higher-ranked network's
      representative;
-  3. not on dead-hop probation;
+  3. not on the dead-hop bench;
   4. the lowest client id.
 
-  A representative on probation is replaced at the next fold.
+  A representative that is benched is replaced at the next fold.
+- **The bench across epochs.** It reads the last 24 h of assignments, whichever
+  epoch they were drawn in, and lasts until the provider confirms a probe. A
+  benched member is not re-admitted as a carried one. Its probe, once every 8 h,
+  admits it to the next epoch's cohort, so it keeps its place in the census while
+  it is online. The rule benches at most half of an epoch's cohort.
 - **Why the top 400 and not the top 200.** The 200 line falls inside a near-tie.
   Over 100 one-prefix networks sit between 0.9996 and 1.0, and a fresh network at
   exactly 1.0 outranks older ones whose EMA sits just below. Covering 400 means a
@@ -570,7 +576,7 @@ disk records and the real commit path, with no database):
 1. `TestRollingCensusExpiryHorizon`: expiry at `v* ≥ last + 3` and not before;
    empty epochs skipped; legacy rows only after the first R1 fold.
 2. `TestRankedRepresentatives`: one per network, rank-stable 3 of 4, prefix
-   dedup, probation, counted members first.
+   dedup, the dead-hop bench, counted members first.
 3. `TestHeadroomForUpcomingFleets`.
 
 **server**, against the test environment's Redis and Postgres (run when the

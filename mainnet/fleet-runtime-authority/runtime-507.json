@@ -1,0 +1,19 @@
+{
+  "schema": "urnetwork-mainnet-fleet-runtime-authority-v1",
+  "native_chain": "Bittensor",
+  "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "evm_chain_id": 964,
+  "netuid": 25,
+  "coordinator": "0xc18925925e2b7bb9059b7d696b8c92762ae86406",
+  "runtime_source_commit": "c105acbefb108ef76170fcffeedd01a676ae2b40",
+  "runtime_review_scope": "urnetwork-fleet-register-commitment-frontier-v1",
+  "runtime_review_sha256": "f8560ee8f173423b3df385e2463849d0414ffce69289e6c9a0870106020c9113",
+  "runtime_version": {
+    "specName": "node-subtensor",
+    "specVersion": 507,
+    "transactionVersion": 3,
+    "stateVersion": 1
+  },
+  "runtime_code_hash": "0x86a0dc0fc83da66ed325cbce1e79577504cba3aa36d7793c83c2bd70ae69506a",
+  "runtime_metadata_hash": "0x469b900de52f96b02e2fc5dadd916b47ecc5a81f0899b53174bc44d78d25c9c2"
+}

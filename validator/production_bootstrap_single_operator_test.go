@@ -57,7 +57,7 @@ func TestProductionBootstrapCommittedCapturesAndReplaysSingleOrigin(t *testing.T
 			t.Error(err)
 		}
 	}()
-	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot)
+	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, "")
 	if err != nil || !slices.Equal(options.Origins, f.options.Origins) {
 		t.Fatalf("single-origin committed capture: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestProductionBootstrapCommittedRejectsOnlyOriginSubstitution(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, captureErr := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot)
+		_, captureErr := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, "")
 		if err := history.close(); err != nil {
 			t.Fatal(err)
 		}

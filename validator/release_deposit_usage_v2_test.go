@@ -221,6 +221,12 @@ type depositUsageTestOperator struct {
 	before           map[string]func()
 	payoutHistory    []byte
 	payoutBody       []byte
+
+	// Each envelope's run. With historyByRun, history lists only the envelopes of
+	// the run asked, as the operator's store keeps one directory per run, so
+	// statements of many epochs can be listed at once.
+	contentHashRuns map[string]string
+	historyByRun    bool
 }
 
 func newDepositUsageTestOperator(deploymentID string, netuid uint16) *depositUsageTestOperator {
@@ -278,7 +284,7 @@ func (self *depositUsageTestOperator) serve(writer http.ResponseWriter, request 
 		self.historyKinds = append(self.historyKinds, kind)
 		names := make([]string, 0, len(self.envelopes))
 		for hash := range self.envelopes {
-			if self.contentHashKinds[hash] == kind {
+			if self.contentHashKinds[hash] == kind && (!self.historyByRun || self.contentHashRuns[hash] == query.Get("run_id")) {
 				names = append(names, hash)
 			}
 		}
@@ -371,6 +377,10 @@ func (self *depositUsageTestOperator) publishAs(t *testing.T, statement *usage.S
 	defer self.lock.Unlock()
 	self.envelopes[contentHash] = envelope
 	self.contentHashKinds[contentHash] = kind
+	if self.contentHashRuns == nil {
+		self.contentHashRuns = map[string]string{}
+	}
+	self.contentHashRuns[contentHash] = runID
 	return contentHash
 }
 
@@ -670,6 +680,7 @@ func (self *depositUsageTestFixture) observe(t *testing.T, decision *ReleaseMeas
 	}
 	query := self.query
 	query.settlementV2, query.priceEntry = self.addresses, entry
+	query.capSafeHarbor = releaseCapSafeHarborClaims(decision.DepositAudits)
 	return self.chain.readReleaseDecisionChainV2Context(t.Context(), query)
 }
 

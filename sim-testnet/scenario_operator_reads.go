@@ -54,7 +54,10 @@ func (p *liveScenarioProbe) readOperatorSurfaces(ctx context.Context, bases []st
 				operator, surface := index/scenarioOperatorSurfaceCount, index%scenarioOperatorSurfaceCount
 				request := requests[surface]
 				requestCtx, cancel := context.WithTimeout(ctx, scenarioOperatorReadTimeout)
-				data, status, err := p.get(requestCtx, strings.TrimSuffix(bases[operator], "/")+request.path, request.limit)
+				// the evidence indexes are read as the operator's monitor
+				// reads them, with operator index+1's secret
+				endpoint := strings.TrimSuffix(bases[operator], "/") + request.path
+				data, status, err := getScenarioProbeWithClientHeader(requestCtx, p.client, endpoint, operatorEvidenceHeader(p.cfg, operator+1, endpoint), request.limit)
 				cancel()
 				result[operator][surface] = scenarioOperatorRead{data: data, status: status, err: err}
 			}

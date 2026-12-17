@@ -475,6 +475,7 @@ func TestNativeTreasuryPublicProducerRetainsOriginalCreditAndCustody(t *testing.
 // The negative export retains the original program and headers while removing
 // treasury dependencies from the parent trie. Missing state cannot become zero.
 func TestNativeTreasuryReplayMissingOriginalCannotEstablishCustody(t *testing.T) {
+	skipWithoutQualificationExports(t)
 	enginePath, creditPath := os.Getenv("URNETWORK_NATIVE_EXECUTION_ENGINE"), os.Getenv("URNETWORK_NATIVE_TREASURY_FIXTURE")
 	if enginePath == "" || creditPath == "" {
 		t.Fatal("treasury replay requires explicit original export and replay engine")

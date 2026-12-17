@@ -2,13 +2,10 @@ package miner
 
 import (
 	"archive/tar"
-	"bytes"
 	"cmp"
 	"compress/gzip"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,6 +24,8 @@ import (
 	"time"
 
 	"github.com/docopt/docopt-go"
+
+	"github.com/urnetwork/connect/releasesig"
 )
 
 // provider update replaces this binary with the newest release of
@@ -37,9 +36,12 @@ import (
 // every miner restarting at once. A new version that doesn't come back
 // connected is rolled back and skipped.
 //
-// A download is checked against the sha256 digest the release lists for it.
-// Releases carry SHA256SUMS and SHA256SUMS.sig; while the signature
-// check is staged (requireUpdateSignature), an unsigned release still installs.
+// A download is checked against the sha256 digest the release lists for it,
+// and against the release's signed SHA256SUMS (connect/releasesig): the
+// Ed25519 SHA256SUMS.sig and SHA256SUMS.sigs, which adds an ML-DSA-87
+// signature. What is demanded is built in (minerUpdatePolicy). For now a
+// missing or bad ML-DSA-87 signature is only logged, and while the Ed25519
+// check is staged (requireUpdateSignature) an unsigned release still installs.
 
 const minerUpdateFileName = "miner-update.json"
 const minerUpdateDefaultSource = "https://api.github.com/repos/urfoundation/sn/releases/latest"
@@ -441,25 +443,35 @@ func installMinerRelease(ctx context.Context, release *minerRelease, executable 
 	return replaceMinerBinary(newPath, executable)
 }
 
-// minerUpdatePublicKey verifies SHA256SUMS.sig, an ed25519 signature over
-// the release's exact SHA256SUMS bytes. A package var so tests can sign.
-var minerUpdatePublicKey = mustMinerUpdatePublicKey("Qm4V/UTZcuIRMFJuAzDhxf2CK6ycwxF0HFOcFhXBIYQ=")
+// minerUpdateKeys check the signatures on SHA256SUMS. A package var so
+// tests can sign.
+var minerUpdateKeys = releasesig.ReleaseKeys
 
-// requireUpdateSignature refuses a release without SHA256SUMS.sig. Off
-// while signed releases roll out: an unsigned release warns and keeps the
-// digest check. A release that has the signature is always held to it.
+// minerUpdateBasePolicy is what this build demands (releasesig.DefaultPolicy).
+// A package var so tests can try every state.
+var minerUpdateBasePolicy = releasesig.DefaultPolicy
+
+// requireUpdateSignature refuses a release without a good Ed25519 signature
+// (state 1). Off while signed releases roll out: an unsigned release warns
+// and keeps the digest check. A signature that is there must always verify.
 var requireUpdateSignature = false
 
-// minerUpdateWarn is where an unsigned release is reported.
+// minerUpdatePolicy is minerUpdateBasePolicy, raised to state 1 once
+// requireUpdateSignature is on.
+func minerUpdatePolicy() releasesig.Policy {
+	policy := minerUpdateBasePolicy
+	if requireUpdateSignature && policy.State < releasesig.State1 {
+		policy.State = releasesig.State1
+	}
+	return policy
+}
+
+// minerUpdateWarn is where an unsigned release, or a bad ML-DSA-87
+// signature that is only logged, is reported.
 var minerUpdateWarn io.Writer = os.Stderr
 
-func mustMinerUpdatePublicKey(encoded string) ed25519.PublicKey {
-	key, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		panic("bad miner update public key")
-	}
-	return ed25519.PublicKey(key)
-}
+// minerUpdateLog gets one line per check saying what was signed.
+var minerUpdateLog io.Writer = os.Stderr
 
 func (self *minerRelease) findAsset(name string) *minerReleaseAsset {
 	for i := range self.Assets {
@@ -486,41 +498,56 @@ func minerReadReleaseFile(ctx context.Context, release *minerRelease, asset *min
 
 // minerReleaseSignedSum is the sha256 (lower hex) that the release's signed
 // SHA256SUMS lists for name, or "" for an unsigned release that is allowed.
-// A signature that is present must verify, and must list name.
 func minerReleaseSignedSum(ctx context.Context, release *minerRelease, name string) (string, error) {
-	sigAsset := release.findAsset("SHA256SUMS.sig")
-	if sigAsset == nil {
-		if requireUpdateSignature {
-			return "", fmt.Errorf("release %s isn't signed (no SHA256SUMS.sig); nothing was changed", release.TagName)
+	read := func(fileName string) ([]byte, error) {
+		asset := release.findAsset(fileName)
+		if asset == nil {
+			return nil, nil
 		}
-		fmt.Fprintf(minerUpdateWarn, "warning: release %s isn't signed (no SHA256SUMS.sig); checking only its sha256 digest\n", release.TagName)
-		return "", nil
-	}
-	sumsAsset := release.findAsset("SHA256SUMS")
-	if sumsAsset == nil {
-		return "", fmt.Errorf("release %s has SHA256SUMS.sig but no SHA256SUMS; nothing was changed", release.TagName)
-	}
-	sigText, err := minerReadReleaseFile(ctx, release, sigAsset)
-	if err != nil {
-		return "", err
-	}
-	sums, err := minerReadReleaseFile(ctx, release, sumsAsset)
-	if err != nil {
-		return "", err
-	}
-	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sigText)))
-	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(minerUpdatePublicKey, sums, sig) {
-		return "", fmt.Errorf("release %s has a SHA256SUMS signature that doesn't verify; nothing was changed", release.TagName)
-	}
-	for _, line := range bytes.Split(sums, []byte("\n")) {
-		sum, file, ok := strings.Cut(strings.TrimRight(string(line), "\r"), "  ")
-		if ok && file == name && len(sum) == 64 {
-			if _, err := hex.DecodeString(sum); err == nil {
-				return strings.ToLower(sum), nil
-			}
+		body, err := minerReadReleaseFile(ctx, release, asset)
+		if err != nil {
+			return nil, err
 		}
+		// an empty file is there, and empty
+		if body == nil {
+			body = []byte{}
+		}
+		return body, nil
 	}
-	return "", fmt.Errorf("release %s's signed SHA256SUMS has no line for %s; nothing was changed", release.TagName, name)
+	var files [3][]byte
+	for i, fileName := range []string{releasesig.Sha256SumsName, releasesig.SigName, releasesig.SigsName} {
+		body, err := read(fileName)
+		if err != nil {
+			return "", err
+		}
+		files[i] = body
+	}
+	return minerCheckRelease(release.TagName, releasesig.Release{
+		Version:    release.version(),
+		Sha256Sums: files[0],
+		Sig:        files[1],
+		Sigs:       files[2],
+	}, name, minerUpdateWarn, minerUpdateLog)
+}
+
+// minerCheckRelease applies this build's policy to a release and reports
+// what it found: one log line, and a warning when the release is unsigned
+// or its ML-DSA-87 signature is bad but only logged.
+func minerCheckRelease(tag string, release releasesig.Release, name string, warn io.Writer, log io.Writer) (string, error) {
+	verdict, err := releasesig.Check(minerUpdatePolicy(), minerUpdateKeys, release, name)
+	if err != nil {
+		return "", fmt.Errorf("release %s: %w; nothing was changed", tag, err)
+	}
+	for _, line := range verdict.Log {
+		fmt.Fprintf(log, "update: %s\n", line)
+	}
+	if verdict.Sha256 == "" {
+		fmt.Fprintf(warn, "warning: release %s isn't signed (no SHA256SUMS.sig); checking only its sha256 digest\n", tag)
+	}
+	if verdict.MlDsa87 == releasesig.Bad {
+		fmt.Fprintf(warn, "warning: release %s has an ML-DSA-87 signature that doesn't verify; only logged for now\n", tag)
+	}
+	return verdict.Sha256, nil
 }
 
 func copyFile(from string, to string) error {

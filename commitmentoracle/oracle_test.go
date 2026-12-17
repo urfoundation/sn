@@ -411,14 +411,14 @@ func TestCycleRequiresSecondaryAgreement(t *testing.T) {
 	harness := newGoldenHarness(t, testSettings(t.TempDir()), true)
 	secondary := goldenNative(t)
 	secondary.block(goldenBlock, [32]byte{0x01})
-	harness.oracle.connections.secondaries = []nativeReader{secondary}
+	harness.oracle.connections.natives = []nativeReader{harness.native, secondary}
 	if err := harness.oracle.cycle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if harness.oracle.metrics.pending != 0 || harness.oracle.metrics.inconsistent != 1 || !harness.log.contains("disagrees on the hash") {
 		t.Fatalf("pending %d inconsistent %d", harness.oracle.metrics.pending, harness.oracle.metrics.inconsistent)
 	}
-	harness.oracle.connections.secondaries = []nativeReader{goldenNative(t)}
+	harness.oracle.connections.natives = []nativeReader{harness.native, goldenNative(t)}
 	if err := harness.oracle.cycle(context.Background()); err != nil {
 		t.Fatal(err)
 	}

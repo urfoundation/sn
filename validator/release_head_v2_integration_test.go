@@ -387,7 +387,7 @@ func (self *releaseHeadV2TestFixture) retainedOptions(t *testing.T) (options Rel
 			return options, err
 		}
 		registration, err := verifyReleaseClientKeyCaptureV2(t.Context(), self.steerer.chain, encoded, releaseClientKeyHistoryTestResponseBytes, domain, request, true)
-		if err != nil || !registration.Present || releaseHex32(registration.PublicKey) != binding.LocalClientKey {
+		if err != nil || !registration.Present() || releaseHex32(registration.PublicKey()) != binding.LocalClientKey {
 			return options, errors.Join(errors.New("retained signed observation differs from independent fixture key and decision"), err)
 		}
 		binding.ClientKeyObservationHash = ReleaseMeasurementContentHash(encoded)

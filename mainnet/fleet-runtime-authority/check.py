@@ -13,6 +13,12 @@ Releases v488 and v490 have no deployment.json. Without it, the release's
 subtensor.wasm is compared with each endpoint's :code instead, and the checks that
 read deployment.json stay not verified.
 
+A urnetwork-mainnet-fleet-runtime-authority-v2 catalog lists several runtimes.
+Each endpoint's finalized head must run one of them, and only that entry is
+compared with the chain. An entry no endpoint's head runs, such as an upgrade not
+enacted yet, is not verified on the chain. Every entry is compared with its own
+upstream release, and each line about an entry starts with its spec version.
+
 Exit status: 0 only when every check ran and matched, 1 when a field differs, and
 3 when no field differs but a check is not verified.
 
@@ -32,6 +38,8 @@ CODE_KEY = "0x3a636f6465"
 USER_AGENT = "urnetwork-fleet-authority-check"
 # netuid()
 NETUID_SELECTOR = "0xe78015b1"
+CATALOG_SCHEMA = "urnetwork-mainnet-fleet-runtime-authority-v2"
+RUNTIME_FIELDS = ("runtime_version", "runtime_code_hash", "runtime_metadata_hash")
 # No field differs but a check did not run. argparse exits 2 on a usage error.
 EXIT_NOT_VERIFIED = 3
 
@@ -119,6 +127,12 @@ def main():
         raw = file.read()
     document = json.loads(raw)
     print("document sha256:", hashlib.sha256(raw).hexdigest())
+    # A v1 document is its own one entry.
+    catalog = document.get("schema") == CATALOG_SCHEMA
+    entries = document["runtime_catalog"] if catalog else [document]
+
+    def named(entry, label):
+        return f"runtime {entry['runtime_version']['specVersion']} {label}" if catalog else label
 
     failures = []
     unverified = []
@@ -133,52 +147,70 @@ def main():
         print(f"NOT VERIFIED {label}: {reason}")
         unverified.append(f"{label}: {reason}")
 
+    # Each endpoint's :code hash, with the index of the entry its head runs.
     code_hashes = {}
     for url in arguments.rpc or DEFAULT_RPCS:
         print("endpoint:", url)
         observed = observe_chain(url)
-        code_hashes[url] = observed["runtime_code_hash"]
-        for field in ("native_chain", "genesis_hash", "evm_chain_id", "runtime_version", "runtime_code_hash", "runtime_metadata_hash"):
+        for field in ("native_chain", "genesis_hash", "evm_chain_id"):
             compare(field, observed[field], document[field])
+        running = next((index for index, entry in enumerate(entries) if entry["runtime_version"] == observed["runtime_version"]), None)
+        if catalog and running is None:
+            print(f"FAIL runtime_version: {observed['runtime_version']}, which no catalog entry lists")
+            failures.append(f"runtime_version: {observed['runtime_version']} is in no catalog entry")
+        else:
+            # A v1 document is compared whatever the chain runs.
+            running = running or 0
+            for field in RUNTIME_FIELDS:
+                compare(named(entries[running], field), observed[field], entries[running][field])
+            code_hashes[url] = (running, observed["runtime_code_hash"])
         coordinator_netuid = int(rpc(url, "eth_call", [{"to": document["coordinator"], "data": NETUID_SELECTOR}, "finalized"]), 16)
         compare("coordinator netuid", coordinator_netuid, document["netuid"])
 
-    spec_version = document["runtime_version"]["specVersion"]
-    tag = f"v{spec_version}"
-    release = observe_release(arguments.repo, spec_version)
-    print("release:", arguments.repo, tag, "assets:", ", ".join(release["assets"]) or "none")
+    if catalog:
+        run = {index for index, _ in code_hashes.values()}
+        for index, entry in enumerate(entries):
+            if index not in run:
+                not_verified(named(entry, "on the chain"), "no endpoint's finalized head runs it")
 
-    def unpublished(name):
-        if not release["published"]:
-            return f"upstream published no {tag} release"
-        return f"upstream's {tag} release has no {name}"
+    for index, entry in enumerate(entries):
+        spec_version = entry["runtime_version"]["specVersion"]
+        tag = f"v{spec_version}"
+        release = observe_release(arguments.repo, spec_version)
+        print("release:", arguments.repo, tag, "assets:", ", ".join(release["assets"]) or "none")
 
-    deployment = release["deployment"]
+        def unpublished(name):
+            if not release["published"]:
+                return f"upstream published no {tag} release"
+            return f"upstream's {tag} release has no {name}"
 
-    def from_deployment(label, key, want):
-        if deployment is None:
-            not_verified(label, unpublished("deployment.json"))
-        elif key not in deployment:
-            not_verified(label, f"upstream's {tag} deployment.json has no {key}")
+        deployment = release["deployment"]
+
+        def from_deployment(label, key, want):
+            if deployment is None:
+                not_verified(label, unpublished("deployment.json"))
+            elif key not in deployment:
+                not_verified(label, f"upstream's {tag} deployment.json has no {key}")
+            else:
+                compare(label, deployment[key], want)
+
+        from_deployment(named(entry, "release spec version"), "spec_version", spec_version)
+        from_deployment(named(entry, "release deployment commit"), "commit", entry["runtime_source_commit"])
+        if release["tag_target"] is None:
+            not_verified(named(entry, "release tag target"), f"upstream published no {tag} tag")
         else:
-            compare(label, deployment[key], want)
-
-    from_deployment("release spec version", "spec_version", spec_version)
-    from_deployment("release deployment commit", "commit", document["runtime_source_commit"])
-    if release["tag_target"] is None:
-        not_verified("release tag target", f"upstream published no {tag} tag")
-    else:
-        compare("release tag target", release["tag_target"], document["runtime_source_commit"])
-    from_deployment("release deployment code hash", "code_hash", document["runtime_code_hash"])
-    if release["wasm_code_hash"] is None:
-        not_verified("release wasm code hash", unpublished("subtensor.wasm"))
-    else:
-        compare("release wasm code hash", release["wasm_code_hash"], document["runtime_code_hash"])
-        if deployment is None or "code_hash" not in deployment:
-            # Without upstream's stated code hash, each endpoint's :code is
-            # compared with the release's Wasm itself.
-            for url, code_hash in code_hashes.items():
-                compare(f"release wasm code hash vs {url} :code", release["wasm_code_hash"], code_hash)
+            compare(named(entry, "release tag target"), release["tag_target"], entry["runtime_source_commit"])
+        from_deployment(named(entry, "release deployment code hash"), "code_hash", entry["runtime_code_hash"])
+        if release["wasm_code_hash"] is None:
+            not_verified(named(entry, "release wasm code hash"), unpublished("subtensor.wasm"))
+        else:
+            compare(named(entry, "release wasm code hash"), release["wasm_code_hash"], entry["runtime_code_hash"])
+            if deployment is None or "code_hash" not in deployment:
+                # Without upstream's stated code hash, the :code of each endpoint
+                # running this entry is compared with the release's Wasm itself.
+                for url, (running, code_hash) in code_hashes.items():
+                    if running == index:
+                        compare(named(entry, f"release wasm code hash vs {url} :code"), release["wasm_code_hash"], code_hash)
 
     if failures:
         print(f"{len(failures)} field(s) differ" + (f", and {len(unverified)} check(s) are not verified" if unverified else ""))

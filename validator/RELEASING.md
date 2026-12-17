@@ -10,10 +10,10 @@ before it is tagged.
     without a release, as an authenticated successor of the configuration's
     approved runtime.
   - Some checks need a reviewed identity in code: the `SubnetInfoRuntimeApi`
-    version 3 tuples in `crv4/runtime_profile.go`, and a raised transaction
-    version in `crv4/runtime_transaction_version.go`. When one of these is
-    missing, validators hold steering (`validator steering hold:`) until a
-    release admits the runtime.
+    version 3 and version 4 tuples in `crv4/runtime_profile.go`, and a raised
+    transaction version in `crv4/runtime_transaction_version.go`. When one of
+    these is missing, validators hold steering (`validator steering hold:`)
+    until a release admits the runtime.
 - **A protocol or policy change**, such as a new settlement header or a new
   amendment reader.
 - **A fix.**
@@ -21,7 +21,11 @@ before it is tagged.
 ## Reviewing a runtime
 
 Review as early as possible. A subtensor release is tagged and reaches testnet
-before mainnet, so a release can often ship before the mainnet upgrade.
+before mainnet, so a release can often ship before the mainnet upgrade. A
+proposed release publishes its srtool Wasm, whose `Core_version` and
+`Metadata_metadata` read no chain state: executing them offline gives the
+runtime APIs and the exact metadata before the upgrade. Runtime 498 was
+reviewed that way.
 
 1. Read the runtime identity: `state_getRuntimeVersion` at the upgrade block,
    giving spec, impl, transaction and state versions, and the runtime APIs.

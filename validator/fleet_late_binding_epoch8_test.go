@@ -100,13 +100,15 @@ func (self *lateBindingTestChain) Call(ctx context.Context, call map[string]hexu
 	}
 	switch method.Name {
 	case "epochStartBlock", "epochEndBlock":
-		if arguments[0].(*big.Int).Uint64() != 8 {
-			return nil, errors.New("late binding test knows epoch 8's boundaries only")
+		epoch := arguments[0].(*big.Int).Uint64()
+		if epoch != 8 && epoch != 9 {
+			return nil, errors.New("late binding test knows epoch 8 and 9's boundaries only")
 		}
+		start := int64(9_600_028 + 50_400*(epoch-8))
 		if method.Name == "epochStartBlock" {
-			return method.Outputs.Pack(big.NewInt(9_600_028))
+			return method.Outputs.Pack(big.NewInt(start))
 		}
-		return method.Outputs.Pack(big.NewInt(9_650_428))
+		return method.Outputs.Pack(big.NewInt(start + 50_400))
 	case "bindingAt":
 		active, record := self.bindingAt(arguments[0].([16]byte), arguments[1].(*big.Int).Uint64(), block)
 		return method.Outputs.Pack(active, record)
@@ -280,8 +282,8 @@ func TestEpoch8LateBindingAttemptBinding(t *testing.T) {
 }
 
 // The settlement audit's head oracle counts a window binding as bound for
-// epoch 8, as the network operator's ledger marks it head-excluded, and only
-// a window binding.
+// epoch 8, as the network operator's extender census flags it and capture the
+// flag's draw leaves it out, and only a window binding.
 func TestEpoch8LateBindingAuditHeadBindings(t *testing.T) {
 	_, chain := newLateBindingTestChain(t, 9_650_500, lateBindingTestVersions())
 	reader := &settlementV2AuditChain{chain: chain, deployBlock: 9_550_001}
@@ -294,6 +296,56 @@ func TestEpoch8LateBindingAuditHeadBindings(t *testing.T) {
 	for _, client := range lateBindingTestClients() {
 		if bound[client] != want[client] {
 			t.Fatalf("client %x: bound %t, want %t (%v)", client[:2], bound[client], want[client], bound)
+		}
+	}
+}
+
+// The epoch 8 late-binding window's provider pool credit: the audit holds
+// epoch 8's provider rows to the coordinator's own answers, so the window
+// bindings' devices are in the pool for their work before the validator
+// release, while the extender census and capture the flag still count them as
+// bound. Epoch 9's provider rows are held to the same bindings as everything
+// else, the window bindings among them from their signed epoch.
+func TestEpoch8LateBindingAuditProviderHeadBindings(t *testing.T) {
+	_, chain := newLateBindingTestChain(t, 9_700_900, lateBindingTestVersions())
+	reader := &settlementV2AuditChain{chain: chain, deployBlock: 9_550_001}
+	oracle := reader.headOracle(&settlementV2PoolState{block: 9_700_900, blockHash: lateBindingTestHash(9_700_900)})
+	provider, ok := oracle.(interface {
+		ProviderHeadBindings(ctx context.Context, epoch uint64) (map[[16]byte]bool, error)
+	})
+	if !ok {
+		t.Fatal("the audit's head oracle does not answer provider rows apart")
+	}
+	rows, err := provider.ProviderHeadBindings(t.Context(), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := oracle.HeadBindings(t.Context(), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRows := map[[16]byte]bool{lateBindingTestNormal: true}
+	wantBound := map[[16]byte]bool{lateBindingTestLate: true, lateBindingTestLast: true, lateBindingTestNormal: true}
+	for _, client := range lateBindingTestClients() {
+		if rows[client] != wantRows[client] || bound[client] != wantBound[client] {
+			t.Fatalf("client %x at epoch 8: provider rows bound %t, want %t; bound %t, want %t", client[:2], rows[client], wantRows[client], bound[client], wantBound[client])
+		}
+	}
+	// the window bindings are epoch 8 candidates, so a row of theirs is checked
+	if _, found := rows[lateBindingTestLate]; !found {
+		t.Fatalf("a window binding is not an epoch 8 provider-row candidate: %v", rows)
+	}
+	nineRows, err := provider.ProviderHeadBindings(t.Context(), 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nine, err := oracle.HeadBindings(t.Context(), 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range lateBindingTestClients() {
+		if !nineRows[client] || !nine[client] {
+			t.Fatalf("client %x at epoch 9: provider rows bound %t, bound %t", client[:2], nineRows[client], nine[client])
 		}
 	}
 }

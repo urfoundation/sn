@@ -4,6 +4,11 @@
 // Connect endpoints. It grants no weight, payout or registration authority:
 // validators still weight only operators pinned by their signed release config,
 // and each operator authenticates its own accounts and mining keys.
+//
+// Clients send an operator's credentials to the endpoints the list names, so
+// the list is signed by the subnet owner's key (signature.go), every endpoint
+// must be a name under its operator's domain, and a client pins the endpoints
+// it first used for an operator (pin.go).
 package operatorlist
 
 import (
@@ -44,7 +49,9 @@ type List struct {
 }
 
 // Strict: one bounded YAML document with known fields only, the exact schema,
-// and every operator valid and unique by domain, API and Connect endpoint.
+// and every operator valid and unique by domain, API and Connect endpoint,
+// with both endpoints under its domain. Parse does not check a signature;
+// ParseSigned reads it and List.Verify checks it.
 func Parse(raw []byte) (List, error) {
 	if len(raw) == 0 || len(raw) > MaximumBytes {
 		return List{}, fmt.Errorf("operator list must be 1 to %d bytes, got %d", MaximumBytes, len(raw))
@@ -75,7 +82,7 @@ func (self List) Validate() error {
 	domains := map[string]bool{}
 	endpoints := map[string]string{}
 	for _, operator := range self.Operators {
-		if !validDomain(operator.Domain) {
+		if !ValidDomain(operator.Domain) {
 			return fmt.Errorf("operator domain %q is not a lowercase DNS name", operator.Domain)
 		}
 		if domains[operator.Domain] {
@@ -88,9 +95,14 @@ func (self List) Validate() error {
 			{name: "api_url", raw: operator.ApiUrl, secure: "https", plain: "http"},
 			{name: "connect_url", raw: operator.ConnectUrl, secure: "wss", plain: "ws"},
 		} {
-			key, err := endpointKey(endpoint.raw, endpoint.secure, endpoint.plain)
+			key, host, err := endpointKey(endpoint.raw, endpoint.secure, endpoint.plain)
 			if err != nil {
 				return fmt.Errorf("operator %s %s: %w", operator.Domain, endpoint.name, err)
+			}
+			// the operator's credentials go to this host, so it must be the
+			// operator's own name; a literal loopback host stays on the machine
+			if !LoopbackHost(host) && !HostInDomain(host, operator.Domain) {
+				return fmt.Errorf("operator %s %s %q: the host %s is not %s or a name under it", operator.Domain, endpoint.name, endpoint.raw, host, operator.Domain)
 			}
 			if prior, ok := endpoints[key]; ok {
 				return fmt.Errorf("operator %s %s %q is also used by %s", operator.Domain, endpoint.name, endpoint.raw, prior)
@@ -111,9 +123,18 @@ func (self List) Operator(domain string) (Operator, bool) {
 	return Operator{}, false
 }
 
+// Whether host is domain or a name under it, compared as lowercase DNS names
+// without a trailing dot. A host that merely ends in the same letters
+// (evilbringyour.com for bringyour.com) is not under it.
+func HostInDomain(host string, domain string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	domain = strings.TrimSuffix(strings.ToLower(domain), ".")
+	return domain != "" && (host == domain || strings.HasSuffix(host, "."+domain))
+}
+
 // Lowercase labels of letters, digits and inner hyphens; at least two labels
 // and a top-level label that is not all digits, so an address cannot pass.
-func validDomain(domain string) bool {
+func ValidDomain(domain string) bool {
 	if len(domain) == 0 || len(domain) > 253 {
 		return false
 	}
@@ -135,38 +156,46 @@ func validDomain(domain string) bool {
 	return strings.Trim(top, "0123456789") != ""
 }
 
-// Normalized endpoint identity. The secure scheme is required except for an
-// explicit loopback host, which may use plaintext for local operators.
-func endpointKey(raw string, secure string, plain string) (string, error) {
+// Normalized endpoint identity and the endpoint's host. The secure scheme is
+// required except for an explicit loopback host, which may use plaintext for
+// local operators.
+func endpointKey(raw string, secure string, plain string) (string, string, error) {
 	if raw == "" {
-		return "", errors.New("is empty")
+		return "", "", errors.New("is empty")
+	}
+	// the signed line names every endpoint as written, between commas and
+	// spaces, so neither may appear in one, nor anything unprintable
+	for index := 0; index < len(raw); index++ {
+		if character := raw[index]; character <= ' ' || character >= 0x7f || character == ',' {
+			return "", "", fmt.Errorf("%q has a space, comma or unprintable character", raw)
+		}
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if u.Opaque != "" || u.User != nil || u.Host == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", fmt.Errorf("%q must be scheme://host[/path] with no credentials, query or fragment", raw)
+	if u.Opaque != "" || u.User != nil || u.Host == "" || u.Hostname() == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", "", fmt.Errorf("%q must be scheme://host[/path] with no credentials, query or fragment", raw)
 	}
 	switch u.Scheme {
 	case secure:
 	case plain:
-		if !loopbackHost(u.Hostname()) {
-			return "", fmt.Errorf("%q must use %s; plaintext %s is allowed only for loopback", raw, secure, plain)
+		if !LoopbackHost(u.Hostname()) {
+			return "", "", fmt.Errorf("%q must use %s; plaintext %s is allowed only for loopback", raw, secure, plain)
 		}
 	default:
-		return "", fmt.Errorf("%q must use %s", raw, secure)
+		return "", "", fmt.Errorf("%q must use %s", raw, secure)
 	}
 	clean := strings.TrimSuffix(u.EscapedPath(), "/")
 	if clean != "" && (path.Clean(clean) != clean || !strings.HasPrefix(clean, "/")) {
-		return "", fmt.Errorf("%q has a non-canonical path", raw)
+		return "", "", fmt.Errorf("%q has a non-canonical path", raw)
 	}
-	return u.Scheme + "://" + strings.ToLower(u.Host) + clean, nil
+	return u.Scheme + "://" + strings.ToLower(u.Host) + clean, u.Hostname(), nil
 }
 
 // Only literal loopback names qualify; DNS is never consulted, so a later
 // rebinding cannot move plaintext credentials off the host.
-func loopbackHost(host string) bool {
+func LoopbackHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "localhost" {
 		return true

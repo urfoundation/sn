@@ -226,14 +226,16 @@ func checkV2Carry(ctx context.Context, r *v2Reader, carry common.Address, poolID
 
 // readV2CtfEpoch reads covered epoch k's facts: recycledFor(k), its census
 // commitment and, for a committed census, the timestamp of the commitment's
-// block and the pulse of its draw round. A capture the flag entry in force
-// at k must name the pending root's carry contract.
+// block and the pulse of its draw round; and the rules of the capture the
+// flag entry in force at k, which must name the pending root's carry
+// contract.
 func readV2CtfEpoch(ctx context.Context, r *v2Reader, sources v2CtfSources, file *amendment.File, audit *v2CtfAudit, coordinator common.Address, n, k uint64) (*ctf.EpochFacts, error) {
 	inForce, err := file.At(n, k, nil)
 	if err != nil {
 		return nil, err
 	}
-	if entry := inForce.CaptureTheFlag; entry != nil && (entry.Ctf == nil || entry.Ctf.Carry != audit.carry) {
+	entry := inForce.CaptureTheFlag
+	if entry != nil && (entry.Ctf == nil || entry.Ctf.Carry != audit.carry) {
 		return nil, fmt.Errorf("the signed capture the flag entries of operator %d name another carry contract at epoch %d than at epoch %d: one root cannot be audited against two", n, k, audit.in.Pending.Epoch)
 	}
 	epoch := new(big.Int).SetUint64(k)
@@ -243,6 +245,11 @@ func readV2CtfEpoch(ctx context.Context, r *v2Reader, sources v2CtfSources, file
 	}
 	// ABI uint256 values always fit.
 	facts := &ctf.EpochFacts{Recycled: *uint256.MustFromBig(out[0].(*big.Int))}
+	// The epoch's own entry decides its draw and award cap: a version 3 entry
+	// mixes the draw and caps the awards (CAPTURETHEFLAG-DRAW-MIX.md).
+	if entry != nil {
+		facts.Rules = ctf.NewRules(entry.Ctf.MixedDraw, entry.Ctf.AwardCapRao)
+	}
 	out, err = v2CtfView(ctx, r, coordinator, "ctfCensus", new(big.Int).SetUint64(n), epoch)
 	if err != nil {
 		return nil, fmt.Errorf("coordinator %s ctfCensus(%d,%d): %w", coordinator.Hex(), n, k, err)
@@ -351,7 +358,13 @@ func reportV2CtfAudit(res *ctf.Result) {
 		case !e.Drawn:
 			fmt.Printf("%-21scensus %v at block %d is not canonical: no draw (%v)\n", label, *e.Census, e.CensusBlock, e.CensusErr)
 		default:
-			fmt.Printf("%-21scensus %v at block %d, %d candidates; drand round %d, %d winners\n", label, *e.Census, e.CensusBlock, e.Candidates, e.Round, len(e.Awards))
+			// A mixed draw's seed is the round's and the operator's draw
+			// secret's, revealed with the root (CAPTURETHEFLAG-DRAW-MIX.md).
+			mixed := ""
+			if e.Mixed {
+				mixed = fmt.Sprintf(" mixed with the operator's secret 0x%x", e.Secret)
+			}
+			fmt.Printf("%-21scensus %v at block %d, %d candidates; drand round %d%s, %d winners\n", label, *e.Census, e.CensusBlock, e.Candidates, e.Round, mixed, len(e.Awards))
 		}
 		// A census that lists a head-bound client breaks P5 (§4.2); the draw
 		// left it out, as the validator's does (§8 check 3).
@@ -367,6 +380,9 @@ func reportV2CtfAudit(res *ctf.Result) {
 			matured = "matured"
 		}
 		fmt.Printf("                     funding %s, returned %s of %s owed (%s), fresh %s, slot %s rao\n", e.Funding.Dec(), e.Returned.Dec(), e.Owed.Dec(), matured, e.Fresh.Dec(), e.SlotBase.Dec())
+		if !e.AwardCap.IsZero() {
+			fmt.Printf("                     award cap %s rao, held back %s rao\n", e.AwardCap.Dec(), e.Held.Dec())
+		}
 		paid := e.Paid()
 		fmt.Printf("                     paid %s, pending %s, carried %s rao\n", paid.Dec(), e.PendingTotal.Dec(), e.Carried.Dec())
 	}

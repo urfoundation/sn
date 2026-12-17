@@ -102,3 +102,41 @@ func TestParseRefusesInvalidLists(t *testing.T) {
 		}
 	}
 }
+
+// An operator's credentials go to its endpoints, so a list cannot name
+// endpoints outside the operator's domain. Only literal loopback is exempt.
+func TestParseRefusesEndpointsOutsideTheOperatorDomain(t *testing.T) {
+	for name, raw := range map[string]string{
+		"api elsewhere":     strings.Replace(testListOne, "https://api.operator-one.example", "https://api.collector.example", 1),
+		"connect elsewhere": strings.Replace(testListOne, "wss://connect.operator-one.example", "wss://connect.collector.example", 1),
+		"a lookalike":       strings.Replace(testListOne, "https://api.operator-one.example", "https://evil-operator-one.example", 1),
+		"a suffix":          strings.Replace(testListOne, "https://api.operator-one.example", "https://xoperator-one.example", 1),
+		"an address":        strings.Replace(testListOne, "https://api.operator-one.example", "https://192.0.2.10", 1),
+		"the parent":        strings.Replace(testListOne, "https://api.operator-one.example", "https://example", 1),
+	} {
+		if _, err := Parse([]byte(raw)); err == nil {
+			t.Errorf("%s: endpoint outside the operator's domain admitted", name)
+		}
+	}
+	for name, raw := range map[string]string{
+		"the domain itself": strings.Replace(testListOne, "https://api.operator-one.example", "https://operator-one.example/api", 1),
+		"a deeper name":     strings.Replace(testListOne, "https://api.operator-one.example", "https://eu.api.operator-one.example:8443", 1),
+		"uppercase host":    strings.Replace(testListOne, "https://api.operator-one.example", "https://API.Operator-One.example", 1),
+	} {
+		if _, err := Parse([]byte(raw)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The signed line names endpoints between commas and spaces.
+func TestParseRefusesEndpointsThatWouldBlurTheSignedLine(t *testing.T) {
+	for _, raw := range []string{
+		strings.Replace(testListOne, "https://api.operator-one.example", "https://api.operator-one.example/a,b", 1),
+		strings.Replace(testListOne, "https://api.operator-one.example", "\"https://api.operator-one.example/a b\"", 1),
+	} {
+		if _, err := Parse([]byte(raw)); err == nil {
+			t.Errorf("endpoint with a comma or space admitted:\n%s", raw)
+		}
+	}
+}

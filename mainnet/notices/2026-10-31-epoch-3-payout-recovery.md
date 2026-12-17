@@ -95,3 +95,11 @@ their epoch's claims open.
 - **Epoch 4's claims opened on November 8, at 19:10,** when the first v2 root
   finalized at block 9,463,438
   ([transaction](https://evm.taostats.io/tx/0x6001380acdf1d850e6dbfc1e4bf22bac9d1e59c9d1075d56b1697c797ef26147)).
+
+## Update, December 3
+
+The recovered funds were added to epoch 8's funding
+([transaction 0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c](https://evm.taostats.io/tx/0xc11a55285a3c05dca683a06d34353f1bbc573dfb216d043e9a36234433f0c88c)).
+Epoch 3's 4,132.72 α goes to the providers who did epoch 3's work, by epoch
+3's own usage, and epoch 1's 3,482.26 α is paid with epoch 8's payout, by
+epoch 8's usage.

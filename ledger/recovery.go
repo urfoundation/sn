@@ -19,6 +19,12 @@ package ledger
 // validator compute it with PlanRecovery from vault2's SurplusAssigned
 // events, and both check each source's amount against vault1's terminal
 // RootMissed entitlement (CheckSource).
+//
+// An operator top-up (STSettlement2TopUp.topUp) also reaches vault2 as a
+// SurplusAssigned, of the alpha the operator itself paid in: it is ordinary
+// funding of the epoch it tops up, never recovery. Every reader therefore
+// places the recovery only in RecoverySurplus, the pool's assigned surplus
+// less its OperatorTopUp amounts, epoch by epoch.
 
 import (
 	"errors"
@@ -52,6 +58,12 @@ var (
 	ErrRecoveryMissing = errors.New("ledger: header omits a recovery component the chain calls for")
 	// ErrRecoveryAmount: a recovery component's amount is not the scheduled one.
 	ErrRecoveryAmount = errors.New("ledger: a recovery component's amount is not the scheduled amount")
+
+	// ErrRecoveryTopUp is returned by RecoverySurplus when an epoch's operator
+	// top-ups exceed the surplus vault2 assigned to it: each top-up's
+	// assignment emits a SurplusAssigned of the same pool, epoch and amount,
+	// so such input was read incompletely or from another chain.
+	ErrRecoveryTopUp = errors.New("ledger: an epoch's operator top-ups exceed the surplus assigned to it")
 )
 
 // V1EpochRootMissed is vault1's EpochStatus.RootMissed: the terminal status
@@ -215,9 +227,41 @@ func placeRecovery(schedule *RecoverySchedule, surplus map[uint64]uint256.Int, f
 	return unplaced
 }
 
+// RecoverySurplus returns the surplus a pool's scheduled recovery may be
+// placed in, by epoch: vault2's SurplusAssigned total for the pool less its
+// STSettlement2 OperatorTopUp total. A top-up is alpha the operator paid in
+// itself (STSettlement2TopUp.topUp absorbs it from the operator's deposit
+// hotkey and assigns exactly that amount), so it stays ordinary funding of
+// the epoch it tops up and never places recovery. With no top-ups the result
+// equals assigned. An epoch whose top-ups exceed its assigned surplus is
+// refused (ErrRecoveryTopUp); an epoch the top-ups use up is dropped.
+func RecoverySurplus(assigned, topUps map[uint64]uint256.Int) (map[uint64]uint256.Int, error) {
+	surplus := make(map[uint64]uint256.Int, len(assigned))
+	for k, amount := range assigned {
+		surplus[k] = amount
+	}
+	for k, topUp := range topUps {
+		available := surplus[k]
+		if available.Lt(&topUp) {
+			return nil, fmt.Errorf("%w: epoch %d has %s rao of top-ups and %s rao of assigned surplus", ErrRecoveryTopUp, k, topUp.Dec(), available.Dec())
+		}
+		if topUp.IsZero() {
+			continue
+		}
+		available.Sub(&available, &topUp)
+		if available.IsZero() {
+			delete(surplus, k)
+			continue
+		}
+		surplus[k] = available
+	}
+	return surplus, nil
+}
+
 // PlanRecovery returns the recovery components that the covered epochs p+1 …
 // e of a root must carry. surplus holds, per epoch, the total of vault2's
-// SurplusAssigned amounts for the pool; vault2 adds each assignment to that
+// SurplusAssigned amounts for the pool, less its operator top-ups
+// (RecoverySurplus); vault2 adds each assignment to that
 // epoch's funding, f_k, so a component never exceeds its epoch's funding.
 // The recovery is the first part of the pool's surplus from firstEpoch
 // through the schedule's last epoch (placeRecovery), and a root carries the

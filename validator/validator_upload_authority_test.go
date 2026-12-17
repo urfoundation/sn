@@ -487,8 +487,13 @@ func (self *validatorUploadAuthorityTestFixture) GetLogs(ctx context.Context, fi
 		// A log-pruned provider returns a well-formed empty range.
 		return rows, ctx.Err()
 	}
+	// A node that ignores fromBlock answers rows before the query's blocks.
+	lower := uint64(from)
+	if self.fault == "event-before-query" {
+		lower = 0
+	}
 	for _, event := range self.events {
-		if event.Block < uint64(from) || event.Block > uint64(to) || hotkeys != nil && !hotkeys[common.Hash(event.Hotkey)] {
+		if event.Block < lower || event.Block > uint64(to) || hotkeys != nil && !hotkeys[common.Hash(event.Hotkey)] {
 			continue
 		}
 		epoch := common.BigToHash(new(big.Int).SetUint64(event.Epoch))

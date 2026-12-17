@@ -68,6 +68,63 @@ type releaseOperatorRuntime struct {
 	attemptSource  *releaseAttemptUploadSourceV2
 	attemptLedger  *AttemptLedger
 	authentication *productionOperatorAuthentication
+	// installed only while its session is authenticated
+	// (releaseOperatorAPIIdentity)
+	apiIdentity *releaseOperatorAPIIdentity
+	// removes the startup's identity for this operator, when there is one
+	removeStartupIdentity func()
+}
+
+// An operator runtime's api identity. An identity serves only while its
+// session is authenticated: the startup's own serves every read the startup
+// makes, through "native retained owner", and the runtime's replaces it once
+// the workers start and the runtime's session is admitted (at once outside
+// production; when owner.run admits it in production). The startup's is
+// removed first, since a host with two installed identities gets neither
+// (validatorAPIIdentityOf). A session that is never admitted installs none,
+// so its api is read as before, without credentials.
+type releaseOperatorAPIIdentity struct {
+	origin    string
+	identity  *validatorAPIIdentity
+	lock      sync.Mutex
+	uninstall func()
+	closed    bool
+}
+
+// Installs the identity for its api origin; once only.
+func (self *releaseOperatorAPIIdentity) install() error {
+	if self == nil {
+		return nil
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if self.closed || self.uninstall != nil {
+		return errors.New("operator api identity is closed or already installed")
+	}
+	uninstall, err := installValidatorAPIIdentity(self.origin, self.identity)
+	if err != nil {
+		return err
+	}
+	self.uninstall = uninstall
+	return nil
+}
+
+// Removes the identity, or ends its class tokens if it was never installed.
+func (self *releaseOperatorAPIIdentity) close() {
+	if self == nil {
+		return
+	}
+	self.lock.Lock()
+	defer self.lock.Unlock()
+	if self.closed {
+		return
+	}
+	self.closed = true
+	if self.uninstall != nil {
+		self.uninstall()
+	} else if self.identity != nil && self.identity.class != nil {
+		self.identity.class.close()
+	}
 }
 
 type releaseTrailRunner interface {
@@ -85,6 +142,8 @@ type releaseAttemptState struct {
 	ledger       *AttemptLedger
 	store        *ProofStore
 	uploadSource *releaseAttemptUploadSourceV2
+	// the startup's sign-in of an origin operator, which its runtime takes
+	startupSignIn *releaseStartupSignIn
 }
 
 // Release clients consume provisioned keys only, with their original raw or
@@ -174,6 +233,11 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 		return siblingCancellation, false
 	}
 	if err == context.DeadlineExceeded {
+		return true, true
+	}
+	// A required read had no class token or bearer yet: the mint and the
+	// runtime's sign-in are retried, so a later read may carry them.
+	if err == errValidatorAPICredentialMissing {
 		return true, true
 	}
 	if err == net.ErrClosed || err == syscall.ECONNRESET || err == syscall.ECONNREFUSED || err == syscall.EPIPE || err == syscall.ETIMEDOUT {
@@ -613,23 +677,22 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 	if err != nil {
 		return nil, fmt.Errorf("no_id %d artifact reader: %w", op.NoID, err)
 	}
-	strategySettings := connect.DefaultClientStrategySettings()
-	// Processed ClientKey replies wait for a shared chain observation. Match
-	// provider registration budgets while retaining each trail's own context.
-	strategySettings.RequestTimeout = 120 * time.Second
-	strategySettings.ConnectTimeout = 45 * time.Second
-	if apiURL, err := url.Parse(op.APIURL); err == nil && apiURL.Scheme == "http" {
-		if address := net.ParseIP(apiURL.Hostname()); address != nil && address.IsLoopback() {
-			// Local control requests need one budget, without resilient route splits.
-			strategySettings.EnableResilient = false
-		}
+	// An origin operator's runtime adopts the session the startup signed in
+	// before its replay, and takes that sign-in as its first.
+	strategy, api, signedIn := attemptState.startupSignIn.take(op.NoID)
+	if api == nil {
+		strategy, api = newReleaseOperatorAPI(ctx, op)
 	}
-	strategy := connect.NewClientStrategy(ctx, strategySettings)
-	api := sdk.NewApi(ctx, strategy, op.APIURL)
 	if isOwnerRecycleProductionConfig(cfg) {
-		return newProductionReleaseOperator(ctx, cfg, op, epochFn, attemptResolver, attemptState, seed, privateKey, artifactReader, seedAttemptInterval, strategy, api)
+		return newProductionReleaseOperator(ctx, cfg, op, epochFn, attemptResolver, attemptState, seed, privateKey, artifactReader, seedAttemptInterval, strategy, api, signedIn)
 	}
-	byClientJWT, clientID, err := clientauth.LoadOrCreateClientJwt(ctx, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d release-1.0", cfg.ValidatorID, op.NoID))
+	var byClientJWT string
+	var clientID connect.Id
+	if signedIn != nil && signedIn.token != "" {
+		byClientJWT, clientID = signedIn.token, signedIn.clientID
+	} else {
+		byClientJWT, clientID, err = clientauth.LoadOrCreateClientJwt(ctx, api, op.NetworkJWTFile, op.ClientJWTFile, fmt.Sprintf("validator-%d no-%d release-1.0", cfg.ValidatorID, op.NoID))
+	}
 	if err != nil {
 		closeErr := api.CloseAndWait(context.Background())
 		strategy.Close()
@@ -735,8 +798,13 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 			return key, true, nil
 		},
 	}
-	// while it holds a rate class token, every api request carries it and the bearer
-	uninstallIdentity, err := installReleaseValidatorAPIIdentity(ctx, op, func() string {
+	// while it holds a rate class token, every api request carries it and the
+	// bearer, once the workers start (releaseOperatorAPIIdentity)
+	var removeStartupIdentity func()
+	if signedIn != nil {
+		removeStartupIdentity = signedIn.removeIdentity
+	}
+	validatorIdentity, err := newReleaseValidatorAPIIdentity(ctx, op, func() string {
 		if cancelled.Load() || ctx.Err() != nil {
 			return ""
 		}
@@ -745,19 +813,22 @@ func startReleaseOperatorWithAdmission(ctx context.Context, cfg *ReleaseConfig, 
 	if err != nil {
 		return nil, errors.Join(err, closeResources())
 	}
+	apiIdentity := &releaseOperatorAPIIdentity{origin: op.APIURL, identity: validatorIdentity}
 	closeWithIdentity := closeResources
 	closeResources = func() error {
-		uninstallIdentity()
+		apiIdentity.close()
 		return closeWithIdentity()
 	}
 	return &releaseOperatorRuntime{
-		measurement:   measurement,
-		attemptUpload: upload,
-		attemptSource: attemptState.uploadSource,
-		attemptLedger: ledger,
-		stats:         stats,
-		engine:        engine,
-		close:         newReleaseOperatorClose(stats, op.StateDir, closeResources),
+		measurement:           measurement,
+		attemptUpload:         upload,
+		attemptSource:         attemptState.uploadSource,
+		attemptLedger:         ledger,
+		stats:                 stats,
+		engine:                engine,
+		close:                 newReleaseOperatorClose(stats, op.StateDir, closeResources),
+		apiIdentity:           apiIdentity,
+		removeStartupIdentity: removeStartupIdentity,
 	}, nil
 }
 
@@ -987,6 +1058,7 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		}()
 	}
 	startupStage := func(stage string, operation func(context.Context) error) error {
+		progress.observeStartupStage(stage)
 		if production {
 			return awaitProductionStartupStage(ctx, cfg, progress, stage, operation)
 		}
@@ -1028,6 +1100,11 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	}); err != nil {
 		return err
 	}
+	// The hotkey's weight age is read from here on, through the hour-long
+	// history replay below. Its private view is copied while this goroutine
+	// still owns native alone, and the reader joins before native closes.
+	stopWeights := startReleaseWeightsObserver(ctx, progress, releaseNativeWeightsReader(cfg, *native, hotkey.PublicKey()))
+	defer stopWeights()
 
 	var settlementEpoch atomic.Uint64
 	var snapshot *ReleaseSnapshot
@@ -1099,6 +1176,30 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 			verified.enableRecord(cfg.StateDir, hotkey, authority, os.Stderr)
 		}
 	}
+	// The replay reads the attempt objects at the origins, which answer only
+	// signed-in validators once their reads close (owner decisions 51 and 55,
+	// 2026-12-12; docs/ATTEMPT-READS-SIGN-IN.md §1). Each origin operator's
+	// session signs in here, and passes to its runtime after the replay.
+	signIns := map[uint64]*releaseStartupSignIn{}
+	defer func() {
+		for _, signIn := range signIns {
+			returnErr = errors.Join(returnErr, signIn.close())
+		}
+	}()
+	var replayLocal bool
+	var replayLocalNoID uint64
+	if err := startupStage("API sign-in", func(attempt context.Context) error {
+		var err error
+		replayLocal, replayLocalNoID, err = signInReleaseStartupOrigins(ctx, attempt, cfg, origins, activationInputs, signIns)
+		return err
+	}); err != nil {
+		return fmt.Errorf("release V2 api sign-in startup: %w", err)
+	}
+	if replayLocal {
+		// An origin's sign-in needs the operator: the replay admits local
+		// bytes, and that operator's runtime latches as before.
+		releaseDiagnostic(ctx, "startup", "startup_replay_local", 0, false, 0, releaseDiagnosticFacts{operatorId: replayLocalNoID, operatorKnown: true, cause: releaseDiagnosticHardError})
+	}
 	var disk *releaseEvidenceV2DiskState
 	defer func() {
 		cancel()
@@ -1121,13 +1222,21 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		if err != nil {
 			return fmt.Errorf("release V2 disk startup: %w", err)
 		}
-		runtimeV2, err = newReleaseRuntimeV2(attempt, cfg, chain, native, hotkey, activationInputs, serverKeys, origins, disk)
+		runtimeV2, err = newReleaseRuntimeV2(withReleaseStartupLocalReplay(attempt, replayLocal), cfg, chain, native, hotkey, activationInputs, serverKeys, origins, disk)
 		if err != nil {
 			return errors.Join(err, disk.close())
 		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("release V2 semantic startup: %w", err)
+	}
+	// Each session passes to its runtime. The startup's identities keep
+	// serving every startup read, through "native retained owner"; the
+	// runtimes' replace them when the workers start.
+	for noID, signIn := range signIns {
+		if state := disk.states[noID]; state != nil {
+			state.startupSignIn = signIn
+		}
 	}
 	if err := verified.flush(); err != nil {
 		fmt.Fprintf(os.Stderr, "validator: startup verified progress record not written: %v\n", err)
@@ -1213,6 +1322,20 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 	if err != nil {
 		return fmt.Errorf("settlement v2 ledger audit startup: %w", err)
 	}
+	// The workers start now. A runtime whose session is already admitted
+	// (outside production) takes over from the startup's identity at once; a
+	// production runtime does when owner.run admits its session.
+	for _, runtime := range runtimes {
+		if runtime.authentication != nil {
+			continue
+		}
+		if runtime.removeStartupIdentity != nil {
+			runtime.removeStartupIdentity()
+		}
+		if err := runtime.apiIdentity.install(); err != nil {
+			return err
+		}
+	}
 	workersOwnResources = true
 	// Children earlier processes left go to a slow background sweep that
 	// starts after startup and never blocks steering. It ends with this run.
@@ -1240,6 +1363,7 @@ func runReleaseWithStartupAndProgressV2(ctx context.Context, configPath string, 
 		},
 		running: func() {
 			releaseDiagnostic(ctx, "runtime", "runtime_active", 0, false, 0)
+			progress.observeStartupComplete()
 		},
 		trailReady: trailReady,
 	})

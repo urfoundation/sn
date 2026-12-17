@@ -15,11 +15,11 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/urnetwork/connect/durablevolume"
+	"golang.org/x/sys/unix"
 )
 
 // Explicit completion and cancellation accompany every success-only barrier.
@@ -108,7 +108,7 @@ func monitorTestStarterRefusesMalformedFixture(t *testing.T, start func(*monitor
 	const returned = "fixture starter returned after malformed generation"
 	if os.Getenv(childKey) == t.Name() {
 		fixture := newMonitorServicesFixture(t, "alpha")
-		if err := syscall.Setxattr(fixture.directory, durablevolume.RootGenerationAttribute, []byte{1}, 1); err != nil {
+		if err := unix.Setxattr(fixture.directory, durablevolume.RootGenerationAttribute, []byte{1}, unix.XATTR_CREATE); err != nil {
 			t.Fatal("malformed generation control could not be installed", err)
 		}
 		start(fixture)

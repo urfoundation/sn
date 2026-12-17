@@ -77,3 +77,13 @@ releases are live.
 
 The rule is written in
 [`protocol/fleet_late_binding_epoch8.go`](../../protocol/fleet_late_binding_epoch8.go).
+
+## Update, December 7
+
+The validator release that carries the window went live at block 9,617,575, on
+November 30 at 05:02, later than we planned. So a device bound in the window
+kept its epoch 8 pool share for its work before that block, and its fleet's
+head score counts from that block on: this replaces the "Provider pool" item
+above. Epoch 8's payout applies it. The
+[notice of December 7](2026-12-07-epoch-8-late-binding-release.md) has the
+details.
