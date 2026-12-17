@@ -13,6 +13,8 @@ import (
 	"errors"
 
 	"github.com/vedhavyas/go-subkey/v2/sr25519"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 const (
@@ -188,7 +190,7 @@ func (self ValidatorEvidenceActivation) SignVPK(privateKey ed25519.PrivateKey) (
 // Possession alone does not authenticate a candidate-selected chain or prefix.
 func (self ValidatorEvidenceActivation) VerifyVPK(signature []byte) bool {
 	digest, err := self.Digest()
-	return err == nil && ed25519.Verify(ed25519.PublicKey(self.VPK[:]), digest[:], signature)
+	return err == nil && connectprotocol.VerifyEd25519(self.VPK[:], digest[:], signature)
 }
 
 // Uses the same real native signature scheme as later evidence headers.

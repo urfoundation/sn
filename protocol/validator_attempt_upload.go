@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 const (
@@ -140,7 +142,7 @@ func VerifyValidatorAttemptUploadHeader(header string) (ValidatorAttemptUploadIn
 		return zero, err
 	}
 	digest := sha256.Sum256(envelope[:ValidatorAttemptUploadPayloadSize])
-	if !ed25519.Verify(ed25519.PublicKey(intent.VPK[:]), digest[:], envelope[ValidatorAttemptUploadPayloadSize:]) {
+	if !connectprotocol.VerifyEd25519(intent.VPK[:], digest[:], envelope[ValidatorAttemptUploadPayloadSize:]) {
 		return zero, errors.New("validator upload VPK consent is invalid")
 	}
 	return intent, nil
