@@ -164,7 +164,7 @@ func TestProductionRuntime500RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 			want := ""
 			switch fault {
 			case "next-spec":
-				fixture.successorVersion["specVersion"], want = 509, "not a successor"
+				fixture.successorVersion["specVersion"], want = 510, "not a successor"
 			case "transaction-version-2":
 				fixture.successorVersion["transactionVersion"], want = 2, "not a successor"
 			case "transaction-version-4":
