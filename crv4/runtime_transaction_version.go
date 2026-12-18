@@ -78,6 +78,10 @@ import "slices"
 // call, event and storage item of runtime508; its metadata adds items and
 // changes only the unconsumed PoolLiquidityTaxed event.
 // Pinned in runtime509_metadata_test.go.
+// Runtime600 (subtensor tag v600, proposed 2026-12-18) is runtime509 with only
+// the spec version raised: transaction version 3 and every consumed call,
+// event, storage item and signed extension unchanged.
+// Pinned in runtime600_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -97,6 +101,7 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 507, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 600, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the

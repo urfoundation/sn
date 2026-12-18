@@ -170,7 +170,7 @@ func TestRuntime509NeighboursAreRefused(t *testing.T) {
 		want    string
 	}{
 		{name: "spec510", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 510, TransactionVersion: 3, StateVersion: 1}, api: 5, want: "not a successor"},
-		{name: "spec508api5", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1}, api: 5, want: "version5 requires the reviewed node-subtensor/509/3/1 tuple"},
+		{name: "spec508api5", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1}, api: 5, want: "version5 requires the reviewed node-subtensor/509/3/1 or node-subtensor/600/3/1 tuple"},
 		{name: "transaction2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 2, StateVersion: 1}, api: 5, want: "not a successor"},
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 2}, api: 5, want: "not a successor"},
 		{name: "api4", version: runtime509TestIdentity, api: 4, want: "is not an admitted successor"},
