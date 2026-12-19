@@ -15,6 +15,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/holiman/uint256 v1.3.2
 	github.com/jackc/pgx/v5 v5.10.0
+	github.com/kilic/bls12-381 v0.1.0
 	github.com/klauspost/compress v1.20.5
 	github.com/mr-tron/base58 v1.3.1
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20261124131029-91a58be5f96f
@@ -204,6 +205,11 @@ require (
 	lukechampine.com/blake3 v1.5.3 // indirect
 	src.agwa.name/tlshacks v0.0.4 // indirect
 )
+
+// kilic/bls12-381 is for tests only, the second implementation the timelock and
+// the draw are compared with. It names this x/sys of 2020, far below the one
+// selected; without it the module graph loads offline as it did before.
+exclude golang.org/x/sys v0.0.0-20201101102859-da207088b7d1
 
 // The sibling Connect checkout supplies original contract creation custody to
 // both main modules. Go ignores dependency replacements, so SN declares this
