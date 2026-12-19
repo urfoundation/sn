@@ -59,6 +59,7 @@ two-endpoint comparison in the opposite direction.
 | `keccak.py` | Keccak-256 (original padding, not SHA3-256); validated against known vectors |
 | `ecrec.py` | secp256k1 ECDSA public-key recovery and Ethereum address derivation |
 | `xxh.py` | xxHash64 / `twox128` for building Substrate storage keys |
+| `crypto_parity_test.py` | the three files above against go-ethereum's and pierrec's answers (`crypto_parity_vectors.json`); `go test ./tools/parityvectors` runs it |
 | `decode.py` | event-topic table and log decoder, built from `evm/abi/*.json` |
 | `txcheck.py` | the 41 transactions and 16 claims cited by FINAL.md |
 | `verify_all.py` | stage 1 |

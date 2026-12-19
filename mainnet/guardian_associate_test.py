@@ -11,6 +11,7 @@ CheckMetadataHash's digest exactly as on the device.
 
 import asyncio
 import hashlib
+import json
 import os
 import secrets
 import sys
@@ -71,6 +72,51 @@ class Unit(unittest.TestCase):
                       ["--vault", "0x1234"], ["--genesis", "0x12"]):
             with self.assertRaises(SystemExit):
                 ga.parse(base + extra)
+
+
+class Parity(unittest.TestCase):
+    """The encodings against the vectors of testdata/guardian_associate_vectors.json.
+
+    go-subkey, gsrpc's SCALE codec, golang.org/x/crypto and pierrec's xxhash give the answers;
+    tools/parityvectors writes the file and says what each kind holds.
+    """
+
+    def of_kind(self, kind, at_least):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "guardian_associate_vectors.json")
+        with open(path, encoding="utf-8") as file:
+            vectors = [vector for vector in json.load(file) if vector["kind"] == kind]
+        self.assertGreaterEqual(len(vectors), at_least, kind)
+        return vectors
+
+    def test_storage_keys(self):
+        for vector in self.of_kind("valuekey", 7):
+            self.assertEqual(ga.value_key(*vector["in"]), "0x" + vector["out"][0])
+        for vector in self.of_kind("mapkey", 50):
+            pallet, item, account, hasher = vector["in"]
+            self.assertEqual(ga.map_key(pallet, item, bytes.fromhex(account), hasher), "0x" + vector["out"][0])
+
+    def test_swap_commitments(self):
+        for vector in self.of_kind("swap", 14):
+            self.assertEqual(ga.legacy_swap_hash(bytes.fromhex(vector["in"][0])).hex(), vector["out"][0])
+        for vector in self.of_kind("swapv2", 28):
+            account, import_policies = vector["in"]
+            self.assertEqual(ga.v2_swap_hash(bytes.fromhex(account), import_policies == "true").hex(), vector["out"][0])
+
+    def test_compact_lengths(self):
+        for vector in self.of_kind("compact", 10):
+            raw = bytes.fromhex(vector["in"][0])
+            if vector["out"][0] == "refused":
+                with self.assertRaises(ValueError):
+                    ga.compact_length(raw)
+            else:
+                self.assertEqual(ga.compact_length(raw), int(vector["out"][0]))
+
+    def test_addresses(self):
+        for vector in self.of_kind("ss58", 14):
+            account, address = bytes.fromhex(vector["in"][0]), vector["out"][0]
+            self.assertEqual(ga.ss58(account), address)
+            if account != bytes(32):
+                self.assertEqual(ga.account_bytes(address, "x"), account)
 
 
 class SoftLedger:
