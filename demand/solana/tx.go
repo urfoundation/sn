@@ -197,12 +197,17 @@ func (r *reader) take(n int) []byte {
 }
 
 // compactU16 reads Solana's shortvec: 7 bits per byte, little-endian, at most
-// three bytes.
+// three bytes, in the shortest form only. A last byte of zero after the first
+// would write the same value again in a longer form, which Solana refuses.
 func (r *reader) compactU16() int {
 	value := 0
 	for shift := 0; shift < 21; shift += 7 {
 		b := r.take(1)
 		if b == nil {
+			return 0
+		}
+		if 0 < shift && b[0] == 0 {
+			r.err = errors.New("solana: compact-u16 not in its shortest form")
 			return 0
 		}
 		value |= int(b[0]&0x7f) << shift
