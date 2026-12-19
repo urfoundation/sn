@@ -162,16 +162,13 @@ func TestCompactU16MatchesSolanaBinary(t *testing.T) {
 		}
 	}
 	// every encoding of up to two bytes, and of three with each edge at the end
-	// or cut short. One difference is known and left out: a last byte of zero
-	// is a second encoding of a smaller length, which Solana refuses and the
-	// reader here takes (reported 2026-12-18).
+	// or cut short. A last byte of zero, a second encoding of a smaller length,
+	// is compared too: Solana refuses it, and so does the reader since
+	// fix/solana-compact-u16-1219 (reported 2026-12-18).
 	check := func(encoded []byte) {
 		want, size, wantErr := binary.DecodeCompactU16(encoded)
 		r := &reader{b: encoded}
 		got := r.compactU16()
-		if 1 < r.i && encoded[r.i-1] == 0 {
-			return
-		}
 		if (r.err == nil) != (wantErr == nil) || r.err == nil && (got != want || r.i != size) {
 			t.Fatalf("%x decodes to %d in %d bytes, %v; solana binary %d in %d, %v", encoded, got, r.i, r.err, want, size, wantErr)
 		}
