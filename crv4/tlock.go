@@ -204,6 +204,11 @@ func Decrypt(ciphertext, signature []byte) ([]byte, error) {
 		return nil, fmt.Errorf("crv4: unsupported cipher suite %q", ct.cipherSuite)
 	}
 
+	// SetBytes reads only as many bytes as the point needs and also takes the
+	// uncompressed form, so the one accepted length is checked here.
+	if len(signature) != bls12381.SizeOfG1AffineCompressed {
+		return nil, fmt.Errorf("crv4: signature has %d bytes, want %d", len(signature), bls12381.SizeOfG1AffineCompressed)
+	}
 	var sig bls12381.G1Affine
 	if _, err := sig.SetBytes(signature); err != nil {
 		return nil, fmt.Errorf("crv4: bad signature point: %w", err)
