@@ -288,14 +288,15 @@ func TestSnSetWalletSignsChallengeWithSeedFile(t *testing.T) {
 	if len(api.challengeRequests) != 1 || len(api.walletRequests) != 1 {
 		t.Fatalf("requests: %d challenge, %d wallet", len(api.challengeRequests), len(api.walletRequests))
 	}
-	// the challenge request is the ur.io bridge's: TAO, purpose connect,
-	// pinned to the coldkey, on the public route without the jwt
+	// the challenge request is the apps': TAO, purpose connect, pinned to the
+	// coldkey, with the network jwt the set uses, which the server issues the
+	// challenge to (a challenge asked for without it sets no wallet)
 	challenge := api.challengeRequests[0]
 	if stringField(t, challenge, "blockchain") != "TAO" || stringField(t, challenge, "purpose") != "connect" || stringField(t, challenge, "wallet_address") != testAliceAddress {
 		t.Fatalf("challenge request %v", challenge)
 	}
-	if api.challengeAuth[0] != "" {
-		t.Fatalf("challenge request carried Authorization %q", api.challengeAuth[0])
+	if api.challengeAuth[0] != "Bearer "+networkJwt {
+		t.Fatalf("challenge request carried Authorization %q, want the network jwt", api.challengeAuth[0])
 	}
 	// the set carries the address, the exact message and the signature over it,
 	// under the explicitly selected legacy network jwt
@@ -434,10 +435,13 @@ func TestSnSetWalletUnsignedFallbackExplainsMain(t *testing.T) {
 }
 
 func TestSnPrintWalletChallenge(t *testing.T) {
+	networkJwt := financialTestJwt(t, "", "legacy-network")
+	setTestNetworkJwt(t, networkJwt)
+	legacy := snCredentialSelection{legacyNetwork: true}
 	api := newFakeSnApi(t)
 	ctx, clientStrategy := testClientStrategy(t)
 	var out bytes.Buffer
-	if err := snPrintWalletChallenge(ctx, clientStrategy, api.server.URL, testAliceAddress, &out); err != nil {
+	if err := snPrintWalletChallenge(ctx, clientStrategy, api.server.URL, testAliceAddress, legacy, &out); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
@@ -459,9 +463,13 @@ func TestSnPrintWalletChallenge(t *testing.T) {
 	if len(api.challengeRequests) != 1 || stringField(t, api.challengeRequests[0], "wallet_address") != testAliceAddress {
 		t.Fatalf("challenge requests %v", api.challengeRequests)
 	}
+	// issued to the network whose jwt the printed command's set uses
+	if api.challengeAuth[0] != "Bearer "+networkJwt {
+		t.Fatalf("challenge request carried Authorization %q, want the network jwt", api.challengeAuth[0])
+	}
 
 	// an invalid address never reaches the api
-	if err := snPrintWalletChallenge(ctx, clientStrategy, api.server.URL, "not-an-address", &out); err == nil {
+	if err := snPrintWalletChallenge(ctx, clientStrategy, api.server.URL, "not-an-address", legacy, &out); err == nil {
 		t.Fatalf("invalid address accepted")
 	}
 	if len(api.challengeRequests) != 1 {
