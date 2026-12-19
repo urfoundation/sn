@@ -203,6 +203,35 @@ func TestDecryptRejectsMalformed(t *testing.T) {
 	}
 }
 
+// A round signature is exactly 48 compressed bytes. The point decoder stops
+// after the bytes it needs, so a longer input used to open the ciphertext.
+func TestDecryptRejectsSignatureOfAnotherLength(t *testing.T) {
+	sig := round1000Sig(t)
+	ct, err := Encrypt([]byte("secret"), 1000)
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	if _, err := Decrypt(ct, sig); err != nil {
+		t.Fatalf("Decrypt with the 48-byte signature: %v", err)
+	}
+	var point bls12381.G1Affine
+	if _, err := point.SetBytes(sig); err != nil {
+		t.Fatalf("SetBytes: %v", err)
+	}
+	uncompressed := point.RawBytes()
+	for _, changed := range [][]byte{
+		nil,
+		sig[:47],
+		append(bytes.Clone(sig), 0x00),
+		append(bytes.Clone(sig), sig...),
+		uncompressed[:],
+	} {
+		if pt, err := Decrypt(ct, changed); err == nil {
+			t.Errorf("a %d-byte signature %x opened the ciphertext to %q", len(changed), changed, pt)
+		}
+	}
+}
+
 func TestRoundIdentity(t *testing.T) {
 	// sha256 of 8 big-endian bytes 0x00000000000003e8 (1000). Value pinned
 	// from the tle test vector inputs.
