@@ -72,25 +72,24 @@ func subkeyDecode(address string) (key [32]byte, prefix uint16, ok bool) {
 	return [32]byte(data), prefix, true
 }
 
-// The one place where the decoders here are known to differ: a two-byte prefix
-// whose lead byte is outside 64..=127, which Substrate and go-subkey refuse and
-// Decode reads with the top two bits dropped. Reported 2026-12-18; delete this
-// when Decode refuses it.
-func knownSs58Difference(address string) bool {
-	raw, err := base58.Decode(address)
-	return err == nil && len(raw) == 36 && (raw[0] < 64 || 127 < raw[0])
+// What an address must decode to: go-subkey's answer, except that a prefix
+// below 64 written in two bytes is refused. Substrate and go-subkey read that
+// second spelling; Decode takes one address for an account and network.
+func wantSs58Decode(address string) (key [32]byte, prefix uint16, ok bool) {
+	key, prefix, ok = subkeyDecode(address)
+	if raw, err := base58.Decode(address); ok && err == nil && len(raw) == 36 && prefix < 64 {
+		return [32]byte{}, 0, false
+	}
+	return key, prefix, ok
 }
 
 func requireSs58DecodeParity(t *testing.T, address string) (accepted bool) {
 	t.Helper()
-	key, prefix, ok := subkeyDecode(address)
-	if knownSs58Difference(address) {
-		return false
-	}
+	key, prefix, ok := wantSs58Decode(address)
 	for _, implementation := range ss58Implementations {
 		gotKey, gotPrefix, err := implementation.decode(address)
 		if (err == nil) != ok || ok && (gotKey != key || gotPrefix != prefix) {
-			t.Fatalf("%s: %q decodes to %x prefix %d, %v; go-subkey %x prefix %d, accepted %t",
+			t.Fatalf("%s: %q decodes to %x prefix %d, %v; want %x prefix %d, accepted %t",
 				implementation.name, address, gotKey, gotPrefix, err, key, prefix, ok)
 		}
 	}
@@ -204,23 +203,27 @@ type addressVector struct {
 	Kind string   `json:"kind"`
 	In   []string `json:"in"`
 	Out  []string `json:"out"`
+	Note string   `json:"note,omitempty"`
 }
 
 // Writes testdata/address_vectors.json: go-subkey's addresses and mr-tron's
 // base58, for the implementations in other languages and repositories. The
 // kinds are ss58 (key, prefix to address), ss58decode (address to key and
 // prefix), base58 (bytes to text) and base58decode; bytes are hex, and
-// "refused" is the answer to a malformed input.
+// "refused" is the answer to a malformed input. Where the vetted answer is not
+// the one wanted, a note says so.
 func TestAddressVectorsAreTheVettedAnswers(t *testing.T) {
 	// a fixed seed: the file must come out the same on every run
 	source := rand.NewChaCha8([32]byte([]byte("urnetwork address vectors, v1   ")))
 	vectors := []addressVector{}
 	decode := func(address string) {
-		out := []string{"refused"}
-		if key, prefix, ok := subkeyDecode(address); ok {
-			out = []string{hex.EncodeToString(key[:]), fmt.Sprint(prefix)}
+		vector := addressVector{Kind: "ss58decode", In: []string{address}, Out: []string{"refused"}}
+		if key, prefix, ok := wantSs58Decode(address); ok {
+			vector.Out = []string{hex.EncodeToString(key[:]), fmt.Sprint(prefix)}
+		} else if _, prefix, ok := subkeyDecode(address); ok {
+			vector.Note = fmt.Sprintf("go-subkey and Substrate accept this two-byte spelling of prefix %d", prefix)
 		}
-		vectors = append(vectors, addressVector{Kind: "ss58decode", In: []string{address}, Out: out})
+		vectors = append(vectors, vector)
 	}
 	for _, prefix := range []uint16{0, 1, 2, 42, 42, 42, 42, 42, 63, 64, 65, 66, 67, 252, 255, 256, 1284, 5234, 16320, 16383} {
 		var key [32]byte
@@ -244,6 +247,15 @@ func TestAddressVectorsAreTheVettedAnswers(t *testing.T) {
 		payload := make([]byte, shape[0])
 		source.Read(payload)
 		payload[0] = byte(shape[1])
+		sum := checksum(payload)
+		decode(base58.Encode(append(payload, sum[:2]...)))
+	}
+	// the second spellings of one account (the Substrate development key
+	// alice) on the Bittensor network: prefix 42 in two bytes, then under each
+	// lead byte that differs in the top two bits
+	alice, _, _ := subkeyDecode("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY")
+	for _, lead := range []byte{0x4a, 0x0a, 0x8a, 0xca} {
+		payload := append([]byte{lead, 0x80}, alice[:]...)
 		sum := checksum(payload)
 		decode(base58.Encode(append(payload, sum[:2]...)))
 	}
