@@ -17,8 +17,10 @@ import (
 
 const imageAggregateSchema = "urnetwork-mainnet-image-aggregate-v1"
 
-// External file pins authenticate the original parent and exactly two typed
-// supplements. All artifact paths stay relative to their own receipt directory.
+// External file pins authenticate the original parent and exactly one package
+// supplement, which covers all seven images (the scratch competition worker
+// image and its supplement left the release on 2026-12-21). All artifact paths
+// stay relative to their own receipt directory.
 type imageAggregateConfig struct {
 	Schema            string    `json:"schema"`
 	CandidateManifest toolPin   `json:"candidate_manifest"`
@@ -75,14 +77,13 @@ type imageAggregateSupplement struct {
 	input     imageAggregateInput
 	raw       []byte
 	artifacts []buildArtifact
-	scratch   *imageBuildReceipt
 	packages  *packageImageReceipt
 }
 
 // Refuse aliases and output overlap before creating even an attempted result.
 func (self imageAggregateConfig) validate() error {
-	if self.Schema != imageAggregateSchema || len(self.Supplements) != 2 || !filepath.IsAbs(self.Output) || filepath.Clean(self.Output) != self.Output {
-		return errors.New("aggregate requires a canonical output and exactly two supplements")
+	if self.Schema != imageAggregateSchema || len(self.Supplements) != 1 || !filepath.IsAbs(self.Output) || filepath.Clean(self.Output) != self.Output {
+		return errors.New("aggregate requires a canonical output and exactly one supplement")
 	}
 	if err := physicalImagePath(filepath.Dir(self.Output)); err != nil {
 		return err
@@ -204,8 +205,7 @@ func verifyAggregateParent(directory string, parent buildManifest) error {
 			}
 		}
 	}
-	_, err = verifyImageInputs(directory, parent)
-	return err
+	return verifyImageInputs(directory, parent)
 }
 
 // File and domain-separated content pins are independent; accepting a new file
@@ -230,20 +230,6 @@ func readAggregateSupplement(pin toolPin, parentPin toolPin, parent buildManifes
 	}
 	var candidate, parentHash, parentContent, content string
 	switch identity.Schema {
-	case imageBuildSchema:
-		var receipt imageBuildReceipt
-		if err := decodeImageJson(raw, &receipt, true); err != nil {
-			return result, err
-		}
-		content = receipt.ContentHash
-		if err := sealImageReceipt(&receipt); err != nil {
-			return result, err
-		}
-		if content != receipt.ContentHash {
-			return result, errors.New("aggregate scratch content seal differs")
-		}
-		candidate, parentHash, parentContent = receipt.CandidateId, receipt.ParentManifestSha256, receipt.ParentContentHash
-		result.scratch, result.artifacts = &receipt, receipt.Artifacts
 	case packageImageSchema:
 		var receipt packageImageReceipt
 		if err := decodeImageJson(raw, &receipt, true); err != nil {
@@ -326,16 +312,6 @@ func verifyAggregateImageEvidence(directory, name string, artifacts []buildArtif
 	return nil
 }
 
-// Replay scratch verification against the parent's binary rather than trusting
-// the receipt's stored true flags, hash labels, or another candidate's image.
-func verifyAggregateScratch(directory string, receipt imageBuildReceipt, binary buildArtifact) (scratchReadback, error) {
-	actual, err := inspectScratchImage(filepath.Join(directory, "images/competitionworker.oci.tar"), binary)
-	if err == nil && !reflect.DeepEqual(actual, receipt.Image) {
-		err = errors.New("aggregate scratch OCI readback differs from receipt")
-	}
-	return actual, err
-}
-
 // Replayed package readback verifies the complete rootfs and every layer using
 // the authenticated retained base and exact parent's package lock and binary.
 func verifyAggregatePackage(directory string, receipt packageReadback, binary buildArtifact, base packageBase, packages []imagePackage) (packageReadback, error) {
@@ -358,43 +334,26 @@ func verifyAggregateSupplement(ctx context.Context, supplement imageAggregateSup
 	if err != nil {
 		return nil, err
 	}
-	var config imageBuildConfig
-	var base packageBase
-	var parentHash string
-	if supplement.scratch != nil {
-		parentHash = supplement.scratch.ParentManifestSha256
-		if err := decodeImageJson(raw, &config, true); err != nil {
-			return nil, err
-		}
-		if config.Schema != imageBuildSchema || digestImageBytes(raw) != supplement.scratch.ConfigSha256 {
-			return nil, errors.New("aggregate scratch config differs")
-		}
-	} else {
-		parentHash = supplement.packages.ParentManifestSha256
-		var packageConfig packageImageConfig
-		if err := decodeImageJson(raw, &packageConfig, true); err != nil {
-			return nil, err
-		}
-		if packageConfig.Schema != packageImageSchema || digestImageBytes(raw) != supplement.packages.ConfigSha256 {
-			return nil, errors.New("aggregate package config differs")
-		}
-		config = imageBuildConfig{Schema: imageBuildSchema, CandidateManifest: packageConfig.CandidateManifest, Output: packageConfig.Output, Buildx: packageConfig.Buildx, DockerSocket: packageConfig.DockerSocket}
-		base, err = readPackageBase(filepath.Join(directory, "inputs/base"), packageBaseDigest)
-		if err != nil {
-			return nil, err
-		}
-		if !reflect.DeepEqual(base, supplement.packages.Base) {
-			return nil, errors.New("aggregate retained base differs from receipt")
-		}
+	var packageConfig packageImageConfig
+	if err := decodeImageJson(raw, &packageConfig, true); err != nil {
+		return nil, err
 	}
-	if config.CandidateManifest.Sha256 != parentHash {
+	if packageConfig.Schema != packageImageSchema || digestImageBytes(raw) != supplement.packages.ConfigSha256 {
+		return nil, errors.New("aggregate package config differs")
+	}
+	config := imageBuildConfig{CandidateManifest: packageConfig.CandidateManifest, Output: packageConfig.Output, Buildx: packageConfig.Buildx, DockerSocket: packageConfig.DockerSocket}
+	base, err := readPackageBase(filepath.Join(directory, "inputs/base"), packageBaseDigest)
+	if err != nil {
+		return nil, err
+	}
+	if !reflect.DeepEqual(base, supplement.packages.Base) {
+		return nil, errors.New("aggregate retained base differs from receipt")
+	}
+	if config.CandidateManifest.Sha256 != supplement.packages.ParentManifestSha256 {
 		return nil, errors.New("aggregate supplement config parent differs")
 	}
 	images := []imageAggregateImage{}
 	for _, image := range parent.Images {
-		if (image.Id == scratchImageId) != (supplement.scratch != nil) {
-			continue
-		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -411,68 +370,59 @@ func verifyAggregateSupplement(ctx context.Context, supplement imageAggregateSup
 			}
 		}
 		result := imageAggregateImage{Id: image.Id, SupplementSha256: supplement.input.File.Sha256, Binary: binary, DockerfileSha256: image.DockerfileSha256, Archive: archive, ContainerBinary: image.ContainerBinary}
-		arguments := scratchImageArguments(parent.SourceDateEpoch)
-		if supplement.scratch != nil {
-			actual, err := verifyAggregateScratch(directory, *supplement.scratch, binary)
-			if err != nil {
-				return nil, err
-			}
-			result.PlatformDigest, result.ConfigDigest = actual.PlatformDigest, actual.ConfigDigest
-		} else {
-			packages, err := serviceImagePackages(lock, name)
-			if err != nil {
-				return nil, err
-			}
-			original, err := readAggregateArtifact(parentDirectory, "contexts/"+name+"/Dockerfile", parent.Artifacts, 64*1024)
-			if err != nil {
-				return nil, err
-			}
-			localized, err := localizePackageRecipe(original, packageRecipeDigests()[name], lock.BaseImage, packages, lock.Snapshot)
-			if err != nil {
-				return nil, err
-			}
-			raw, err := read("contexts/"+name+"/Dockerfile", 64*1024)
-			if err != nil {
-				return nil, err
-			}
-			if string(raw) != string(localized) {
-				return nil, errors.New("aggregate localized recipe differs")
-			}
-			for _, p := range packages {
-				path := "contexts/" + name + "/packages/" + p.Id + ".deb"
-				found := false
-				for _, artifact := range supplement.artifacts {
-					if artifact.Path == path && artifact.Sha256 == "sha256:"+p.Sha256 && artifact.Bytes == p.Size {
-						found = true
-					}
-				}
-				if !found {
-					return nil, fmt.Errorf("aggregate package payload differs: %s", p.Id)
+		packages, err := serviceImagePackages(lock, name)
+		if err != nil {
+			return nil, err
+		}
+		original, err := readAggregateArtifact(parentDirectory, "contexts/"+name+"/Dockerfile", parent.Artifacts, 64*1024)
+		if err != nil {
+			return nil, err
+		}
+		localized, err := localizePackageRecipe(original, packageRecipeDigests()[name], lock.BaseImage, packages, lock.Snapshot)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := read("contexts/"+name+"/Dockerfile", 64*1024)
+		if err != nil {
+			return nil, err
+		}
+		if string(raw) != string(localized) {
+			return nil, errors.New("aggregate localized recipe differs")
+		}
+		for _, p := range packages {
+			path := "contexts/" + name + "/packages/" + p.Id + ".deb"
+			found := false
+			for _, artifact := range supplement.artifacts {
+				if artifact.Path == path && artifact.Sha256 == "sha256:"+p.Sha256 && artifact.Bytes == p.Size {
+					found = true
 				}
 			}
-			var recorded packageReadback
-			for _, candidate := range supplement.packages.Images {
-				if candidate.Id == image.Id {
-					recorded = candidate
-				}
+			if !found {
+				return nil, fmt.Errorf("aggregate package payload differs: %s", p.Id)
 			}
-			actual, err := verifyAggregatePackage(directory, recorded, binary, base, packages)
-			if err != nil {
-				return nil, err
+		}
+		var recorded packageReadback
+		for _, candidate := range supplement.packages.Images {
+			if candidate.Id == image.Id {
+				recorded = candidate
 			}
-			result.PlatformDigest, result.ConfigDigest = actual.PlatformDigest, actual.ConfigDigest
-			arguments = packageImageArguments(name, parent.SourceDateEpoch, filepath.Join(config.Output, "inputs/base"), base.Platform.Digest)
-			raw, err = read("images/"+name+".readback.json", 1024*1024)
-			if err != nil {
-				return nil, err
-			}
-			var retained packageReadback
-			if err := decodeImageJson(raw, &retained, true); err != nil {
-				return nil, err
-			}
-			if !reflect.DeepEqual(retained, actual) {
-				return nil, errors.New("aggregate retained package readback differs")
-			}
+		}
+		actual, err := verifyAggregatePackage(directory, recorded, binary, base, packages)
+		if err != nil {
+			return nil, err
+		}
+		result.PlatformDigest, result.ConfigDigest = actual.PlatformDigest, actual.ConfigDigest
+		arguments := packageImageArguments(name, parent.SourceDateEpoch, filepath.Join(config.Output, "inputs/base"), base.Platform.Digest)
+		raw, err = read("images/"+name+".readback.json", 1024*1024)
+		if err != nil {
+			return nil, err
+		}
+		var retained packageReadback
+		if err := decodeImageJson(raw, &retained, true); err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(retained, actual) {
+			return nil, errors.New("aggregate retained package readback differs")
 		}
 		if err := verifyAggregateImageEvidence(directory, name, supplement.artifacts, config, arguments, result.PlatformDigest, result.ConfigDigest); err != nil {
 			return nil, err
@@ -485,31 +435,23 @@ func verifyAggregateSupplement(ctx context.Context, supplement imageAggregateSup
 
 // Exact census and explicit false authority are mandatory even at seal time.
 func sealImageAggregate(receipt *imageAggregateReceipt) error {
-	if receipt.Schema != imageAggregateSchema || receipt.CandidateId == "" || receipt.Platform != "linux/amd64" || !receipt.SourceToImageVerified || receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || len(receipt.MissingImages) != 0 || len(receipt.Images) != 8 || len(receipt.Supplements) != 2 {
-		return errors.New("aggregate census or authority differs")
-	}
-	schemas := map[string]string{}
-	for _, input := range receipt.Supplements {
-		if input.Schema != imageBuildSchema && input.Schema != packageImageSchema || schemas[input.Schema] != "" || !imageDigestPattern.MatchString(input.File.Sha256) || !imageDigestPattern.MatchString(input.ContentHash) {
-			return errors.New("aggregate duplicate or invalid supplement")
-		}
-		schemas[input.Schema] = input.File.Sha256
-	}
 	wanted := map[string]bool{}
 	for _, role := range releaseRoles() {
 		if role.Image {
 			wanted[role.Id] = true
 		}
 	}
+	if receipt.Schema != imageAggregateSchema || receipt.CandidateId == "" || receipt.Platform != "linux/amd64" || !receipt.SourceToImageVerified || receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || len(receipt.MissingImages) != 0 || len(receipt.Images) != len(wanted) || len(receipt.Supplements) != 1 {
+		return errors.New("aggregate census or authority differs")
+	}
+	supplement := receipt.Supplements[0]
+	if supplement.Schema != packageImageSchema || !imageDigestPattern.MatchString(supplement.File.Sha256) || !imageDigestPattern.MatchString(supplement.ContentHash) {
+		return errors.New("aggregate duplicate or invalid supplement")
+	}
 	for _, image := range receipt.Images {
-		schema := packageImageSchema
 		name := strings.TrimPrefix(image.Id, "server-")
 		containerBinary := "/usr/local/sbin/bringyour-" + name
-		if image.Id == scratchImageId {
-			schema = imageBuildSchema
-			containerBinary = "/competitionworker"
-		}
-		if !wanted[image.Id] || image.SupplementSha256 != schemas[schema] || image.Binary.Id != image.Id || image.Binary.Kind != "binary" || image.Binary.Bytes <= 0 || image.Archive.Bytes <= 0 || !image.RootfsVerified || !image.SourceToImageVerified {
+		if !wanted[image.Id] || image.SupplementSha256 != supplement.File.Sha256 || image.Binary.Id != image.Id || image.Binary.Kind != "binary" || image.Binary.Bytes <= 0 || image.Archive.Bytes <= 0 || !image.RootfsVerified || !image.SourceToImageVerified {
 			return errors.New("aggregate image union or source binding differs")
 		}
 		if image.Binary.Path != "binaries/"+image.Id || image.Archive.Path != "images/"+name+".oci.tar" || image.Archive.Id != image.Archive.Path || image.Archive.Kind != "image-build-evidence" || image.ContainerBinary != containerBinary {
@@ -525,7 +467,7 @@ func sealImageAggregate(receipt *imageAggregateReceipt) error {
 	if receipt.Parent.Schema != buildSchema || !imageDigestPattern.MatchString(receipt.Parent.File.Sha256) || !imageDigestPattern.MatchString(receipt.Parent.ContentHash) || !imageDigestPattern.MatchString(receipt.ConfigSha256) {
 		return errors.New("aggregate parent/config pin differs")
 	}
-	joins := map[string]string{"inputs/config.json": receipt.ConfigSha256, "inputs/parent-manifest.json": receipt.Parent.File.Sha256, "inputs/package-image-receipt.json": schemas[packageImageSchema], "inputs/scratch-image-receipt.json": schemas[imageBuildSchema]}
+	joins := map[string]string{"inputs/config.json": receipt.ConfigSha256, "inputs/parent-manifest.json": receipt.Parent.File.Sha256, "inputs/package-image-receipt.json": supplement.File.Sha256}
 	if len(receipt.Artifacts) != len(joins) {
 		return errors.New("aggregate metadata artifact census differs")
 	}
@@ -622,11 +564,7 @@ func executeImageAggregate(ctx context.Context, config imageAggregateConfig, raw
 		receipt.Images = append(receipt.Images, images...)
 		receipt.Supplements = append(receipt.Supplements, supplement.input)
 		supplements = append(supplements, supplement)
-		name := "package-image-receipt.json"
-		if supplement.scratch != nil {
-			name = "scratch-image-receipt.json"
-		}
-		if err := writeBuildBytes(filepath.Join(config.Output, "inputs", name), supplement.raw); err != nil {
+		if err := writeBuildBytes(filepath.Join(config.Output, "inputs/package-image-receipt.json"), supplement.raw); err != nil {
 			return err
 		}
 	}

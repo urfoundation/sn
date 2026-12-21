@@ -1,5 +1,5 @@
 // Prepare every selected image from exact binary and source recipe bytes.
-// OCI construction uses a separate bounded scratch supplement; the prepared
+// OCI construction uses the separate bounded package supplement; the prepared
 // context manifest itself never claims image verification or reproducibility.
 package main
 
@@ -62,8 +62,8 @@ func copyBuildFile(source, target string, mode os.FileMode) (buildArtifact, erro
 	return actual, nil
 }
 
-// All eight contexts retain the production Dockerfile verbatim, and every
-// proposed local OCI build requests epoch rewriting, including scratch worker.
+// All seven contexts retain the production Dockerfile verbatim, and every
+// proposed local OCI build requests epoch rewriting.
 func prepareBuildImages(config buildConfig, binaries map[string]buildArtifact) ([]buildImage, []buildArtifact, error) {
 	images := []buildImage{}
 	artifacts := []buildArtifact{}
@@ -89,11 +89,7 @@ func prepareBuildImages(config buildConfig, binaries map[string]buildArtifact) (
 		}
 		recipe.Id, recipe.Kind, recipe.Path = "image-"+name+"-dockerfile", "image-input", filepath.ToSlash(filepath.Join(relative, "Dockerfile"))
 		artifacts = append(artifacts, recipe)
-		containerBinary := "/usr/local/sbin/bringyour-" + name
-		if name == "competitionworker" {
-			containerBinary = "/competitionworker"
-		}
-		images = append(images, buildImage{Id: role.Id, ContextPath: filepath.ToSlash(relative), BinarySha256: binary.Sha256, DockerfileSha256: recipe.Sha256, ContainerBinary: containerBinary, BuildArguments: []string{"buildx", "build", "--no-cache", "--platform", "linux/amd64", "--network=none", "--build-arg", "warp_env=mainnet-candidate", "--build-arg", "SOURCE_DATE_EPOCH=" + strconv.FormatInt(config.SourceDateEpoch, 10), "--provenance=mode=max", "--sbom=true", "--metadata-file", filepath.Join("images", name+".metadata.json"), "--output", "type=oci,dest=" + filepath.Join("images", name+".oci.tar") + ",rewrite-timestamp=true", filepath.ToSlash(relative)}})
+		images = append(images, buildImage{Id: role.Id, ContextPath: filepath.ToSlash(relative), BinarySha256: binary.Sha256, DockerfileSha256: recipe.Sha256, ContainerBinary: "/usr/local/sbin/bringyour-" + name, BuildArguments: []string{"buildx", "build", "--no-cache", "--platform", "linux/amd64", "--network=none", "--build-arg", "warp_env=mainnet-candidate", "--build-arg", "SOURCE_DATE_EPOCH=" + strconv.FormatInt(config.SourceDateEpoch, 10), "--provenance=mode=max", "--sbom=true", "--metadata-file", filepath.Join("images", name+".metadata.json"), "--output", "type=oci,dest=" + filepath.Join("images", name+".oci.tar") + ",rewrite-timestamp=true", filepath.ToSlash(relative)}})
 	}
 	return images, artifacts, nil
 }

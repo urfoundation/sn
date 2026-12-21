@@ -69,6 +69,9 @@ type buildRole struct {
 
 // All currently selected source commands survive composition, including monitors
 // and maintenance commands omitted by the historical seven-binary inventory.
+// The sim-latency competition ended on 2026-12-21: its worker image and its
+// competitiondbinit and competitionpatch commands left the release set. The
+// server keeps their source, and the api still serves the published results.
 func releaseRoles() []buildRole {
 	roles := []buildRole{
 		{Id: "sn-mainnet", Repository: "sn", Package: "./mainnet", Capabilities: []string{"mainnet-control", "root-service", "root-monitor", "operator-monitor", "owner-signing", "bootstrap-chain", "bootstrap-contracts", "activate-validators", "repair-validator"}},
@@ -76,8 +79,8 @@ func releaseRoles() []buildRole {
 		{Id: "sn-validator", Repository: "sn", Package: "./cli/validator", Capabilities: []string{"ur-validator"}},
 		{Id: "sn-snclaim", Repository: "sn", Package: "./cli/snclaim", Capabilities: []string{"claim-recovery"}},
 	}
-	for _, name := range []string{"api", "taskworker", "proxy", "connect", "alt", "gossip", "mcp", "competitionworker", "monitor", "strecovery", "competitiondbinit", "competitionpatch", "geolite2export"} {
-		roles = append(roles, buildRole{Id: "server-" + name, Repository: "server", Package: "./cli/" + name, Capabilities: []string{name}, Image: name != "monitor" && name != "strecovery" && name != "competitiondbinit" && name != "competitionpatch" && name != "geolite2export"})
+	for _, name := range []string{"api", "taskworker", "proxy", "connect", "alt", "gossip", "mcp", "monitor", "strecovery", "geolite2export"} {
+		roles = append(roles, buildRole{Id: "server-" + name, Repository: "server", Package: "./cli/" + name, Capabilities: []string{name}, Image: name != "monitor" && name != "strecovery" && name != "geolite2export"})
 	}
 	return roles
 }
@@ -374,14 +377,13 @@ func main() {
 	defer cancel()
 	flags := flag.NewFlagSet("mainnet-release-build", flag.ContinueOnError)
 	configPath := flags.String("config", "", "exact release build config")
-	imageConfigPath := flags.String("image-config", "", "offline scratch-image supplement config")
 	packageImageConfigPath := flags.String("package-image-config", "", "offline seven-service image supplement config")
 	aggregateImageConfigPath := flags.String("aggregate-image-config", "", "offline verification and aggregation of pinned image receipts")
 	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
 		os.Exit(2)
 	}
 	selected := 0
-	for _, path := range []string{*configPath, *imageConfigPath, *packageImageConfigPath, *aggregateImageConfigPath} {
+	for _, path := range []string{*configPath, *packageImageConfigPath, *aggregateImageConfigPath} {
 		if path != "" {
 			selected++
 		}
@@ -399,13 +401,6 @@ func main() {
 	if *packageImageConfigPath != "" {
 		if err := executePackageImageConfig(ctx, *packageImageConfigPath); err != nil {
 			fmt.Fprintln(os.Stderr, "release package image build:", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if *imageConfigPath != "" {
-		if err := executeImageConfig(ctx, *imageConfigPath); err != nil {
-			fmt.Fprintln(os.Stderr, "release image build:", err)
 			os.Exit(1)
 		}
 		return
