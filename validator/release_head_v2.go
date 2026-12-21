@@ -233,10 +233,11 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 	}
 	// The entire independently pinned binding census exists before any live
 	// batch. Every returned signed capture states the client's local key, its
-	// head's key or none for a signed absence, and the public current key read
+	// head's key or none without a served head, and the public current key read
 	// must agree with it.
 	for _, input := range draft.Inputs {
 		requests := keyRequestsKVs[input.NoID]
+		keylessReasonCounts := map[string]uint64{}
 		for start := 0; start < len(requests); start += protocol.MaxClientKeyObservationBatchClients {
 			end := min(start+protocol.MaxClientKeyObservationBatchClients, len(requests))
 			maximum := min(uint64(protocol.MaxClientKeyHistoryResponseBytes), (budget.limit-budget.used)/8)
@@ -257,7 +258,7 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 						return result, err
 					}
 					if current != local {
-						if capture.statement.absence != nil {
+						if capture.statement.keylessReason != "" {
 							return result, errors.New("compact live head operator-signed key absence differs from the independently read current key")
 						}
 						return result, errors.New("compact live head signed current key differs from its independently read local key")
@@ -265,8 +266,12 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 				}
 				binding.LocalClientKey = local
 				binding.ClientKeyObservationHash = capture.contentHash
+				if reason := capture.statement.keylessReason; reason != "" {
+					keylessReasonCounts[reason] += 1
+				}
 			}
 		}
+		reportReleaseClientKeylessV2(ctx, subnetEpoch, input.NoID, keylessReasonCounts)
 	}
 	fleets, bound, membersByUID, stale, current, err := releaseMeasurementBindingObservations(draft, providerKVs)
 	if err != nil {

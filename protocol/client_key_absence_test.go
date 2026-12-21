@@ -1,5 +1,5 @@
-// Client-key absence statements: the operator's request-bound signature that
-// it states no key for a client, and the batch member forms that carry them.
+// Client-key absence and unserved statements: the operator's request-bound
+// signatures for a client without a served history, and the batch member forms.
 package protocol
 
 import (
@@ -43,7 +43,12 @@ func newClientKeyAbsenceGoldenFields(t *testing.T) ClientKeyAbsenceObservation {
 // The signing digest, assembled here field by field from its definition with
 // crypto/sha256 only, not through Digest.
 func independentClientKeyAbsenceDigest(absence ClientKeyAbsenceObservation) [32]byte {
-	data := []byte("urnetwork-operator-client-key-absence-v1\x00")
+	return independentClientKeyStatementDigest("urnetwork-operator-client-key-absence-v1", map[string]byte{"no-current-key": 1, "superseded": 2}[absence.Reason], absence)
+}
+
+// An unserved statement signs the same fields under its own schema.
+func independentClientKeyStatementDigest(schema string, reasonCode byte, absence ClientKeyAbsenceObservation) [32]byte {
+	data := append([]byte(schema), 0)
 	data = binary.BigEndian.AppendUint64(data, absence.Domain.ChainID)
 	data = append(data, absence.Domain.GenesisHash[:]...)
 	data = binary.BigEndian.AppendUint16(data, absence.Domain.Netuid)
@@ -53,7 +58,7 @@ func independentClientKeyAbsenceDigest(absence ClientKeyAbsenceObservation) [32]
 	data = append(data, absence.Domain.PolicyHash[:]...)
 	data = binary.BigEndian.AppendUint64(data, absence.Domain.NoID)
 	data = append(data, absence.ClientID[:]...)
-	data = append(data, map[string]byte{"no-current-key": 1, "not-stated": 2}[absence.Reason])
+	data = append(data, reasonCode)
 	data = binary.BigEndian.AppendUint64(data, absence.ObservedAt)
 	request := absence.Request
 	data = append(data, request.ClientID[:]...)
@@ -117,7 +122,7 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*ClientKeyAbsenceObservation){
-		"reason":        func(value *ClientKeyAbsenceObservation) { value.Reason = ClientKeyAbsenceNotStated },
+		"reason":        func(value *ClientKeyAbsenceObservation) { value.Reason = ClientKeyAbsenceSuperseded },
 		"observed":      func(value *ClientKeyAbsenceObservation) { value.ObservedAt++ },
 		"nonce":         func(value *ClientKeyAbsenceObservation) { value.Request.Nonce[0]++ },
 		"decision":      func(value *ClientKeyAbsenceObservation) { value.Request.DecisionBoundary.Block++ },
@@ -161,7 +166,7 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 	// each reason signs a distinct statement, and only the first says that a
 	// current key read finds no key
 	digests := map[[32]byte]bool{}
-	for _, reason := range []string{ClientKeyAbsenceNoCurrentKey, ClientKeyAbsenceNotStated} {
+	for _, reason := range []string{ClientKeyAbsenceNoCurrentKey, ClientKeyAbsenceSuperseded} {
 		candidate := newClientKeyAbsenceGoldenFields(t)
 		candidate.Reason = reason
 		if err := SignClientKeyAbsenceObservation(&candidate, key); err != nil {
@@ -178,9 +183,67 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 	}
 }
 
+// An unserved statement says that the client has a key, so it must never pass
+// for an absence, nor an absence for it: each signs under its own schema, and
+// neither takes the other's reasons.
+func TestClientKeyUnservedIsNoAbsence(t *testing.T) {
+	fields := newClientKeyAbsenceGoldenFields(t)
+	key := clientKeyV2GoldenSigner(t)
+	for code, reason := range map[byte]string{1: ClientKeyUnservedHistoryTooLarge, 2: ClientKeyUnservedNoServedHistory} {
+		unserved := ClientKeyUnservedObservation(fields)
+		unserved.Reason = reason
+		if err := SignClientKeyUnservedObservation(&unserved, key); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := unserved.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := DecodeClientKeyUnservedObservation(encoded)
+		if err != nil || decoded != unserved {
+			t.Fatalf("unserved round trip differs: %+v, %v", decoded, err)
+		}
+		if err := decoded.Verify(unserved.Domain, unserved.Request, unserved.Signer); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := unserved.Digest()
+		if err != nil || digest != independentClientKeyStatementDigest("urnetwork-operator-client-key-unserved-v1", code, ClientKeyAbsenceObservation(unserved)) {
+			t.Fatalf("unserved digest differs from its independent assembly: %v", err)
+		}
+		other := unserved.Request
+		other.Nonce[0]++
+		if err := unserved.Verify(unserved.Domain, other, unserved.Signer); err == nil {
+			t.Error("an unserved statement answered another request")
+		}
+		if err := unserved.Verify(unserved.Domain, unserved.Request, common.Address{1}); err == nil {
+			t.Error("an unserved statement was accepted from a signer other than the operator's")
+		}
+		if _, err := DecodeClientKeyAbsenceObservation(encoded); err == nil {
+			t.Error("an unserved statement was read as an absence")
+		}
+		relabeled := ClientKeyAbsenceObservation(unserved)
+		relabeled.Schema, relabeled.Reason = ClientKeyAbsenceObservationSchema, ClientKeyAbsenceNoCurrentKey
+		if err := relabeled.VerifySignature(); err == nil {
+			t.Error("an unserved signature verified as an absence")
+		}
+		absence := fields
+		absence.Reason = reason
+		if err := SignClientKeyAbsenceObservation(&absence, key); err == nil {
+			t.Errorf("an absence was signed with the reason %s", reason)
+		}
+	}
+	for _, reason := range []string{ClientKeyAbsenceNoCurrentKey, ClientKeyAbsenceSuperseded} {
+		unserved := ClientKeyUnservedObservation(fields)
+		unserved.Reason = reason
+		if err := SignClientKeyUnservedObservation(&unserved, key); err == nil {
+			t.Errorf("an unserved statement was signed with the reason %s", reason)
+		}
+	}
+}
+
 // The signed statement has exactly these fields: nothing a public read of the
-// client does not already answer, so no removal or rotation time, no earlier
-// generation or registration hash, and no cause of an unstated key.
+// client does not already answer, so no removal or rotation time and no
+// earlier generation or registration hash.
 func TestClientKeyAbsenceDisclosesNoRemovalDetail(t *testing.T) {
 	absence := newClientKeyAbsenceGoldenFields(t)
 	if err := SignClientKeyAbsenceObservation(&absence, clientKeyV2GoldenSigner(t)); err != nil {
@@ -207,9 +270,9 @@ func flipClientKeyAbsenceSignatureS(value *ClientKeyAbsenceObservation) {
 }
 
 // A batch response carries each client's own result. A reader of the earlier
-// member form, which requires a history, refuses an absence; a member of no
-// known form is refused.
-func TestClientKeyObservationBatchMembersCarryHistoryOrAbsence(t *testing.T) {
+// member form, which requires a history, refuses every other one; a member of
+// no known form is refused.
+func TestClientKeyObservationBatchMembersCarryEachClientsResult(t *testing.T) {
 	history, err := json.Marshal(ClientKeyHistoryResponse{History: [][]byte{[]byte("retained-wrapper")}, Observation: []byte("retained-observation")})
 	if err != nil {
 		t.Fatal(err)
@@ -218,11 +281,16 @@ func TestClientKeyObservationBatchMembersCarryHistoryOrAbsence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := json.Marshal(ClientKeyObservationBatchResponse{Responses: []json.RawMessage{history, absence}})
+	unserved, err := json.Marshal(ClientKeyUnservedResponse{Unserved: []byte("retained-unserved")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := DecodeClientKeyObservationBatchResponse(encoded, uint64(len(encoded)), 2)
+	crowded := json.RawMessage(ClientKeyObservationCrowdedMember)
+	encoded, err := json.Marshal(ClientKeyObservationBatchResponse{Responses: []json.RawMessage{history, absence, unserved, crowded}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeClientKeyObservationBatchResponse(encoded, uint64(len(encoded)), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,13 +300,20 @@ func TestClientKeyObservationBatchMembersCarryHistoryOrAbsence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if forms[0].History == nil || forms[0].Absence != nil || forms[1].Absence == nil || string(forms[1].Absence.Absence) != "retained-absence" || forms[1].History != nil {
-		t.Fatalf("member forms differ: %+v", forms)
+	for index, form := range forms {
+		if (form.History != nil) != (index == 0) || (form.Absence != nil) != (index == 1) || (form.Unserved != nil) != (index == 2) || form.Crowded != (index == 3) {
+			t.Fatalf("member %d has another form: %+v", index, form)
+		}
 	}
-	if _, err := DecodeClientKeyHistoryResponse(absence, uint64(len(absence))); err == nil {
-		t.Fatal("the history decoder read an absence as a history")
+	if string(forms[1].Absence.Absence) != "retained-absence" || string(forms[2].Unserved.Unserved) != "retained-unserved" {
+		t.Fatalf("member statements differ: %+v", forms)
 	}
-	for _, body := range []string{`{"refused":"later"}`, `{"absence":""}`, `{"absence":"AA==","history":null}`, `{"other":1}`, `[]`} {
+	for _, body := range []json.RawMessage{absence, unserved, crowded} {
+		if _, err := DecodeClientKeyHistoryResponse(body, uint64(len(body))); err == nil {
+			t.Fatalf("the history decoder read %s as a history", body)
+		}
+	}
+	for _, body := range []string{`{"refused":"later"}`, `{"absence":""}`, `{"absence":"AA==","history":null}`, `{"unserved":""}`, `{"unserved":"AA==","absence":"AA=="}`, `{"crowded":false}`, `{"crowded":true,"history":null}`, `{"other":1}`, `[]`} {
 		if _, err := DecodeClientKeyObservationMember([]byte(body), uint64(len(body))); err == nil {
 			t.Errorf("member %s was admitted", body)
 		}
