@@ -76,15 +76,14 @@ func measurementSettingsFromOpts(opts docopt.Opts) (measurementRunSettings, erro
 
 // Only typed unavailable reads may replay the exact retained request. Hard
 // custody, completed identity/refusal and mixed joined causes remain closed.
-func measurementAuthenticationRetryable(err error, depth int) bool {
-	remaining := 512
+func measurementAuthenticationRetryable(err error) bool {
 	return releaseErrorGraph(err, func(cause error) bool {
 		switch cause.(type) {
 		case *sdk.NetworkClientRegistrationUnavailableError, *clientauth.RegistrationRefreshUnavailableError:
 			return true
 		}
 		return false
-	}, depth, &remaining)
+	})
 }
 
 // A registration the server refused for its network sign-in needs a new
@@ -116,7 +115,7 @@ func authenticateMeasurement(ctx context.Context, api *sdk.Api, owner *clientaut
 		if clientauth.IsNetworkCredentialRejected(err) {
 			return "", connect.Id{}, err
 		}
-		if !measurementAuthenticationRetryable(err, 0) {
+		if !measurementAuthenticationRetryable(err) {
 			return "", connect.Id{}, fmt.Errorf("measurement client identity requires recovery: %w", err)
 		}
 		select {

@@ -9,11 +9,11 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"reflect"
 	"syscall"
 	"time"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 const (
@@ -49,26 +49,26 @@ func productionSteeringReadAttemptBudget(phase productionSteeringReadPhase) time
 // Pure unavailable/transport outcomes retain their original cause. Local file
 // and lifecycle errors stay hard even when joined to a missing RPC response.
 func retryableProductionSteeringRead(err error) bool {
-	remaining := 512
-	return retryableProductionSteeringReadBounded(err, false, 0, &remaining)
+	return retryableProductionSteeringReadWalk(err, false, errorwalk.New[bool, bool]())
 }
 
 // Native markers retain their complete private verdict. Every other wrapper
-// and joined reader consumes this same allowance before a leaf can authorize
-// retry, so cycles, nil branches and timeout wrappers cannot hide hard causes.
-func retryableProductionSteeringReadBounded(err error, transportOrigin bool, depth int, remaining *int) bool {
+// and joined reader is read whole, however deep; a cycle, a nil branch or a
+// timeout wrapper cannot hide a hard cause, and a leaf authorizes retry only
+// after every sibling does.
+func retryableProductionSteeringReadWalk(err error, transportOrigin bool, walk *errorwalk.Walk[bool, bool]) (retryable bool) {
 	err = releaseObservedValue(err)
-	if err == nil || depth > 32 || *remaining <= 0 {
+	if errorwalk.Nil(err) {
 		return false
 	}
-	*remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		if value.IsNil() {
-			return false
-		}
+	entered, known, step := walk.Enter(err, transportOrigin)
+	switch step {
+	case errorwalk.Known:
+		return known
+	case errorwalk.Cyclic:
+		return false
 	}
+	defer func() { walk.Leave(entered, retryable) }()
 	// Startup stages classify raw originals, which can still hold net's own
 	// dial or lookup timeout; judge it as the context error it stands for.
 	if standard, ok := crv4.StandardContextError(err); ok {
@@ -88,26 +88,26 @@ func retryableProductionSteeringReadBounded(err error, transportOrigin bool, dep
 	case *releaseObservedNetworkRead:
 		return cause.retryable
 	case *url.Error:
-		return retryableProductionSteeringReadBounded(cause.Err, true, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(cause.Err, true, walk)
 	case *net.OpError:
-		return retryableProductionSteeringReadBounded(cause.Err, true, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(cause.Err, true, walk)
 	case *net.DNSError:
 		if cause.IsNotFound {
 			return false
 		}
 		if cause.UnwrapErr != nil {
-			return retryableProductionSteeringReadBounded(cause.UnwrapErr, true, depth+1, remaining)
+			return retryableProductionSteeringReadWalk(cause.UnwrapErr, true, walk)
 		}
 		return cause.IsTimeout || cause.IsTemporary
 	case *attemptStreamHttpReadError:
 		if cause.interrupted {
 			return true
 		}
-		return retryableProductionSteeringReadBounded(cause.cause, true, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(cause.cause, true, walk)
 	case *chainRpcMissingResponseError:
-		return retryableProductionSteeringReadBounded(cause.cause, true, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(cause.cause, true, walk)
 	case *attemptStreamHTTPIncompleteError:
-		return retryableProductionSteeringReadBounded(cause.cause, true, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(cause.cause, true, walk)
 	case syscall.Errno:
 		// Standard errno implements Is; its concrete transport taxonomy is
 		// established before the foreign matcher guard below.
@@ -117,31 +117,29 @@ func retryableProductionSteeringReadBounded(err error, transportOrigin bool, dep
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 || len(causes) > *remaining {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false
 		}
 		for _, cause := range causes {
-			if !retryableProductionSteeringReadBounded(cause, transportOrigin, depth+1, remaining) {
+			if !retryableProductionSteeringReadWalk(cause, transportOrigin, walk) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return retryableProductionSteeringReadBounded(wrapped.Unwrap(), transportOrigin, depth+1, remaining)
+		return retryableProductionSteeringReadWalk(wrapped.Unwrap(), transportOrigin, walk)
 	}
 	// Only a leaf reaches generic evidence classification. No presence search
 	// can return an incomplete negative and expose a rejected native subtree.
-	leafRemaining := 1
-	retryable, transient := classifyReleaseSnapshotRetryBounded(err, false, false, transportOrigin, 0, &leafRemaining)
+	retryable, transient := classifyReleaseRetryLeaf(err, false, false, transportOrigin)
 	return retryable && transient
 }
 
 // A read whose every failure was a deadline. Replaying retained history joins
-// one timeout per object read, so a slow backend can exceed the classifier's
-// depth and size allowance and turn into a hard failure on size alone. This
-// keeps the deadline verdict and a sample, never a hard, refused, native or
-// unknown leaf.
+// one timeout per object read, so a slow backend leaves a large graph of
+// deadlines. This keeps the deadline verdict and a sample in one node, never a
+// hard, refused, native or unknown leaf.
 type productionSteeringReadDeadline struct {
 	leaves int
 	sample string
@@ -157,14 +155,15 @@ func (self *productionSteeringReadDeadline) Error() string {
 // The collapsed graph's only verdict.
 func (*productionSteeringReadDeadline) Unwrap() error { return context.DeadlineExceeded }
 
-// The production read capture is still finite, but deep and large enough for
-// a complete history replay. A single join wider than the ordinary 128
-// children stays malformed.
+// A graph deeper than this, or with more nodes, is large; only a large graph
+// of deadlines is collapsed. Size never decides a verdict: a large graph with
+// any other leaf is kept whole and classified like any other. A single join
+// wider than the ordinary 128 children stays malformed.
 const (
-	productionSteeringDeadlineDepth  = 128
-	productionSteeringDeadlineLeaves = 1 << 16
-	productionSteeringDeadlineWidth  = 128
-	productionSteeringDeadlineSample = 256
+	productionSteeringDeadlineLargeDepth = 32
+	productionSteeringDeadlineLargeNodes = 512
+	productionSteeringDeadlineWidth      = errorwalk.MaximumJoinWidth
+	productionSteeringDeadlineSample     = 256
 )
 
 // Taken by the same single capture that freezes a production read's original
@@ -173,7 +172,7 @@ type productionSteeringDeadlineCensus struct {
 	nodes         int
 	deadlines     int
 	cancellations int
-	// The ordinary 512-occurrence or depth-32 bound would have refused.
+	// The graph is large (productionSteeringDeadlineLargeDepth or Nodes).
 	exceeded bool
 	// Any leaf or marker that is not a deadline, timeout or cancellation.
 	other  bool
@@ -196,8 +195,8 @@ func (self *productionSteeringDeadlineCensus) noteURL(cause *url.Error) {
 // An already observed subgraph is frozen, so reading its values cannot reach
 // its mutable original.
 func (self *productionSteeringDeadlineCensus) addFrozen(value error) {
-	walk := productionSteeringDeadlineWalk{remaining: productionSteeringDeadlineLeaves, expired: true}
-	if !walk.visit(value, 0) {
+	walk := productionSteeringDeadlineWalk{expired: true, walk: errorwalk.New[struct{}, bool]()}
+	if !walk.visit(value) {
 		self.other = true
 		return
 	}
@@ -208,34 +207,28 @@ func (self *productionSteeringDeadlineCensus) addFrozen(value error) {
 	}
 }
 
-// Only a graph the ordinary bound refused can collapse, and only when every
-// leaf was a deadline or timeout. A cancellation counts only when the bounded
-// operation itself expired, because that expiry canceled its sibling reads.
+// Only a large graph collapses, and only when every leaf was a deadline or
+// timeout. A cancellation counts only when the bounded operation itself
+// expired, because that expiry canceled its sibling reads.
 func (self *productionSteeringDeadlineCensus) collapses(expired bool) bool {
 	return self.exceeded && !self.other && self.deadlines > 0 && (self.cancellations == 0 || expired)
 }
 
 // Walks an already observed (frozen) graph; it never meets a raw original.
+// Each deadline or cancellation leaf counts every time it is met; any other
+// node is read once.
 type productionSteeringDeadlineWalk struct {
-	remaining     int
 	expired       bool
 	deadlines     int
 	cancellations int
 	sample        string
+	walk          *errorwalk.Walk[struct{}, bool]
 }
 
-func (self *productionSteeringDeadlineWalk) visit(err error, depth int) bool {
+func (self *productionSteeringDeadlineWalk) visit(err error) (deadline bool) {
 	err = releaseObservedValue(err)
-	if err == nil || depth > productionSteeringDeadlineDepth || self.remaining <= 0 {
+	if errorwalk.Nil(err) {
 		return false
-	}
-	self.remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		if value.IsNil() {
-			return false
-		}
 	}
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
@@ -248,6 +241,14 @@ func (self *productionSteeringDeadlineWalk) visit(err error, depth int) bool {
 		self.cancellations++
 		return self.expired
 	}
+	entered, known, step := self.walk.Enter(err, struct{}{})
+	switch step {
+	case errorwalk.Known:
+		return known
+	case errorwalk.Cyclic:
+		return false
+	}
+	defer func() { self.walk.Leave(entered, deadline) }()
 	switch cause := err.(type) {
 	case *os.PathError, *os.LinkError, *TrailFatalError, *releaseObservedHard, *releaseObservedRefusal, *releaseObservedNativeRead:
 		return false
@@ -267,31 +268,31 @@ func (self *productionSteeringDeadlineWalk) visit(err error, depth int) bool {
 			census.noteURL(cause)
 			self.sample = census.sample
 		}
-		return self.visit(cause.Err, depth+1)
+		return self.visit(cause.Err)
 	case *net.OpError:
-		return self.visit(cause.Err, depth+1)
+		return self.visit(cause.Err)
 	case *attemptStreamHttpReadError:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *attemptStreamHTTPIncompleteError:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *chainRpcMissingResponseError:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *attemptReplayReadInterruption:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *productionSteeringReadWait:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *releaseObservedCause:
-		return self.visit(cause.cause, depth+1)
+		return self.visit(cause.cause)
 	case *releaseObservedCauses:
-		return self.visitAll(cause.causes, depth+1)
+		return self.visitAll(cause.causes)
 	case interface{ Is(error) bool }, interface{ As(any) bool }:
 		return false
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		return self.visitAll(joined.Unwrap(), depth+1)
+		return self.visitAll(joined.Unwrap())
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return self.visit(wrapped.Unwrap(), depth+1)
+		return self.visit(wrapped.Unwrap())
 	}
 	if network, ok := err.(net.Error); ok && network.Timeout() {
 		self.deadlines++
@@ -300,12 +301,12 @@ func (self *productionSteeringDeadlineWalk) visit(err error, depth int) bool {
 	return false
 }
 
-func (self *productionSteeringDeadlineWalk) visitAll(causes []error, depth int) bool {
+func (self *productionSteeringDeadlineWalk) visitAll(causes []error) bool {
 	if len(causes) == 0 || len(causes) > productionSteeringDeadlineWidth {
 		return false
 	}
 	for _, cause := range causes {
-		if !self.visit(cause, depth) {
+		if !self.visit(cause) {
 			return false
 		}
 	}

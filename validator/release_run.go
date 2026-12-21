@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/urfoundation/sn/clientauth"
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 const (
@@ -180,32 +180,54 @@ func classifyReleaseSnapshotRetry(err error, siblingCancellation bool) (bool, bo
 // Legacy release callers retain their prior diagnostic compatibility. New
 // evidence retry owners require typed transport origin for eof and no text match.
 func classifyReleaseSnapshotRetryMode(err error, siblingCancellation, legacyText, transportOrigin bool) (bool, bool) {
-	remaining := 512
-	return classifyReleaseSnapshotRetryBounded(err, siblingCancellation, legacyText, transportOrigin, 0, &remaining)
+	return newReleaseRetryClassification(false).classify(err, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: transportOrigin})
 }
 
-// Nil, cyclic and excessive cause trees are hard refusals. No custom Is/As
-// method can turn an opaque error into observed transport authority.
-func classifyReleaseSnapshotRetryBounded(err error, siblingCancellation, legacyText, transportOrigin bool, depth int, remaining *int) (bool, bool) {
-	return classifyReleaseRetryBounded(err, siblingCancellation, legacyText, transportOrigin, false, depth, remaining)
+// Classifies one leaf alone: any child it would open refuses, so no presence
+// search can return an incomplete negative.
+func classifyReleaseRetryLeaf(err error, siblingCancellation, legacyText, transportOrigin bool) (bool, bool) {
+	return newReleaseRetryClassification(true).classify(err, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: transportOrigin})
+}
+
+// How a node was reached, which a shared branch's reused verdict must match.
+type releaseRetryMode struct {
+	siblingCancellation, legacyText, transportOrigin, preparation bool
+}
+
+type releaseRetryVerdict struct{ retryable, transient bool }
+
+// One classification of a complete original cause graph, however deep. Nil,
+// cyclic and over-wide cause trees are hard refusals. No custom Is/As method
+// can turn an opaque error into observed transport authority.
+type releaseRetryClassification struct {
+	walk *errorwalk.Walk[releaseRetryMode, releaseRetryVerdict]
+	// Only the first node is classified; opening any child refuses.
+	leaf    bool
+	entered bool
+}
+
+func newReleaseRetryClassification(leaf bool) *releaseRetryClassification {
+	return &releaseRetryClassification{walk: errorwalk.New[releaseRetryMode, releaseRetryVerdict](), leaf: leaf}
 }
 
 // Preparation may admit exact cut leaves alongside transport, but it must
 // inspect each original edge once. A failed transport pass cannot ask a mutable
 // wrapper for a replacement cause in a second cut pass.
-func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, transportOrigin, preparation bool, depth int, remaining *int) (bool, bool) {
+func (self *releaseRetryClassification) classify(err error, mode releaseRetryMode) (retryable bool, transient bool) {
+	siblingCancellation, legacyText, transportOrigin, preparation := mode.siblingCancellation, mode.legacyText, mode.transportOrigin, mode.preparation
 	err = releaseObservedValue(err)
-	if err == nil || depth > 32 || *remaining <= 0 {
+	if errorwalk.Nil(err) || self.leaf && self.entered {
 		return false, false
 	}
-	*remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		if value.IsNil() {
-			return false, false
-		}
+	self.entered = true
+	entered, known, step := self.walk.Enter(err, mode)
+	switch step {
+	case errorwalk.Known:
+		return known.retryable, known.transient
+	case errorwalk.Cyclic:
+		return false, false
 	}
+	defer func() { self.walk.Leave(entered, releaseRetryVerdict{retryable: retryable, transient: transient}) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
@@ -262,15 +284,15 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 			return false, false
 		}
 	case *url.Error:
-		return classifyReleaseRetryBounded(cause.Err, siblingCancellation, legacyText, true, preparation, depth+1, remaining)
+		return self.classify(cause.Err, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: preparation})
 	case *net.OpError:
-		return classifyReleaseRetryBounded(cause.Err, siblingCancellation, legacyText, true, preparation, depth+1, remaining)
+		return self.classify(cause.Err, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: preparation})
 	case *net.DNSError:
 		if cause.IsNotFound {
 			return false, false
 		}
 		if cause.UnwrapErr != nil {
-			return classifyReleaseRetryBounded(cause.UnwrapErr, siblingCancellation, legacyText, true, false, depth+1, remaining)
+			return self.classify(cause.UnwrapErr, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: false})
 		}
 		// The standard resolver can report a timeout without an underlying
 		// error. Only this concrete nil-child result grants transport retry.
@@ -280,13 +302,13 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 		if cause.interrupted {
 			return true, true
 		}
-		return classifyReleaseRetryBounded(cause.cause, siblingCancellation, legacyText, true, preparation, depth+1, remaining)
+		return self.classify(cause.cause, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: preparation})
 	case *chainRpcMissingResponseError:
-		return classifyReleaseRetryBounded(cause.cause, siblingCancellation, legacyText, true, preparation, depth+1, remaining)
+		return self.classify(cause.cause, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: preparation})
 	case *artifactUnavailable:
 		// Its pending projection is not transport authority. Preserve only
 		// the complete cause retained by this package's original reader.
-		return classifyReleaseRetryBounded(cause.cause, siblingCancellation, legacyText, transportOrigin, preparation, depth+1, remaining)
+		return self.classify(cause.cause, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: transportOrigin, preparation: preparation})
 	case syscall.Errno:
 		// Standard timeout/temporary errno values retain their taxonomy;
 		// their Is method is not foreign matching authority.
@@ -318,7 +340,7 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 	if publication, ok := err.(*attemptReplicaPublicationError); ok {
 		// This owner's sibling cancellation is scoped to actual publication
 		// transport. A preparation cut cannot borrow it as a neutral child.
-		retryable, transient := classifyReleaseRetryCauses(publication.causes, true, legacyText, transportOrigin, false, depth+1, remaining)
+		retryable, transient := self.classifyAll(publication.causes, releaseRetryMode{siblingCancellation: true, legacyText: legacyText, transportOrigin: transportOrigin, preparation: false})
 		if preparation {
 			return retryable && transient, transient
 		}
@@ -326,7 +348,7 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 	}
 	if incomplete, ok := err.(*attemptStreamHTTPIncompleteError); ok {
 		if incomplete.cause != nil {
-			return classifyReleaseRetryBounded(incomplete.cause, siblingCancellation, legacyText, true, false, depth+1, remaining)
+			return self.classify(incomplete.cause, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: true, preparation: false})
 		}
 		// Closing an owned sibling after another sibling times out can reach
 		// this exact typed marker before the body observes cancellation. It is
@@ -334,14 +356,14 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 		return siblingCancellation, false
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		return classifyReleaseRetryCauses(joined.Unwrap(), siblingCancellation, legacyText, transportOrigin, preparation, depth+1, remaining)
+		return self.classifyAll(joined.Unwrap(), releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: transportOrigin, preparation: preparation})
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
 		cause := wrapped.Unwrap()
 		if cause == nil {
 			return false, false
 		}
-		return classifyReleaseRetryBounded(cause, siblingCancellation, legacyText, transportOrigin, preparation, depth+1, remaining)
+		return self.classify(cause, releaseRetryMode{siblingCancellation: siblingCancellation, legacyText: legacyText, transportOrigin: transportOrigin, preparation: preparation})
 	}
 	if netErr, ok := err.(net.Error); ok && (netErr.Timeout() || netErr.Temporary()) {
 		return true, true
@@ -389,15 +411,15 @@ func classifyReleaseRetryBounded(err error, siblingCancellation, legacyText, tra
 	return false, false
 }
 
-// Every joined original spends the same allowance and must support the exact
+// Every joined original shares the same walk and must support the exact
 // mode; a neutral sibling alone never establishes an actual transport failure.
-func classifyReleaseRetryCauses(causes []error, siblingCancellation, legacyText, transportOrigin, preparation bool, depth int, remaining *int) (bool, bool) {
-	if len(causes) == 0 || len(causes) > 128 || len(causes) > *remaining || depth > 32 {
+func (self *releaseRetryClassification) classifyAll(causes []error, mode releaseRetryMode) (bool, bool) {
+	if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth || self.leaf {
 		return false, false
 	}
 	transient := false
 	for _, cause := range causes {
-		retryable, actualTransient := classifyReleaseRetryBounded(cause, siblingCancellation, legacyText, transportOrigin, preparation, depth+1, remaining)
+		retryable, actualTransient := self.classify(cause, mode)
 		if !retryable {
 			return false, false
 		}
