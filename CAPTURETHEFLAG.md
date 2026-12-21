@@ -209,6 +209,15 @@ pinned in `evm/layout/`: slots 0 to 50 stay phase C's, and the census mapping is
 rather than inheriting them, since they are not virtual and phase C's creation code is fixed by its CREATE2
 address.
 
+*Update, 2026‑12‑21.* Since 2026‑12‑19 the proxy runs the operator top‑up implementation, `STSettlement2TopUp`
+(phase C plus `topUp` and `topUpTarget`), and `STSettlement2Ctf` would drop `topUp`. The upgrade therefore ships as
+`STSettlement2CtfTopUp` (`evm/src/STSettlement2CtfTopUp.sol`): `STSettlement2Ctf` inherited unchanged, plus `topUp`
+and `topUpTarget` as the top‑up implementation has them, except that both refuse a CTF pool's id
+(`NoIdOutOfRange`). It declares no storage, so its layout is `STSettlement2Ctf`'s: the live slots 0 to 50 and the
+census at slot 51 (`evm/layout/STSettlement2CtfTopUp.json`). Where this document names `STSettlement2Ctf` as the
+upgrade's implementation, read `STSettlement2CtfTopUp`; `sn/CTF-SUMMARY.md` has the change, its tests and the
+upgrade's steps.
+
 | Function | Caller | Behaviour |
 | --- | --- | --- |
 | `registerCtfPool(n, maxBurn, firstEpoch)` | O, payable | Requires v1 operator `n` active, `n < 2^32`, `n`'s v2 pool registered and `firstEpoch > currentEpoch()`, and applies the same cadence check as `registerOperatorPool`. Derives the pool hotkey (below), refusing a zero parent hash (`BlockHashUnavailable`), calls `vault.registerPool(ctf(n), hotkey, …)`, refunds the burn surplus to its caller, the timelock on mainnet, and returns the UID. |

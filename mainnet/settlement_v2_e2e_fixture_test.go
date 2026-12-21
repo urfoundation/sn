@@ -149,13 +149,14 @@ func e2eCatalogArtifact(t testing.TB, name string) *e2eArtifact {
 
 // e2eForgeSources are the contracts the suite reads from a Foundry build of
 // sn/evm: the phase C coordinator upgrade, the operator top-up and capture the
-// flag upgrades built on it and the latter's carry contract, and the pinned
-// OpenZeppelin TimelockController that owns STSettlement2 on mainnet since
-// 2026-11-06.
+// flag upgrades built on it, the capture the flag upgrade that keeps the
+// top-up, the carry contract, and the pinned OpenZeppelin TimelockController
+// that owns STSettlement2 on mainnet since 2026-11-06.
 var e2eForgeSources = []struct{ source, name string }{
 	{"src/STSettlement2PhaseC.sol", "STSettlement2PhaseC"},
 	{"src/STSettlement2TopUp.sol", "STSettlement2TopUp"},
 	{"src/STSettlement2Ctf.sol", "STSettlement2Ctf"},
+	{"src/STSettlement2CtfTopUp.sol", "STSettlement2CtfTopUp"},
 	{"src/STCtfCarry.sol", "STCtfCarry"},
 	{"lib/openzeppelin-contracts/contracts/governance/TimelockController.sol", "TimelockController"},
 }
