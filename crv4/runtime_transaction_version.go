@@ -82,6 +82,11 @@ import "slices"
 // the spec version raised: transaction version 3 and every consumed call,
 // event, storage item and signed extension unchanged.
 // Pinned in runtime600_metadata_test.go.
+// Runtime601 (subtensor tag v601, from block 9773892, 2026-12-21) keeps
+// transaction version 3, the 14 signed extensions in order and every consumed
+// call, event and storage item of runtime600; its metadata only adds items and
+// appends an unconsumed rate-limit key.
+// Pinned in runtime601_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -102,6 +107,7 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 508, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 600, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 601, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the
