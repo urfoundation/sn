@@ -216,12 +216,9 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 				// client key, so the binding says nothing about the client. Record
 				// the client's own key, or none, beside it; the shared eligibility
 				// rule excludes a binding signed for any other key.
-				clientKey, found, err := clientKeys[input.NoID](clientID)
+				observation.LocalClientKey, err = readReleaseCurrentClientKeyV2(clientKeys[input.NoID], input.NoID, clientID)
 				if err != nil {
-					return result, fmt.Errorf("compact live head client key read for no_id %d client %s: %w", input.NoID, clientID, err)
-				}
-				if found {
-					observation.LocalClientKey = releaseHex32(clientKey)
+					return result, err
 				}
 				domain, request, err := releaseClientKeyDecisionV2(&keyConfig, input.NoID, hotkey, draft, clientID)
 				if err != nil {
@@ -235,9 +232,9 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 		}
 	}
 	// The entire independently pinned binding census exists before any live
-	// batch. Every returned signed capture must state the client's local key:
-	// its head's key, or none for a signed absence, which the public current
-	// key read must also show.
+	// batch. Every returned signed capture states the client's local key, its
+	// head's key or none for a signed absence, and the public current key read
+	// must agree with it.
 	for _, input := range draft.Inputs {
 		requests := keyRequestsKVs[input.NoID]
 		for start := 0; start < len(requests); start += protocol.MaxClientKeyObservationBatchClients {
@@ -250,13 +247,23 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 			for index, capture := range captures {
 				position := keyPositionsKVs[input.NoID][start+index]
 				binding := &draft.Bindings[position]
-				if capture.statement.localClientKey() != binding.LocalClientKey {
-					if capture.statement.absence != nil {
-						// a key reappearing contradicts the operator's signed absence
-						return result, errors.New("compact live head operator-signed key absence differs from the independently read current key")
+				local := capture.statement.localClientKey()
+				if capture.statement.statesCurrentKey() && local != binding.LocalClientKey {
+					// The client may have changed since its key was read above, before
+					// the operator signed: removed, or registered. The read is made
+					// once more, now after the statement, and must agree with it.
+					current, err := readReleaseCurrentClientKeyV2(clientKeys[input.NoID], input.NoID, connect.Id(requests[start+index].ClientID))
+					if err != nil {
+						return result, err
 					}
-					return result, errors.New("compact live head signed current key differs from its independently read local key")
+					if current != local {
+						if capture.statement.absence != nil {
+							return result, errors.New("compact live head operator-signed key absence differs from the independently read current key")
+						}
+						return result, errors.New("compact live head signed current key differs from its independently read local key")
+					}
 				}
+				binding.LocalClientKey = local
 				binding.ClientKeyObservationHash = capture.contentHash
 			}
 		}
@@ -316,6 +323,18 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 		return result, err
 	}
 	return result, nil
+}
+
+// The operator's public current key of one client, zero when it serves none.
+func readReleaseCurrentClientKeyV2(clientKey ClientKeyFunc, noID uint64, clientID connect.Id) (string, error) {
+	current, found, err := clientKey(clientID)
+	if err != nil {
+		return "", fmt.Errorf("compact live head client key read for no_id %d client %s: %w", noID, clientID, err)
+	}
+	if !found {
+		return releaseHex32([32]byte{}), nil
+	}
+	return releaseHex32(current), nil
 }
 
 // Reserve the draft's owned control values plus the fixed census payloads

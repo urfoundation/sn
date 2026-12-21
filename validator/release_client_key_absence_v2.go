@@ -1,26 +1,26 @@
 //go:build linux || darwin
 
-// A bound client the operator holds no current key for is captured by the
-// operator's signed absence (protocol/client_key_absence.go) instead of a
-// served history. The absence answers the validator's own request under the
-// operator root at the decision boundary, as an observation does, and its
-// capture fills the binding's observation slot. The client's local key is
-// then zero, as for a signed key withdrawal, so the shared eligibility rule
-// excludes the binding: a removal earns nothing and hides nothing.
+// A bound client the operator states no key for is captured by the operator's
+// signed absence (protocol/client_key_absence.go) instead of a served history.
+// The absence answers the validator's own request under the operator root at
+// the decision boundary, as an observation does, and its capture fills the
+// binding's observation slot. The client's local key is then zero, as for a
+// signed key withdrawal, so the shared eligibility rule excludes the binding
+// from that decision: a removal or a rotation earns nothing and hides nothing.
+// The slot names the decision, so a later decision asks again.
 package validator
 
 import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/urfoundation/sn/protocol"
 	"github.com/urfoundation/sn/stabi"
 )
 
 // The verified statement of one capture: the served head, or the signed
-// absence of any current key.
+// absence of a stated key.
 type releaseClientKeyStatementV2 struct {
 	registration protocol.ClientKeyHistoryRegistration
 	absence      *protocol.ClientKeyAbsenceObservation
@@ -34,6 +34,14 @@ func (self releaseClientKeyStatementV2) localClientKey() string {
 		return releaseHex32([32]byte{})
 	}
 	return releaseCapturedLocalClientKeyV2(self.registration)
+}
+
+// Whether the operator's public current key read must agree with the
+// statement: a served head names the current key, and a no-current-key absence
+// says there is none. A not-stated absence leaves that read alone, since the
+// key it finds is not the decision's.
+func (self releaseClientKeyStatementV2) statesCurrentKey() bool {
+	return self.absence == nil || self.absence.NoCurrentKey()
 }
 
 // The canonical absence body begins with its only field.
@@ -119,15 +127,4 @@ func releaseClientKeyAbsenceV2Queries(source releaseClientKeyCapturedV2Response,
 		return nil, errors.Join(errors.New("client-key batch absence differs from its independently owned request"), err)
 	}
 	return []stabi.ClientKeyAuthorityQuery{{Domain: source.domain, Boundary: request.DecisionBoundary}}, nil
-}
-
-// A member the operator refused. The refusal is final for the decision, so a
-// retry of the same decision cannot succeed; it is never retained.
-type releaseClientKeyRefusalV2Error struct {
-	clientID [16]byte
-	code     string
-}
-
-func (self *releaseClientKeyRefusalV2Error) Error() string {
-	return fmt.Sprintf("client-key batch member %x refused for this decision: %s", self.clientID, self.code)
 }
