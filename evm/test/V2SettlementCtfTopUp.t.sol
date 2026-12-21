@@ -419,9 +419,10 @@ contract V2SettlementCtfTopUpTest is V2CtfBase {
 
         _registerCtf(NO1, CTF_FIRST_EPOCH, CTF1_UID);
         assertTrue(vault2.pools(CTF1).registered);
+        uint256 ctfNext = _next(CTF1);
         vm.prank(depositSigner1);
         vm.expectRevert(STSettlement2Ctf.NoIdOutOfRange.selector);
-        ctfTopUp.topUp(CTF1, _next(CTF1), 0);
+        ctfTopUp.topUp(CTF1, ctfNext, 0);
         vm.expectRevert(STSettlement2Ctf.NoIdOutOfRange.selector);
         ctfTopUp.topUpTarget(CTF1);
         assertEq(staking.stakes(DEPOSIT1, V2_SELF), 100);
@@ -433,8 +434,9 @@ contract V2SettlementCtfTopUpTest is V2CtfBase {
         ctfTopUp.topUpTarget(NO2);
         vm.expectRevert(ISTSettlement2.UnknownPool.selector);
         ctfTopUp.topUpTarget(0);
+        uint256 next = _next(NO1);
         vm.prank(depositSigner1);
-        assertEq(ctfTopUp.topUp(NO1, _next(NO1), 100), 100);
+        assertEq(ctfTopUp.topUp(NO1, next, 100), 100);
     }
 
     // CTU-5 fuzzed over every id from 2^32 and any caller.
@@ -498,6 +500,8 @@ contract V2SettlementCtfTopUpTest is V2CtfBase {
         assertFalse(staking.reentrySucceeded());
         assertEq(staking.reentryFailureSelector(), ISTSettlementVault2.Reentrancy.selector);
         assertEq(vault2.lastFundedEpoch(NO1), FIRST_EPOCH - 1);
+        // The hook would fire in _give's own transfer, outside any vault2 call.
+        staking.clearReentry();
 
         _give(DEPOSIT1, 50);
         staking.setReentry(
