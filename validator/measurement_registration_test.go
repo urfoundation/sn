@@ -462,11 +462,11 @@ func TestMeasurementAuthenticationRetryPreservesEveryCause(t *testing.T) {
 	unavailable := &sdk.NetworkClientRegistrationUnavailableError{}
 	hard := errors.New("synthetic local custody failure")
 	for _, err := range []error{hard, errors.Join(unavailable, hard), errors.Join(hard, unavailable), &clientauth.RegistrationRefusedError{Code: "synthetic-refusal"}} {
-		if measurementAuthenticationRetryable(err, 0) {
+		if measurementAuthenticationRetryable(err) {
 			t.Fatal("measurement mixed or hard failure became an automatic replay")
 		}
 	}
-	if !measurementAuthenticationRetryable(errors.Join(unavailable, unavailable), 0) {
+	if !measurementAuthenticationRetryable(errors.Join(unavailable, unavailable)) {
 		t.Fatal("measurement exact unavailable causes lost resumable progress")
 	}
 }

@@ -8,32 +8,33 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"reflect"
 	"syscall"
 )
 
+// The whole graph is read, however deep; a cycle, a nil branch or a join
+// wider than 128 children establishes nothing.
 func artifactObservationPendingCause(err error) bool {
-	nodes := 0
-	var inspect func(error, int, bool) bool
-	inspect = func(cause error, depth int, transport bool) bool {
-		nodes++
-		if cause == nil || depth > 32 || nodes > 128 {
+	walk := newReleaseErrorWalk[bool, bool]()
+	var inspect func(error, bool) bool
+	inspect = func(cause error, transport bool) (pending bool) {
+		if releaseErrorNil(cause) {
 			return false
 		}
-		value := reflect.ValueOf(cause)
-		switch value.Kind() {
-		case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-			if value.IsNil() {
-				return false
-			}
+		entered, known, step := walk.enter(cause, transport)
+		switch step {
+		case releaseErrorWalkKnown:
+			return known
+		case releaseErrorWalkRefused:
+			return false
 		}
+		defer func() { walk.leave(entered, pending) }()
 		if many, ok := cause.(interface{ Unwrap() []error }); ok {
 			children := many.Unwrap()
-			if len(children) == 0 || len(children) > 128-nodes {
+			if len(children) == 0 || len(children) > 128 {
 				return false
 			}
 			for _, child := range children {
-				if !inspect(child, depth+1, transport) {
+				if !inspect(child, transport) {
 					return false
 				}
 			}
@@ -41,14 +42,14 @@ func artifactObservationPendingCause(err error) bool {
 		}
 		switch observed := cause.(type) {
 		case *url.Error:
-			return inspect(observed.Err, depth+1, true)
+			return inspect(observed.Err, true)
 		case *net.OpError:
-			return inspect(observed.Err, depth+1, true)
+			return inspect(observed.Err, true)
 		case *releaseHttpGetStatusError:
 			return observed.status == http.StatusNotFound || observed.status == http.StatusRequestTimeout || observed.status == http.StatusTooEarly || observed.status == http.StatusTooManyRequests || observed.status >= 500 && observed.status <= 599
 		}
 		if single, ok := cause.(interface{ Unwrap() error }); ok {
-			return inspect(single.Unwrap(), depth+1, transport)
+			return inspect(single.Unwrap(), transport)
 		}
 		switch cause {
 		case context.DeadlineExceeded, net.ErrClosed, syscall.ECONNRESET, syscall.ECONNREFUSED, syscall.ECONNABORTED, syscall.ENETDOWN, syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.EPIPE, syscall.ETIMEDOUT:
@@ -63,5 +64,5 @@ func artifactObservationPendingCause(err error) bool {
 		}
 		return false
 	}
-	return inspect(err, 0, false)
+	return inspect(err, false)
 }
