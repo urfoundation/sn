@@ -1,5 +1,5 @@
 // Client-key absence statements: the operator's request-bound signature that
-// a client has no current key, and the batch member forms that carry them.
+// it states no key for a client, and the batch member forms that carry them.
 package protocol
 
 import (
@@ -7,28 +7,26 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"math/big"
+	"slices"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-// The golden absence below: the golden signer of the v2 vectors, removed
-// generation four of the v2 golden client, at a fixed request.
+// The golden absence below: the golden signer and client of the v2 vectors,
+// at a fixed request.
 const (
-	clientKeyAbsenceGolden       = `{"schema":"urnetwork-operator-client-key-absence-v1","domain":{"chain_id":945,"genesis_hash":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32],"netuid":521,"coordinator":"0x00112233445566778899aabbccddeeff00112233","settlement_vault":"0x445566778899aabbccddeeff0011223344556677","deployment_id_hash":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33],"policy_hash":[3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34],"no_id":7},"client_id":[16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],"reason":"removed","last_generation":4,"last_registration_hash":[240,223,238,124,184,156,19,11,123,70,98,235,174,141,128,30,84,85,17,126,68,54,43,104,250,218,233,3,244,139,236,105],"removed_at":1766300000,"observed_at":1766300600,"request":{"client_id":[16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],"validator_hotkey":[11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11],"native_block":1100,"native_hash":[12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12],"native_epoch":30,"decision_boundary":{"epoch":5,"block":1010,"hash":[13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13]},"nonce":[14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14]},"signer":"0xf2fdd092e615e638930d31467ededb0fd15696b0","signature":[178,95,243,41,165,244,239,27,115,26,27,130,121,47,23,100,70,83,252,173,76,78,5,198,69,204,38,28,223,20,45,130,53,158,111,57,81,168,156,105,119,173,202,60,98,6,191,52,43,149,65,73,8,94,252,3,185,138,109,241,252,64,206,162,1]}`
-	clientKeyAbsenceGoldenDigest = "f1a71a63086a72fc52d3a72b5b00f138b075360d43a87c3fcec1bbc1bc21ebb5"
+	clientKeyAbsenceGolden       = `{"schema":"urnetwork-operator-client-key-absence-v1","domain":{"chain_id":945,"genesis_hash":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32],"netuid":521,"coordinator":"0x00112233445566778899aabbccddeeff00112233","settlement_vault":"0x445566778899aabbccddeeff0011223344556677","deployment_id_hash":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33],"policy_hash":[3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34],"no_id":7},"client_id":[16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],"reason":"no-current-key","observed_at":1766300600,"request":{"client_id":[16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],"validator_hotkey":[11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11],"native_block":1100,"native_hash":[12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12],"native_epoch":30,"decision_boundary":{"epoch":5,"block":1010,"hash":[13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13]},"nonce":[14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14]},"signer":"0xf2fdd092e615e638930d31467ededb0fd15696b0","signature":[99,104,241,111,140,96,52,192,39,170,129,252,73,245,151,208,10,29,108,3,122,86,200,157,130,145,97,15,10,225,150,129,68,48,18,42,88,89,52,191,172,128,30,171,80,154,101,132,43,196,45,96,45,60,118,134,161,184,50,168,28,138,68,84,0]}`
+	clientKeyAbsenceGoldenDigest = "a0e0b1912e25692049cc3f70757329756b0a21e4e165346326c1e642e9415675"
 )
 
 // The golden statement's unsigned fields.
 func newClientKeyAbsenceGoldenFields(t *testing.T) ClientKeyAbsenceObservation {
 	t.Helper()
 	g4, err := DecodeClientKeyHistoryRegistration([]byte(clientKeyV2GoldenG4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g4Hash, err := g4.ContentHash()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +37,7 @@ func newClientKeyAbsenceGoldenFields(t *testing.T) ClientKeyAbsenceObservation {
 		return out
 	}
 	request := ClientKeyObservationRequest{ClientID: g4.ClientID(), ValidatorHotkey: fill(11), NativeBlock: 1100, NativeHash: fill(12), NativeEpoch: 30, DecisionBoundary: ClientKeyEffectiveBoundary{Epoch: 5, Block: 1010, Hash: fill(13)}, Nonce: fill(14)}
-	return ClientKeyAbsenceObservation{Domain: g4.Domain(), ClientID: g4.ClientID(), Reason: ClientKeyAbsenceRemoved, LastGeneration: g4.Generation(), LastRegistrationHash: g4Hash, RemovedAt: 1766300000, ObservedAt: 1766300600, Request: request}
+	return ClientKeyAbsenceObservation{Domain: g4.Domain(), ClientID: g4.ClientID(), Reason: ClientKeyAbsenceNoCurrentKey, ObservedAt: 1766300600, Request: request}
 }
 
 // The signing digest, assembled here field by field from its definition with
@@ -55,10 +53,7 @@ func independentClientKeyAbsenceDigest(absence ClientKeyAbsenceObservation) [32]
 	data = append(data, absence.Domain.PolicyHash[:]...)
 	data = binary.BigEndian.AppendUint64(data, absence.Domain.NoID)
 	data = append(data, absence.ClientID[:]...)
-	data = append(data, map[string]byte{"removed": 1, "retired": 2}[absence.Reason])
-	data = binary.BigEndian.AppendUint64(data, absence.LastGeneration)
-	data = append(data, absence.LastRegistrationHash[:]...)
-	data = binary.BigEndian.AppendUint64(data, absence.RemovedAt)
+	data = append(data, map[string]byte{"no-current-key": 1, "not-stated": 2}[absence.Reason])
 	data = binary.BigEndian.AppendUint64(data, absence.ObservedAt)
 	request := absence.Request
 	data = append(data, request.ClientID[:]...)
@@ -122,10 +117,7 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*ClientKeyAbsenceObservation){
-		"reason":        func(value *ClientKeyAbsenceObservation) { value.Reason = ClientKeyAbsenceRetired },
-		"generation":    func(value *ClientKeyAbsenceObservation) { value.LastGeneration++ },
-		"hash":          func(value *ClientKeyAbsenceObservation) { value.LastRegistrationHash[0]++ },
-		"removed":       func(value *ClientKeyAbsenceObservation) { value.RemovedAt-- },
+		"reason":        func(value *ClientKeyAbsenceObservation) { value.Reason = ClientKeyAbsenceNotStated },
 		"observed":      func(value *ClientKeyAbsenceObservation) { value.ObservedAt++ },
 		"nonce":         func(value *ClientKeyAbsenceObservation) { value.Request.Nonce[0]++ },
 		"decision":      func(value *ClientKeyAbsenceObservation) { value.Request.DecisionBoundary.Block++ },
@@ -154,13 +146,8 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 		t.Error("an absence was accepted from a signer other than the operator's")
 	}
 	for name, mutate := range map[string]func(*ClientKeyAbsenceObservation){
-		"unknown reason":          func(value *ClientKeyAbsenceObservation) { value.Reason = "lost" },
-		"generation without hash": func(value *ClientKeyAbsenceObservation) { value.LastRegistrationHash = [32]byte{} },
-		"hash without generation": func(value *ClientKeyAbsenceObservation) { value.LastGeneration = 0 },
-		"removal after observation": func(value *ClientKeyAbsenceObservation) {
-			value.RemovedAt = value.ObservedAt + 1
-		},
-		"no observation time": func(value *ClientKeyAbsenceObservation) { value.ObservedAt, value.RemovedAt = 0, 0 },
+		"unknown reason":      func(value *ClientKeyAbsenceObservation) { value.Reason = "lost" },
+		"no observation time": func(value *ClientKeyAbsenceObservation) { value.ObservedAt = 0 },
 		"other client":        func(value *ClientKeyAbsenceObservation) { value.ClientID[0]++ },
 		"no nonce":            func(value *ClientKeyAbsenceObservation) { value.Request.Nonce = [32]byte{} },
 	} {
@@ -171,14 +158,45 @@ func TestClientKeyAbsenceRefusesTamperAndIncompleteStatements(t *testing.T) {
 			t.Errorf("%s acquired an operator signature", name)
 		}
 	}
-	// a removed client with no signed history, and an unknown removal time
-	bare := newClientKeyAbsenceGoldenFields(t)
-	bare.LastGeneration, bare.LastRegistrationHash, bare.RemovedAt = 0, [32]byte{}, 0
-	if err := SignClientKeyAbsenceObservation(&bare, key); err != nil {
+	// each reason signs a distinct statement, and only the first says that a
+	// current key read finds no key
+	digests := map[[32]byte]bool{}
+	for _, reason := range []string{ClientKeyAbsenceNoCurrentKey, ClientKeyAbsenceNotStated} {
+		candidate := newClientKeyAbsenceGoldenFields(t)
+		candidate.Reason = reason
+		if err := SignClientKeyAbsenceObservation(&candidate, key); err != nil {
+			t.Fatal(err)
+		}
+		if err := candidate.Verify(candidate.Domain, candidate.Request, candidate.Signer); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := candidate.Digest()
+		if err != nil || digests[digest] || candidate.NoCurrentKey() != (reason == ClientKeyAbsenceNoCurrentKey) {
+			t.Fatalf("reason %s shares a digest or misstates the current key: %v", reason, err)
+		}
+		digests[digest] = true
+	}
+}
+
+// The signed statement has exactly these fields: nothing a public read of the
+// client does not already answer, so no removal or rotation time, no earlier
+// generation or registration hash, and no cause of an unstated key.
+func TestClientKeyAbsenceDisclosesNoRemovalDetail(t *testing.T) {
+	absence := newClientKeyAbsenceGoldenFields(t)
+	if err := SignClientKeyAbsenceObservation(&absence, clientKeyV2GoldenSigner(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := bare.Verify(bare.Domain, bare.Request, bare.Signer); err != nil {
+	encoded, err := absence.Bytes()
+	if err != nil {
 		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	names := slices.Sorted(maps.Keys(fields))
+	if !slices.Equal(names, []string{"client_id", "domain", "observed_at", "reason", "request", "schema", "signature", "signer"}) {
+		t.Fatalf("the absence statement's fields differ: %v", names)
 	}
 }
 
@@ -188,10 +206,10 @@ func flipClientKeyAbsenceSignatureS(value *ClientKeyAbsenceObservation) {
 	value.Signature[64] ^= 1
 }
 
-// A batch response carries each client's own result. A reader of the
-// earlier member form, which requires a history, refuses an absence; an
-// unknown refusal code or a member of no known form is refused.
-func TestClientKeyObservationBatchMembersCarryHistoryAbsenceOrRefusal(t *testing.T) {
+// A batch response carries each client's own result. A reader of the earlier
+// member form, which requires a history, refuses an absence; a member of no
+// known form is refused.
+func TestClientKeyObservationBatchMembersCarryHistoryOrAbsence(t *testing.T) {
 	history, err := json.Marshal(ClientKeyHistoryResponse{History: [][]byte{[]byte("retained-wrapper")}, Observation: []byte("retained-observation")})
 	if err != nil {
 		t.Fatal(err)
@@ -200,15 +218,11 @@ func TestClientKeyObservationBatchMembersCarryHistoryAbsenceOrRefusal(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused, err := json.Marshal(ClientKeyObservationRefusal{Refused: ClientKeyRefusalFollowsDecision})
+	encoded, err := json.Marshal(ClientKeyObservationBatchResponse{Responses: []json.RawMessage{history, absence}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := json.Marshal(ClientKeyObservationBatchResponse{Responses: []json.RawMessage{history, absence, refused}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeClientKeyObservationBatchResponse(encoded, uint64(len(encoded)), 3)
+	decoded, err := DecodeClientKeyObservationBatchResponse(encoded, uint64(len(encoded)), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,13 +232,13 @@ func TestClientKeyObservationBatchMembersCarryHistoryAbsenceOrRefusal(t *testing
 			t.Fatal(err)
 		}
 	}
-	if forms[0].History == nil || forms[0].Absence != nil || forms[1].Absence == nil || string(forms[1].Absence.Absence) != "retained-absence" || forms[1].History != nil || forms[2].Refused != ClientKeyRefusalFollowsDecision || forms[2].History != nil || forms[2].Absence != nil {
+	if forms[0].History == nil || forms[0].Absence != nil || forms[1].Absence == nil || string(forms[1].Absence.Absence) != "retained-absence" || forms[1].History != nil {
 		t.Fatalf("member forms differ: %+v", forms)
 	}
 	if _, err := DecodeClientKeyHistoryResponse(absence, uint64(len(absence))); err == nil {
 		t.Fatal("the history decoder read an absence as a history")
 	}
-	for _, body := range []string{`{"refused":"later"}`, `{"refused":""}`, `{"absence":""}`, `{"absence":"AA==","history":null}`, `{"other":1}`, `[]`} {
+	for _, body := range []string{`{"refused":"later"}`, `{"absence":""}`, `{"absence":"AA==","history":null}`, `{"other":1}`, `[]`} {
 		if _, err := DecodeClientKeyObservationMember([]byte(body), uint64(len(body))); err == nil {
 			t.Errorf("member %s was admitted", body)
 		}

@@ -101,6 +101,7 @@ func (self *HTTPClientKeyHistoryReader) readBatchAttempt(ctx context.Context, ba
 	}
 	request.Header.Set("Authorization", "Bearer "+credential)
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(protocol.ClientKeyObservationMembersHeader, protocol.ClientKeyObservationMembersAbsenceV1)
 	response, err := doReleaseApiHttpRequest(client, request)
 	if err != nil {
 		return nil, errors.Join(err, ctx.Err())

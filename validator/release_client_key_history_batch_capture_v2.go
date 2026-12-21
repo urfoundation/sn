@@ -16,8 +16,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each response keeps its independent statement (a served head or a signed
-// absence) and full capture identity.
+// Each response keeps its independent statement, a served head or a signed
+// absence, and its full capture identity.
 type releaseClientKeyBatchV2Capture struct {
 	statement   releaseClientKeyStatementV2
 	contentHash string
@@ -25,9 +25,6 @@ type releaseClientKeyBatchV2Capture struct {
 
 // Missing slots alone request fresh observations. A retained slot supplies its
 // original nonce and bytes, never a request that asks the server to backdate.
-// A member the operator refuses keeps no slot, while its verified siblings
-// keep theirs, so a retry asks only for the refused member; the refusal is
-// returned once every sibling is retained.
 func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader *HTTPClientKeyHistoryReader, stateDir string, domain protocol.ClientKeyHistoryDomain, requests []protocol.ClientKeyObservationRequest, maximum, maximumHistory uint64) (result []releaseClientKeyBatchV2Capture, resultErr error) {
 	if ctx == nil || reader == nil || maximum == 0 || maximum > protocol.MaxClientKeyHistoryResponseBytes || maximumHistory == 0 || len(requests) == 0 || len(requests) > protocol.MaxClientKeyObservationBatchClients {
 		return nil, errors.New("client-key batch capture owner or bound is incomplete")
@@ -60,7 +57,6 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 	owners := make([]*releaseMeasurementInputV2Owner, len(requests))
 	sources := make([]releaseClientKeyCapturedV2Response, len(requests))
 	retained := make([]bool, len(requests))
-	refused := make([]string, len(requests))
 	missing := make([]int, 0, len(requests))
 	var historyBytes, historyEntries, responseBytes uint64
 	defer func() {
@@ -132,14 +128,6 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 				return nil, errors.New("client-key batch fresh response escaped the admitted history/control allowance")
 			}
 			responseBytes += uint64(len(encoded))
-			member, err := protocol.DecodeClientKeyObservationMember(encoded, uint64(len(encoded)))
-			if err != nil {
-				return nil, err
-			}
-			if member.Refused != "" {
-				refused[missing[index]] = member.Refused
-				continue
-			}
 			historyBytes += uint64(len(encoded))
 			sources[missing[index]].encoded = encoded
 		}
@@ -147,9 +135,6 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 	queries := []stabi.ClientKeyAuthorityQuery{}
 	queryKVs := make(map[stabi.ClientKeyAuthorityQuery]bool)
 	for index, source := range sources {
-		if refused[index] != "" {
-			continue
-		}
 		if err := reads.reserveResponse(ctx, chain, domain, source.request, uint64(len(source.encoded))); err != nil {
 			return nil, err
 		}
@@ -169,24 +154,15 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 	}
 	result = make([]releaseClientKeyBatchV2Capture, len(sources))
 	for index, source := range sources {
-		if refused[index] != "" {
-			continue
-		}
 		statement, err := verifyReservedReleaseClientKeyStatementV2(ctx, chain, source.encoded, source.maximum, domain, source.request, retained[index])
 		if err != nil {
 			return nil, err
 		}
 		result[index] = releaseClientKeyBatchV2Capture{statement: statement, contentHash: ReleaseMeasurementContentHash(source.encoded)}
 	}
-	// Refuse the whole in-memory result before writing if any sibling failed
-	// verification. A later storage failure preserves already-created exact
-	// immutable slots. A refused member writes nothing.
-	var refusals error
+	// Refuse the whole in-memory result before writing if any sibling failed.
+	// A later storage failure preserves already-created exact immutable slots.
 	for index, source := range sources {
-		if refused[index] != "" {
-			refusals = errors.Join(refusals, &releaseClientKeyRefusalV2Error{clientID: source.request.ClientID, code: refused[index]})
-			continue
-		}
 		var err error
 		if retained[index] {
 			err = owners[index].sync()
@@ -196,9 +172,6 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 		if err := errors.Join(err, owners[index].check()); err != nil {
 			return nil, err
 		}
-	}
-	if refusals != nil {
-		return nil, refusals
 	}
 	return result, nil
 }

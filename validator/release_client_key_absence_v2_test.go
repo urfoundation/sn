@@ -19,11 +19,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -31,18 +29,21 @@ import (
 	"github.com/urnetwork/connect"
 )
 
-// Fixed synthetic times of the absences below, unix seconds.
-const (
-	releaseClientKeyAbsenceTestRemovedAt  = uint64(1766300000)
-	releaseClientKeyAbsenceTestObservedAt = uint64(1766300600)
-)
+// The fixed synthetic observation time of the absences below, unix seconds.
+const releaseClientKeyAbsenceTestObservedAt = uint64(1766300600)
 
-// One operator-signed absence capture for the exact request, wrapped as the
-// server publishes it. The signer is the fixture's operator root unless the
-// caller names another test owner.
+// One operator-signed no-current-key capture for the exact request, wrapped as
+// the server publishes it. The signer is the fixture's operator root unless
+// the caller names another test owner.
 func releaseClientKeyTestAbsenceResponse(t testing.TB, deployment string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, signer string) []byte {
 	t.Helper()
-	absence := protocol.ClientKeyAbsenceObservation{Domain: domain, ClientID: request.ClientID, Reason: protocol.ClientKeyAbsenceRemoved, LastGeneration: 1, LastRegistrationHash: [32]byte{0x51}, RemovedAt: releaseClientKeyAbsenceTestRemovedAt, ObservedAt: releaseClientKeyAbsenceTestObservedAt, Request: request}
+	return releaseClientKeyTestReasonResponse(t, deployment, domain, request, signer, protocol.ClientKeyAbsenceNoCurrentKey)
+}
+
+// An absence capture under any of its reasons.
+func releaseClientKeyTestReasonResponse(t testing.TB, deployment string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, signer string, reason string) []byte {
+	t.Helper()
+	absence := protocol.ClientKeyAbsenceObservation{Domain: domain, ClientID: request.ClientID, Reason: reason, ObservedAt: releaseClientKeyAbsenceTestObservedAt, Request: request}
 	if err := protocol.SignClientKeyAbsenceObservation(&absence, releaseClientKeyTestSigner(t, signer)); err != nil {
 		t.Fatal(err)
 	}
@@ -57,28 +58,15 @@ func releaseClientKeyTestAbsenceResponse(t testing.TB, deployment string, domain
 	return body
 }
 
-// A batch operator whose member function answers each request: a history
-// (releaseClientKeyTestResponse), an absence or a refusal. Every batch's
-// census is recorded in arrival order.
-type releaseClientKeyAbsenceTestOperator struct {
-	mu      sync.Mutex
-	batches [][][16]byte
-}
-
-func (self *releaseClientKeyAbsenceTestOperator) census() [][][16]byte {
-	self.mu.Lock()
-	defer self.mu.Unlock()
-	return slices.Clone(self.batches)
-}
-
-func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID uint64, member func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte) (*HTTPClientKeyHistoryReader, *releaseClientKeyAbsenceTestOperator) {
+// A reader of a batch operator whose member function answers each request with
+// a history (releaseClientKeyTestResponse) or an absence.
+func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID uint64, member func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte) *HTTPClientKeyHistoryReader {
 	t.Helper()
 	owned := *cfg
 	domain := protocol.ClientKeyHistoryDomain{ChainID: owned.ChainID, GenesisHash: common.HexToHash(owned.GenesisHash), Netuid: owned.Netuid, Coordinator: common.HexToAddress(owned.Coordinator), SettlementVault: common.HexToAddress(owned.SettlementVault), DeploymentIDHash: sha256.Sum256([]byte(owned.DeploymentID)), PolicyHash: common.HexToHash(owned.PolicyHash), NoID: noID}
-	operator := &releaseClientKeyAbsenceTestOperator{}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
-		if r.Method != http.MethodPost || r.URL.Path != "/sn/client-key/observations" || r.Header.Get("Authorization") != "Bearer client-key-test" {
+		if r.Method != http.MethodPost || r.URL.Path != "/sn/client-key/observations" || r.Header.Get("Authorization") != "Bearer client-key-test" || r.Header.Get(protocol.ClientKeyObservationMembersHeader) != protocol.ClientKeyObservationMembersAbsenceV1 {
 			http.Error(w, "invalid capture", 400)
 			return
 		}
@@ -92,15 +80,10 @@ func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		census := make([][16]byte, len(batch.Requests))
 		response := protocol.ClientKeyObservationBatchResponse{Responses: make([]json.RawMessage, len(batch.Requests))}
 		for index, request := range batch.Requests {
-			census[index] = request.ClientID
 			response.Responses[index] = member(domain, request)
 		}
-		operator.mu.Lock()
-		operator.batches = append(operator.batches, census)
-		operator.mu.Unlock()
 		body, err := json.Marshal(response)
 		if err != nil || uint64(len(body)) > batch.MaximumResponseBytes {
 			http.Error(w, "excessive fixture batch", 500)
@@ -114,15 +97,15 @@ func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reader, operator
+	return reader
 }
 
 // Serves the operator's signed absence for absentId and the fixture history
 // for every other member; the public current key read says none for absentId.
-func releaseClientKeyAbsenceTestRemove(t testing.TB, fixture *releaseHeadV2TestFixture, noID uint64, absentId connect.Id) *releaseClientKeyAbsenceTestOperator {
+func releaseClientKeyAbsenceTestRemove(t testing.TB, fixture *releaseHeadV2TestFixture, noID uint64, absentId connect.Id) {
 	t.Helper()
 	measurement := fixture.steerer.contexts[noID]
-	reader, operator := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, noID, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
+	reader := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, noID, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
 		if connect.Id(request.ClientID) == absentId {
 			return releaseClientKeyTestAbsenceResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, "12")
 		}
@@ -136,7 +119,6 @@ func releaseClientKeyAbsenceTestRemove(t testing.TB, fixture *releaseHeadV2TestF
 		}
 		return lookup(clientId)
 	}
-	return operator
 }
 
 // The root cause, end to end: a bound provider its network removed. Steering
@@ -246,6 +228,99 @@ func releaseClientKeyAbsenceTestRetainedRows(t *testing.T, fixture *releaseHeadV
 	return rows
 }
 
+// A bound client that rotated its key after the decision, here to another key
+// and back to the bound one: the operator serves its current key and signs
+// that it states none for the decision. Neither key's evidence counts for the
+// binding, and the attempt completes.
+func TestReleaseHeadV2SupersededKeyScoresProviderAsUnbound(t *testing.T) {
+	t.Parallel()
+	for _, current := range [][32]byte{{0x77}, {0x31}} {
+		fixture := newReleaseHeadV2TestFixture(t, 2)
+		index, victimId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
+		oracle := releaseKeyMismatchTestUnboundOracle(t, fixture.measurement, index)
+		reader := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
+			if connect.Id(request.ClientID) == victimId {
+				return releaseClientKeyTestReasonResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, "12", protocol.ClientKeyAbsenceNotStated)
+			}
+			return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
+		})
+		measurement := fixture.steerer.contexts[9]
+		measurement.ClientKeyHistory = reader
+		lookup := measurement.ClientKey
+		measurement.ClientKey = func(clientId connect.Id) ([32]byte, bool, error) {
+			if clientId == victimId {
+				return current, true, nil
+			}
+			return lookup(clientId)
+		}
+		result, err := fixture.gather(t.Context(), fixture.options(t))
+		if err != nil {
+			t.Fatalf("a bound client that rotated its key (to %x) failed the steering attempt: %v", current[:1], err)
+		}
+		row := result.Bindings[index]
+		if result.Bound[9][victimId] || row.LocalClientKey != releaseHex32([32]byte{}) || row.ClientKeyObservationHash == "" || !reflect.DeepEqual(result.Weights, oracle.want.SelectedHead) || !reflect.DeepEqual(result.Bound, oracle.want.BoundProviders) {
+			t.Fatalf("the client was not scored exactly as an unbound provider (key %x): %+v", current[:1], row)
+		}
+		fixture.assertNoEMACommit(t)
+	}
+}
+
+// A client removed, or registered, between the current key read and the
+// operator's signature: the read is made once more after the statement, agrees
+// with it, and the attempt completes on the signed state.
+func TestReleaseHeadV2ClientChangedBetweenKeyReadAndStatement(t *testing.T) {
+	t.Parallel()
+	for _, removed := range []bool{true, false} {
+		fixture := newReleaseHeadV2TestFixture(t, 2)
+		index, victimId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
+		measurement := fixture.steerer.contexts[9]
+		lookup := measurement.ClientKey
+		if removed {
+			releaseClientKeyAbsenceTestRemove(t, fixture, 9, victimId)
+		}
+		var reads []connect.Id
+		measurement.ClientKey = func(clientId connect.Id) ([32]byte, bool, error) {
+			reads = append(reads, clientId)
+			if clientId != victimId {
+				return lookup(clientId)
+			}
+			prior := 0
+			for _, read := range reads {
+				if read == victimId {
+					prior++
+				}
+			}
+			// the first read precedes the change, the second follows it
+			if (prior == 1) == removed {
+				return [32]byte{0x31}, true, nil
+			}
+			return [32]byte{}, false, nil
+		}
+		result, err := fixture.gather(t.Context(), fixture.options(t))
+		if err != nil {
+			t.Fatalf("a client that changed during the attempt (removed=%t) failed it: %v", removed, err)
+		}
+		row := result.Bindings[index]
+		want := releaseHex32([32]byte{0x31})
+		if removed {
+			want = releaseHex32([32]byte{})
+		}
+		if row.LocalClientKey != want || row.ClientKeyObservationHash == "" || result.Bound[9][victimId] == removed {
+			t.Fatalf("the row differs from the signed state (removed=%t): %+v", removed, row)
+		}
+		count := map[connect.Id]int{}
+		for _, read := range reads {
+			count[read]++
+		}
+		for clientId, reads := range count {
+			if want := map[bool]int{true: 2, false: 1}[clientId == victimId]; reads != want {
+				t.Fatalf("client %s had %d current key reads, not %d", clientId, reads, want)
+			}
+		}
+		fixture.assertNoEMACommit(t)
+	}
+}
+
 // A key reappearing contradicts the operator's signed absence: the collector
 // refuses the attempt rather than record either key.
 func TestReleaseHeadV2RefusesSignedAbsenceContradictedByCurrentKey(t *testing.T) {
@@ -278,7 +353,7 @@ func TestReleaseHeadV2RefusesAbsenceOfAnotherRequestDomainOrSigner(t *testing.T)
 		releaseClientKeyAbsenceTestRemove(t, fixture, 9, victimId)
 		measurement := fixture.steerer.contexts[9]
 		honest := measurement.ClientKeyHistory
-		reader, _ := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
+		reader := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
 			if connect.Id(request.ClientID) != victimId {
 				return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
 			}
@@ -299,66 +374,6 @@ func TestReleaseHeadV2RefusesAbsenceOfAnotherRequestDomainOrSigner(t *testing.T)
 		}
 		measurement.ClientKeyHistory = honest
 		fixture.assertNoEMACommit(t)
-	}
-}
-
-// A refused member keeps no capture while its verified siblings keep theirs,
-// so the retry of the same decision asks the operator for the refused member
-// alone, and the refusal names its cause.
-func TestReleaseClientKeyBatchRefusedMemberRetainsSiblingsAndRetriesAlone(t *testing.T) {
-	t.Parallel()
-	fixture := newReleaseKeyMismatchHistoricalTestFixture(t)
-	// a fresh validator state holds no capture for the decision yet
-	fixture.history.cfg.StateDir = newReleaseHeadV2TestStateDir(t)
-	hotkey := fixture.history.initial[fixture.history.participants[0].NoID].InitialCut.Activation.Hotkey
-	var requests []protocol.ClientKeyObservationRequest
-	var domain protocol.ClientKeyHistoryDomain
-	for _, clientId := range []connect.Id{fixture.victimId, fixture.matchedId} {
-		var request protocol.ClientKeyObservationRequest
-		var err error
-		domain, request, err = releaseClientKeyDecisionV2(&fixture.history.cfg, 1, hotkey, fixture.artifact, clientId)
-		if err != nil {
-			t.Fatal(err)
-		}
-		requests = append(requests, request)
-	}
-	refusedId := fixture.victimId
-	reader, operator := newReleaseClientKeyAbsenceTestReader(t, &fixture.history.cfg, 1, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
-		if connect.Id(request.ClientID) == refusedId {
-			body, err := json.Marshal(protocol.ClientKeyObservationRefusal{Refused: protocol.ClientKeyRefusalFollowsDecision})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return body
-		}
-		return releaseClientKeyTestResponse(t, fixture.history.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
-	})
-	for attempt := range 2 {
-		budget := releaseHeadV2Budget{limit: fixture.history.cfg.EvidenceV2.Bounds.MaxControlBytes}
-		keyCtx, keyReads, err := newReleaseClientKeyAuthorityV2Reads(t.Context(), fixture.chain, &fixture.history.cfg, fixture.artifact, hotkey, &budget)
-		if err != nil {
-			t.Fatal(err)
-		}
-		captures, err := captureReleaseClientKeysV2(keyCtx, fixture.chain, reader, fixture.history.cfg.StateDir, domain, requests, protocol.MaxClientKeyHistoryResponseBytes, fixture.history.cfg.EvidenceV2.Bounds.MaxHistoryBytes)
-		err = keyReads.finish(err)
-		var refusal *releaseClientKeyRefusalV2Error
-		if err == nil || captures != nil || !errors.As(err, &refusal) || refusal.code != protocol.ClientKeyRefusalFollowsDecision || refusal.clientID != [16]byte(refusedId) {
-			t.Fatalf("attempt %d: a refused member did not fail its decision with its cause: %v", attempt, err)
-		}
-	}
-	census := operator.census()
-	if len(census) != 2 || len(census[0]) != 2 || len(census[1]) != 1 || census[1][0] != [16]byte(refusedId) {
-		t.Fatalf("the retry asked again for members whose captures were retained: %x", census)
-	}
-	for _, request := range requests {
-		path, err := releaseClientKeyCaptureV2Path(fixture.history.cfg.StateDir, domain, request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, statErr := os.Stat(path)
-		if retained := statErr == nil; retained == (connect.Id(request.ClientID) == refusedId) {
-			t.Fatalf("member %s retention differs from its result: %v", connect.Id(request.ClientID), statErr)
-		}
 	}
 }
 
@@ -384,7 +399,7 @@ func TestReleaseEvidenceV2DecisionHistoricalAbsenceReplaysAsUnbound(t *testing.T
 		}
 		requests = append(requests, request)
 	}
-	reader, _ := newReleaseClientKeyAbsenceTestReader(t, &fixture.history.cfg, 1, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
+	reader := newReleaseClientKeyAbsenceTestReader(t, &fixture.history.cfg, 1, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
 		if connect.Id(request.ClientID) == fixture.victimId {
 			return releaseClientKeyTestAbsenceResponse(t, fixture.history.cfg.DeploymentID, domain, request, "12")
 		}
