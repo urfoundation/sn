@@ -222,6 +222,7 @@ func releaseDiagnostic(ctx context.Context, domain, code string, epoch uint64, k
 		"authentication_pending", "authentication_unavailable", "authentication_recovery_required", "authentication_ready", "authentication_revoked", "jwt_rejection_save_failed", "network_sign_in_rejected",
 		"ledger_audit_retrying", "ledger_audit_approve", "ledger_audit_challenge", "ledger_audit_demand", "ledger_audit_refuse", "ledger_audit_ctf_census_bound",
 		"head_summary_uploaded", "head_summary_upload_failed", "head_summary_dropped", "head_summary_build_failed", "head_fleets_excluded",
+		"head_client_key_absent", "head_client_key_superseded", "head_client_history_too_large", "head_client_history_unserved",
 		"validator_class_ready", "validator_class_unavailable",
 		"publication_past_retention", "startup_replay_local":
 	default:

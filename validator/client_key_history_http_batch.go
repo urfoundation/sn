@@ -19,6 +19,7 @@ import (
 
 // Every retry keeps the exact nonce and decision; incomplete bodies confer no
 // authority. Transport retry and admission fallback never multiply reservations.
+// Only a crowded member costs a third one, in a batch of its own.
 func (self *HTTPClientKeyHistoryReader) ReadBatch(ctx context.Context, requests []protocol.ClientKeyObservationRequest, maximum uint64) (result [][]byte, resultErr error) {
 	if ctx == nil || self == nil || self.client == nil || self.byJwt == nil || self.batchEndpoint == "" {
 		return nil, errors.New("client-key batch has no actual authenticated Http owner")
@@ -33,6 +34,51 @@ func (self *HTTPClientKeyHistoryReader) ReadBatch(ctx context.Context, requests 
 			result = nil
 		}
 	}()
+	result, err := self.readBatchCensus(ctx, owned)
+	if err != nil {
+		return nil, err
+	}
+	return self.readCrowdedMembers(ctx, owned, result)
+}
+
+// A crowded member's history does not fit beside its batch's other histories,
+// which must cost neither them nor the client anything. The client is asked for
+// alone, and that answer is its result, whatever it is. The rest of the
+// census's response allowance is shared evenly among such members.
+func (self *HTTPClientKeyHistoryReader) readCrowdedMembers(ctx context.Context, owned protocol.ClientKeyObservationBatchRequest, result [][]byte) ([][]byte, error) {
+	remaining := owned.MaximumResponseBytes
+	var crowded []int
+	for index, encoded := range result {
+		if protocol.IsClientKeyObservationCrowdedMember(encoded) {
+			crowded = append(crowded, index)
+			continue
+		}
+		remaining -= min(remaining, uint64(len(encoded)))
+	}
+	if len(crowded) != 0 && len(owned.Requests) == 1 {
+		return nil, errors.New("client-key batch of one client was answered as crowded")
+	}
+	for position, index := range crowded {
+		maximum := remaining / uint64(len(crowded)-position)
+		if maximum == 0 {
+			return nil, errors.New("client-key batch exhausted its response allowance before its crowded members")
+		}
+		alone, err := self.readBatchAttempt(ctx, protocol.ClientKeyObservationBatchRequest{Requests: owned.Requests[index : index+1], MaximumResponseBytes: maximum})
+		if err != nil {
+			return nil, err
+		}
+		if protocol.IsClientKeyObservationCrowdedMember(alone[0]) {
+			return nil, errors.New("client-key batch of one client was answered as crowded")
+		}
+		remaining -= uint64(len(alone[0]))
+		result[index] = alone[0]
+	}
+	return result, nil
+}
+
+// The census in one batch, or in smaller ones when its work is refused.
+func (self *HTTPClientKeyHistoryReader) readBatchCensus(ctx context.Context, owned protocol.ClientKeyObservationBatchRequest) ([][]byte, error) {
+	maximum := owned.MaximumResponseBytes
 	result, err := self.readBatchAttempt(ctx, owned)
 	if ctx.Err() == nil && retryableClientKeyObservationHttpError(err) {
 		if err := waitReleaseSnapshotRetry(ctx, clientKeyObservationRetryDelay); err != nil {
@@ -101,7 +147,7 @@ func (self *HTTPClientKeyHistoryReader) readBatchAttempt(ctx context.Context, ba
 	}
 	request.Header.Set("Authorization", "Bearer "+credential)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set(protocol.ClientKeyObservationMembersHeader, protocol.ClientKeyObservationMembersAbsenceV1)
+	request.Header.Set(protocol.ClientKeyObservationMembersHeader, protocol.ClientKeyObservationMembersV1)
 	response, err := doReleaseApiHttpRequest(client, request)
 	if err != nil {
 		return nil, errors.Join(err, ctx.Err())

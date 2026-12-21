@@ -22,7 +22,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/urfoundation/sn/protocol"
@@ -40,9 +42,25 @@ func releaseClientKeyTestAbsenceResponse(t testing.TB, deployment string, domain
 	return releaseClientKeyTestReasonResponse(t, deployment, domain, request, signer, protocol.ClientKeyAbsenceNoCurrentKey)
 }
 
-// An absence capture under any of its reasons.
+// The operator's signed capture under any reason a client has no served
+// history: an absence, or an unserved statement of a client that has a key.
 func releaseClientKeyTestReasonResponse(t testing.TB, deployment string, domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, signer string, reason string) []byte {
 	t.Helper()
+	if reason == protocol.ClientKeyUnservedHistoryTooLarge || reason == protocol.ClientKeyUnservedNoServedHistory {
+		unserved := protocol.ClientKeyUnservedObservation{Domain: domain, ClientID: request.ClientID, Reason: reason, ObservedAt: releaseClientKeyAbsenceTestObservedAt, Request: request}
+		if err := protocol.SignClientKeyUnservedObservation(&unserved, releaseClientKeyTestSigner(t, signer)); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := unserved.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(protocol.ClientKeyUnservedResponse{Unserved: releaseClientKeyTestEnvelope(t, domain, deployment, protocol.ClientKeyUnservedEvidenceKind, encoded)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
 	absence := protocol.ClientKeyAbsenceObservation{Domain: domain, ClientID: request.ClientID, Reason: reason, ObservedAt: releaseClientKeyAbsenceTestObservedAt, Request: request}
 	if err := protocol.SignClientKeyAbsenceObservation(&absence, releaseClientKeyTestSigner(t, signer)); err != nil {
 		t.Fatal(err)
@@ -59,14 +77,22 @@ func releaseClientKeyTestReasonResponse(t testing.TB, deployment string, domain 
 }
 
 // A reader of a batch operator whose member function answers each request with
-// a history (releaseClientKeyTestResponse) or an absence.
+// a history (releaseClientKeyTestResponse) or a statement of why there is none.
 func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID uint64, member func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte) *HTTPClientKeyHistoryReader {
+	t.Helper()
+	return newReleaseClientKeyMembersTestReader(t, cfg, noID, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, _ int) []byte {
+		return member(domain, request)
+	})
+}
+
+// The member function also has the number of clients in the request's batch.
+func newReleaseClientKeyMembersTestReader(t testing.TB, cfg *ReleaseConfig, noID uint64, member func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, clients int) []byte) *HTTPClientKeyHistoryReader {
 	t.Helper()
 	owned := *cfg
 	domain := protocol.ClientKeyHistoryDomain{ChainID: owned.ChainID, GenesisHash: common.HexToHash(owned.GenesisHash), Netuid: owned.Netuid, Coordinator: common.HexToAddress(owned.Coordinator), SettlementVault: common.HexToAddress(owned.SettlementVault), DeploymentIDHash: sha256.Sum256([]byte(owned.DeploymentID)), PolicyHash: common.HexToHash(owned.PolicyHash), NoID: noID}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
-		if r.Method != http.MethodPost || r.URL.Path != "/sn/client-key/observations" || r.Header.Get("Authorization") != "Bearer client-key-test" || r.Header.Get(protocol.ClientKeyObservationMembersHeader) != protocol.ClientKeyObservationMembersAbsenceV1 {
+		if r.Method != http.MethodPost || r.URL.Path != "/sn/client-key/observations" || r.Header.Get("Authorization") != "Bearer client-key-test" || r.Header.Get(protocol.ClientKeyObservationMembersHeader) != protocol.ClientKeyObservationMembersV1 {
 			http.Error(w, "invalid capture", 400)
 			return
 		}
@@ -82,7 +108,7 @@ func newReleaseClientKeyAbsenceTestReader(t testing.TB, cfg *ReleaseConfig, noID
 		}
 		response := protocol.ClientKeyObservationBatchResponse{Responses: make([]json.RawMessage, len(batch.Requests))}
 		for index, request := range batch.Requests {
-			response.Responses[index] = member(domain, request)
+			response.Responses[index] = member(domain, request, len(batch.Requests))
 		}
 		body, err := json.Marshal(response)
 		if err != nil || uint64(len(body)) > batch.MaximumResponseBytes {
@@ -121,7 +147,7 @@ func releaseClientKeyAbsenceTestRemove(t testing.TB, fixture *releaseHeadV2TestF
 	}
 }
 
-// The root cause, end to end: a bound provider its network removed. Steering
+// End to end: a bound provider its network removed. Steering
 // must continue, record the operator's signed absence as the row's capture
 // with a zero local key, score the provider exactly as unbound, and seal an
 // artifact the verifier replays to the same decision from retained bytes.
@@ -228,19 +254,30 @@ func releaseClientKeyAbsenceTestRetainedRows(t *testing.T, fixture *releaseHeadV
 	return rows
 }
 
-// A bound client that rotated its key after the decision, here to another key
-// and back to the bound one: the operator serves its current key and signs
-// that it states none for the decision. Neither key's evidence counts for the
-// binding, and the attempt completes.
-func TestReleaseHeadV2SupersededKeyScoresProviderAsUnbound(t *testing.T) {
+// A bound client that has a current key, but no signed key for the decision:
+// it rotated after the decision, here to another key and back to the bound one,
+// its history is too large even for a batch of its own, or the operator serves
+// none. No key's evidence counts for the binding, the attempt completes, and
+// the steering journal counts the binding under its own reason.
+func TestReleaseHeadV2ClientWithoutADecisionKeyScoresProviderAsUnbound(t *testing.T) {
 	t.Parallel()
-	for _, current := range [][32]byte{{0x77}, {0x31}} {
+	for _, test := range []struct {
+		current [32]byte
+		reason  string
+		code    string
+	}{
+		{current: [32]byte{0x77}, reason: protocol.ClientKeyAbsenceSuperseded, code: "head_client_key_superseded"},
+		{current: [32]byte{0x31}, reason: protocol.ClientKeyAbsenceSuperseded, code: "head_client_key_superseded"},
+		{current: [32]byte{0x31}, reason: protocol.ClientKeyUnservedHistoryTooLarge, code: "head_client_history_too_large"},
+		{current: [32]byte{0x31}, reason: protocol.ClientKeyUnservedNoServedHistory, code: "head_client_history_unserved"},
+	} {
+		current := test.current
 		fixture := newReleaseHeadV2TestFixture(t, 2)
 		index, victimId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
 		oracle := releaseKeyMismatchTestUnboundOracle(t, fixture.measurement, index)
 		reader := newReleaseClientKeyAbsenceTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest) []byte {
 			if connect.Id(request.ClientID) == victimId {
-				return releaseClientKeyTestReasonResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, "12", protocol.ClientKeyAbsenceNotStated)
+				return releaseClientKeyTestReasonResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, "12", test.reason)
 			}
 			return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
 		})
@@ -253,15 +290,91 @@ func TestReleaseHeadV2SupersededKeyScoresProviderAsUnbound(t *testing.T) {
 			}
 			return lookup(clientId)
 		}
-		result, err := fixture.gather(t.Context(), fixture.options(t))
+		output := &releaseDiagnosticCapture{written: make(chan struct{}, 4)}
+		ctx, journal, err := newReleaseDiagnostics(t.Context(), output, func() time.Time { return time.Unix(1_800_000_000, 0) })
 		if err != nil {
-			t.Fatalf("a bound client that rotated its key (to %x) failed the steering attempt: %v", current[:1], err)
+			t.Fatal(err)
+		}
+		result, err := fixture.gather(ctx, fixture.options(t))
+		if err != nil {
+			t.Fatalf("a bound client under %s (current key %x) failed the steering attempt: %v", test.reason, current[:1], err)
+		}
+		<-output.written
+		if err := journal.close(); err != nil {
+			t.Fatal(err)
+		}
+		if line := output.String(); strings.Count(line, "\n") != 1 || !strings.Contains(line, "domain=steering code="+test.code+" ") || !strings.Contains(line, " attempt=1 ") || !strings.Contains(line, " operator_id=9 operator_known=true ") {
+			t.Fatalf("the journal did not count one binding under %s: %q", test.reason, line)
 		}
 		row := result.Bindings[index]
 		if result.Bound[9][victimId] || row.LocalClientKey != releaseHex32([32]byte{}) || row.ClientKeyObservationHash == "" || !reflect.DeepEqual(result.Weights, oracle.want.SelectedHead) || !reflect.DeepEqual(result.Bound, oracle.want.BoundProviders) {
 			t.Fatalf("the client was not scored exactly as an unbound provider (key %x): %+v", current[:1], row)
 		}
 		fixture.assertNoEMACommit(t)
+	}
+}
+
+// A client whose history does not fit beside its batch's others is asked for
+// alone, under the same request, before anything is decided about it. Served
+// alone, it is scored as if the batch had carried it. Its siblings are asked
+// for once either way.
+func TestReleaseHeadV2CrowdedClientIsAskedForAlone(t *testing.T) {
+	t.Parallel()
+	gather := func(crowd bool) (releaseHeadResult, map[connect.Id][]protocol.ClientKeyObservationRequest, connect.Id) {
+		fixture := newReleaseHeadV2TestFixture(t, 2)
+		_, crowdedId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
+		asked := map[connect.Id][]protocol.ClientKeyObservationRequest{}
+		var stateLock sync.Mutex
+		fixture.steerer.contexts[9].ClientKeyHistory = newReleaseClientKeyMembersTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, clients int) []byte {
+			stateLock.Lock()
+			defer stateLock.Unlock()
+			clientId := connect.Id(request.ClientID)
+			asked[clientId] = append(asked[clientId], request)
+			if crowd && clientId == crowdedId && clients != 1 {
+				return []byte(protocol.ClientKeyObservationCrowdedMember)
+			}
+			return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
+		})
+		result, err := fixture.gather(t.Context(), fixture.options(t))
+		if err != nil {
+			t.Fatalf("a crowded batch (%t) failed the steering attempt: %v", crowd, err)
+		}
+		fixture.assertNoEMACommit(t)
+		stateLock.Lock()
+		defer stateLock.Unlock()
+		return result, asked, crowdedId
+	}
+	want, _, _ := gather(false)
+	result, asked, crowdedId := gather(true)
+	if !result.Bound[9][crowdedId] || !reflect.DeepEqual(result.Weights, want.Weights) || !reflect.DeepEqual(result.Bound, want.Bound) {
+		t.Fatal("a client served alone was not scored as in an uncrowded batch")
+	}
+	if len(asked) < 2 {
+		t.Fatal("the crowded client had no sibling")
+	}
+	for clientId, requests := range asked {
+		if clientId != crowdedId && len(requests) != 1 || clientId == crowdedId && (len(requests) != 2 || requests[0] != requests[1]) {
+			t.Fatalf("client %s was asked for %d times, or under another request", clientId, len(requests))
+		}
+	}
+}
+
+// Crowded is an answer about a batch of several clients, and never a client's
+// result. A batch of one answered so fails the read, as an unknown form does.
+func TestHTTPClientKeyHistoryReaderRefusesACrowdedBatchOfOne(t *testing.T) {
+	t.Parallel()
+	fixture := newReleaseHeadV2TestFixture(t, 2)
+	reader := newReleaseClientKeyMembersTestReader(t, fixture.steerer.cfg, 9, func(protocol.ClientKeyHistoryDomain, protocol.ClientKeyObservationRequest, int) []byte {
+		return []byte(protocol.ClientKeyObservationCrowdedMember)
+	})
+	requests := make([]protocol.ClientKeyObservationRequest, 2)
+	for index := range requests {
+		requests[index] = protocol.ClientKeyObservationRequest{ClientID: [16]byte{byte(index + 1)}, ValidatorHotkey: [32]byte{1}, NativeBlock: 101, NativeHash: [32]byte{2}, NativeEpoch: 3, DecisionBoundary: protocol.ClientKeyEffectiveBoundary{Epoch: 4, Block: 100, Hash: [32]byte{5}}, Nonce: [32]byte{6, byte(index + 1)}}
+	}
+	for _, count := range []int{1, 2} {
+		if result, err := reader.ReadBatch(t.Context(), requests[:count], protocol.MaxClientKeyObservationBatchResponseBytes); result != nil || err == nil || !strings.Contains(err.Error(), "batch of one client was answered as crowded") {
+			t.Fatalf("%d clients: a crowded answer became a result: %d, %v", count, len(result), err)
+		}
 	}
 }
 
@@ -411,7 +524,7 @@ func TestReleaseEvidenceV2DecisionHistoricalAbsenceReplaysAsUnbound(t *testing.T
 		t.Fatal(err)
 	}
 	captures, err := captureReleaseClientKeysV2(keyCtx, fixture.chain, reader, fixture.history.cfg.StateDir, domain, requests, protocol.MaxClientKeyHistoryResponseBytes, fixture.history.cfg.EvidenceV2.Bounds.MaxHistoryBytes)
-	if err := keyReads.finish(err); err != nil || len(captures) != 2 || captures[0].statement.absence == nil || captures[1].statement.absence != nil {
+	if err := keyReads.finish(err); err != nil || len(captures) != 2 || captures[0].statement.keylessReason != protocol.ClientKeyAbsenceNoCurrentKey || captures[1].statement.keylessReason != "" {
 		t.Fatalf("the absence capture prerequisite failed: %v", err)
 	}
 	for index, clientId := range []connect.Id{fixture.victimId, fixture.matchedId} {

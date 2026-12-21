@@ -322,7 +322,7 @@ func (self *releaseEvidenceV2StartupHistory) readIntentDecisionSourcesV2(ctx con
 		// The retained capture, not the coordinator row, is the measured
 		// client's local key. A row signed for another key keeps it, and the
 		// shared eligibility rule excludes that binding as the collector did.
-		// An operator-signed absence states no key.
+		// An operator-signed absence or unserved statement states no key.
 		local := statement.localClientKey()
 		if err := releaseRpcObservationError(err, artifact.Bindings[position].LocalClientKey == local, errors.New("historical local client key differs from its retained operator-signed capture")); err != nil {
 			return result, err
