@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // The concrete production steerer owns its Run lifetime through this method.
@@ -97,22 +98,22 @@ func releaseErrorMarker[T error](err error) T {
 // cancellation causes. Nil children, typed nils, cycles and oversized joins
 // never become pure success. A shared branch is read once.
 func releaseErrorGraph(err error, accept func(error) bool) bool {
-	return releaseErrorGraphWalk(err, accept, newReleaseErrorWalk[struct{}, bool]())
+	return releaseErrorGraphWalk(err, accept, errorwalk.New[struct{}, bool]())
 }
 
-func releaseErrorGraphWalk(err error, accept func(error) bool, walk *releaseErrorWalk[struct{}, bool]) (accepted bool) {
+func releaseErrorGraphWalk(err error, accept func(error) bool, walk *errorwalk.Walk[struct{}, bool]) (accepted bool) {
 	err = releaseObservedValue(err)
-	if releaseErrorNil(err) {
+	if errorwalk.Nil(err) {
 		return false
 	}
-	entered, known, step := walk.enter(err, struct{}{})
+	entered, known, step := walk.Enter(err, struct{}{})
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false
 	}
-	defer func() { walk.leave(entered, accepted) }()
+	defer func() { walk.Leave(entered, accepted) }()
 	// A canceled dial at shutdown holds net's own "operation was canceled";
 	// it is context.Canceled, not an opaque matcher.
 	if standard, ok := crv4.StandardContextError(err); ok {
@@ -140,7 +141,7 @@ func releaseErrorGraphWalk(err error, accept func(error) bool, walk *releaseErro
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false
 		}
 		for _, cause := range causes {

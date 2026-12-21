@@ -26,6 +26,7 @@ import (
 
 	"github.com/urfoundation/sn/clientauth"
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 const (
@@ -199,14 +200,14 @@ type releaseRetryVerdict struct{ retryable, transient bool }
 // cyclic and over-wide cause trees are hard refusals. No custom Is/As method
 // can turn an opaque error into observed transport authority.
 type releaseRetryClassification struct {
-	walk *releaseErrorWalk[releaseRetryMode, releaseRetryVerdict]
+	walk *errorwalk.Walk[releaseRetryMode, releaseRetryVerdict]
 	// Only the first node is classified; opening any child refuses.
 	leaf    bool
 	entered bool
 }
 
 func newReleaseRetryClassification(leaf bool) *releaseRetryClassification {
-	return &releaseRetryClassification{walk: newReleaseErrorWalk[releaseRetryMode, releaseRetryVerdict](), leaf: leaf}
+	return &releaseRetryClassification{walk: errorwalk.New[releaseRetryMode, releaseRetryVerdict](), leaf: leaf}
 }
 
 // Preparation may admit exact cut leaves alongside transport, but it must
@@ -215,18 +216,18 @@ func newReleaseRetryClassification(leaf bool) *releaseRetryClassification {
 func (self *releaseRetryClassification) classify(err error, mode releaseRetryMode) (retryable bool, transient bool) {
 	siblingCancellation, legacyText, transportOrigin, preparation := mode.siblingCancellation, mode.legacyText, mode.transportOrigin, mode.preparation
 	err = releaseObservedValue(err)
-	if releaseErrorNil(err) || self.leaf && self.entered {
+	if errorwalk.Nil(err) || self.leaf && self.entered {
 		return false, false
 	}
 	self.entered = true
-	entered, known, step := self.walk.enter(err, mode)
+	entered, known, step := self.walk.Enter(err, mode)
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known.retryable, known.transient
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false, false
 	}
-	defer func() { self.walk.leave(entered, releaseRetryVerdict{retryable: retryable, transient: transient}) }()
+	defer func() { self.walk.Leave(entered, releaseRetryVerdict{retryable: retryable, transient: transient}) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
@@ -413,7 +414,7 @@ func (self *releaseRetryClassification) classify(err error, mode releaseRetryMod
 // Every joined original shares the same walk and must support the exact
 // mode; a neutral sibling alone never establishes an actual transport failure.
 func (self *releaseRetryClassification) classifyAll(causes []error, mode releaseRetryMode) (bool, bool) {
-	if len(causes) == 0 || len(causes) > 128 || self.leaf {
+	if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth || self.leaf {
 		return false, false
 	}
 	transient := false

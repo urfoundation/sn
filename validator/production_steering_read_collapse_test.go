@@ -17,7 +17,7 @@ import (
 )
 
 // A replay-shaped graph: nested wrappers around joins of object reads that
-// each hit the deadline, deeper than the ordinary 32-level capture bound.
+// each hit the deadline, deep enough for the read capture to compact it.
 func productionSteeringDeadlineTestGraph(depth int, leaf func(int) error) error {
 	reads := make([]error, 0, 8)
 	for index := 0; index < 8; index++ {
@@ -34,8 +34,10 @@ func TestProductionSteeringDeadlineOnlyGraphStaysRetryable(t *testing.T) {
 	t.Parallel()
 	deadline := func(int) error { return context.DeadlineExceeded }
 	deep := productionSteeringDeadlineTestGraph(40, deadline)
-	if retryableProductionSteeringRead(observeReleaseError(deep)) {
-		t.Fatal("test graph is not beyond the ordinary capture bound")
+	// The ordinary capture once refused this graph for its depth of 32 levels;
+	// it now keeps the same verdict, only without the compact form.
+	if !retryableProductionSteeringRead(observeReleaseError(deep)) {
+		t.Fatal("the ordinary capture refused a graph of deadlines for its depth")
 	}
 	observed := observeProductionSteeringRead(deep, false)
 	compact, ok := releaseObservedValue(observed).(*productionSteeringReadDeadline)
@@ -68,16 +70,16 @@ func TestProductionSteeringDeadlineOnlyGraphStaysRetryable(t *testing.T) {
 	if retryableProductionSteeringRead(observeProductionSteeringRead(onlyCanceled, true)) {
 		t.Fatal("a graph without any deadline collapsed")
 	}
-	// Within the ordinary bound the capture is the ordinary one: a small
-	// graph keeps its own cause and verdict, retryable or not.
+	// A small graph is never compacted: it keeps its own cause and verdict,
+	// retryable or not.
 	small := &url.Error{Op: "Get", URL: "https://api.example/x", Err: context.DeadlineExceeded}
 	for _, graph := range []error{small, errors.Join(context.DeadlineExceeded, context.Canceled)} {
 		production, ordinary := observeProductionSteeringRead(graph, true), observeReleaseError(graph)
 		if production.Error() != ordinary.Error() || retryableProductionSteeringRead(production) != retryableProductionSteeringRead(ordinary) {
-			t.Fatalf("a graph within the ordinary bound changed: %v / %v", production, ordinary)
+			t.Fatalf("a small graph changed: %v / %v", production, ordinary)
 		}
 		if _, collapsed := releaseObservedValue(production).(*productionSteeringReadDeadline); collapsed {
-			t.Fatal("a graph within the ordinary bound collapsed")
+			t.Fatal("a small graph collapsed")
 		}
 	}
 }

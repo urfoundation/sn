@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // The identity is diagnostic evidence only; classifiers enter value directly.
@@ -190,7 +191,7 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 		}
 		self.failed = outerFailed || self.failed
 	}()
-	if releaseErrorNil(err) {
+	if errorwalk.Nil(err) {
 		return self.refuse(err)
 	}
 	if census := self.deadline; census != nil {
@@ -206,8 +207,8 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 		}
 		return err
 	}
-	identity, identified := releaseErrorNodeIdentity(err)
-	if !identified && releaseErrorWraps(err) {
+	identity, identified := errorwalk.Identity(err)
+	if !identified && errorwalk.Wraps(err) {
 		return self.refuse(err)
 	}
 	if identified {
@@ -406,7 +407,7 @@ func (self *releaseErrorObservation) children(causes []error, depth int) []error
 	if census := self.deadline; census != nil && len(causes) > productionSteeringDeadlineLargeNodes-census.nodes {
 		census.exceeded = true
 	}
-	if len(causes) == 0 || len(causes) > 128 {
+	if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 		return []error{self.refuse(nil)}
 	}
 	children := append([]error(nil), causes...)

@@ -140,24 +140,27 @@ func TestReleaseShutdownRejectsIncompleteCancellationGraphs(t *testing.T) {
 	}
 }
 
-// Width, depth and total occurrences each have an independent finite limit.
-// A shared branch is counted again; a graph cannot reset its global allowance.
-func TestReleaseCancellationGraphHonorsCompleteFiniteAllowance(t *testing.T) {
-	for _, leaves := range []int{126, 127} {
+// Depth and total occurrences decide nothing: only the width of one join is
+// limited. This test once pinned a depth of 32 and 512 nodes in all. On
+// 2026-12-21 a rate-limit refusal under more than 90 joins was hard for its
+// depth alone and ended the process, so those limits are gone; a cycle is
+// refused by node identity instead (release_error_graph_shape_test.go).
+func TestReleaseCancellationGraphIsReadWhole(t *testing.T) {
+	for _, groups := range []int{4, 5, 100} {
 		root := &releaseCauseJoin{}
-		for group := 0; group < 4; group++ {
-			count := 127
-			if group == 3 {
-				count = leaves
-			}
-			branch := &releaseCauseJoin{causes: make([]error, count)}
+		for range groups {
+			branch := &releaseCauseJoin{causes: make([]error, 127)}
 			for index := range branch.causes {
 				branch.causes[index] = context.Canceled
 			}
 			root.causes = append(root.causes, branch)
 		}
-		if allowed := releaseOnlyErrors(root, context.Canceled); allowed != (leaves == 126) {
-			t.Fatalf("complete graph node allowance differs: final leaves=%d allowed=%t", leaves, allowed)
+		if !releaseOnlyErrors(root, context.Canceled) {
+			t.Fatalf("a graph of %d cancellations was refused for its size", groups*127)
+		}
+		root.causes[groups-1].(*releaseCauseJoin).causes[126] = errors.New("synthetic durable failure")
+		if releaseOnlyErrors(root, context.Canceled) {
+			t.Fatalf("the last of %d leaves was not read", groups*127)
 		}
 	}
 	for _, count := range []int{128, 129} {
@@ -169,13 +172,13 @@ func TestReleaseCancellationGraphHonorsCompleteFiniteAllowance(t *testing.T) {
 			t.Fatalf("joined child allowance differs: children=%d allowed=%t", count, allowed)
 		}
 	}
-	for _, depth := range []int{32, 33} {
+	for _, depth := range []int{32, 33, 1000} {
 		var root error = context.Canceled
 		for index := 0; index < depth; index++ {
 			root = &releaseCauseWrapper{cause: root}
 		}
-		if allowed := releaseOnlyErrors(root, context.Canceled); allowed != (depth == 32) {
-			t.Fatalf("wrapped depth allowance differs: depth=%d allowed=%t", depth, allowed)
+		if !releaseOnlyErrors(root, context.Canceled) {
+			t.Fatalf("a cancellation under %d wrappers was refused for its depth", depth)
 		}
 	}
 	uncomparable := releaseUncomparableCause{1}

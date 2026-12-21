@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 const (
@@ -48,26 +49,26 @@ func productionSteeringReadAttemptBudget(phase productionSteeringReadPhase) time
 // Pure unavailable/transport outcomes retain their original cause. Local file
 // and lifecycle errors stay hard even when joined to a missing RPC response.
 func retryableProductionSteeringRead(err error) bool {
-	return retryableProductionSteeringReadWalk(err, false, newReleaseErrorWalk[bool, bool]())
+	return retryableProductionSteeringReadWalk(err, false, errorwalk.New[bool, bool]())
 }
 
 // Native markers retain their complete private verdict. Every other wrapper
 // and joined reader is read whole, however deep; a cycle, a nil branch or a
 // timeout wrapper cannot hide a hard cause, and a leaf authorizes retry only
 // after every sibling does.
-func retryableProductionSteeringReadWalk(err error, transportOrigin bool, walk *releaseErrorWalk[bool, bool]) (retryable bool) {
+func retryableProductionSteeringReadWalk(err error, transportOrigin bool, walk *errorwalk.Walk[bool, bool]) (retryable bool) {
 	err = releaseObservedValue(err)
-	if releaseErrorNil(err) {
+	if errorwalk.Nil(err) {
 		return false
 	}
-	entered, known, step := walk.enter(err, transportOrigin)
+	entered, known, step := walk.Enter(err, transportOrigin)
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false
 	}
-	defer func() { walk.leave(entered, retryable) }()
+	defer func() { walk.Leave(entered, retryable) }()
 	// Startup stages classify raw originals, which can still hold net's own
 	// dial or lookup timeout; judge it as the context error it stands for.
 	if standard, ok := crv4.StandardContextError(err); ok {
@@ -116,7 +117,7 @@ func retryableProductionSteeringReadWalk(err error, transportOrigin bool, walk *
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false
 		}
 		for _, cause := range causes {
@@ -161,7 +162,7 @@ func (*productionSteeringReadDeadline) Unwrap() error { return context.DeadlineE
 const (
 	productionSteeringDeadlineLargeDepth = 32
 	productionSteeringDeadlineLargeNodes = 512
-	productionSteeringDeadlineWidth      = 128
+	productionSteeringDeadlineWidth      = errorwalk.MaximumJoinWidth
 	productionSteeringDeadlineSample     = 256
 )
 
@@ -194,7 +195,7 @@ func (self *productionSteeringDeadlineCensus) noteURL(cause *url.Error) {
 // An already observed subgraph is frozen, so reading its values cannot reach
 // its mutable original.
 func (self *productionSteeringDeadlineCensus) addFrozen(value error) {
-	walk := productionSteeringDeadlineWalk{expired: true, walk: newReleaseErrorWalk[struct{}, bool]()}
+	walk := productionSteeringDeadlineWalk{expired: true, walk: errorwalk.New[struct{}, bool]()}
 	if !walk.visit(value) {
 		self.other = true
 		return
@@ -221,12 +222,12 @@ type productionSteeringDeadlineWalk struct {
 	deadlines     int
 	cancellations int
 	sample        string
-	walk          *releaseErrorWalk[struct{}, bool]
+	walk          *errorwalk.Walk[struct{}, bool]
 }
 
 func (self *productionSteeringDeadlineWalk) visit(err error) (deadline bool) {
 	err = releaseObservedValue(err)
-	if releaseErrorNil(err) {
+	if errorwalk.Nil(err) {
 		return false
 	}
 	if standard, ok := crv4.StandardContextError(err); ok {
@@ -240,14 +241,14 @@ func (self *productionSteeringDeadlineWalk) visit(err error) (deadline bool) {
 		self.cancellations++
 		return self.expired
 	}
-	entered, known, step := self.walk.enter(err, struct{}{})
+	entered, known, step := self.walk.Enter(err, struct{}{})
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false
 	}
-	defer func() { self.walk.leave(entered, deadline) }()
+	defer func() { self.walk.Leave(entered, deadline) }()
 	switch cause := err.(type) {
 	case *os.PathError, *os.LinkError, *TrailFatalError, *releaseObservedHard, *releaseObservedRefusal, *releaseObservedNativeRead:
 		return false
