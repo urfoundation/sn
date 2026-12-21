@@ -319,35 +319,30 @@ func TestReleaseHeadV2ClientWithoutADecisionKeyScoresProviderAsUnbound(t *testin
 // for once either way.
 func TestReleaseHeadV2CrowdedClientIsAskedForAlone(t *testing.T) {
 	t.Parallel()
-	gather := func(crowd bool) (releaseHeadResult, map[connect.Id][]protocol.ClientKeyObservationRequest, connect.Id) {
-		fixture := newReleaseHeadV2TestFixture(t, 2)
-		_, crowdedId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
-		asked := map[connect.Id][]protocol.ClientKeyObservationRequest{}
-		var stateLock sync.Mutex
-		fixture.steerer.contexts[9].ClientKeyHistory = newReleaseClientKeyMembersTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, clients int) []byte {
-			stateLock.Lock()
-			defer stateLock.Unlock()
-			clientId := connect.Id(request.ClientID)
-			asked[clientId] = append(asked[clientId], request)
-			if crowd && clientId == crowdedId && clients != 1 {
-				return []byte(protocol.ClientKeyObservationCrowdedMember)
-			}
-			return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
-		})
-		result, err := fixture.gather(t.Context(), fixture.options(t))
-		if err != nil {
-			t.Fatalf("a crowded batch (%t) failed the steering attempt: %v", crowd, err)
-		}
-		fixture.assertNoEMACommit(t)
+	fixture := newReleaseHeadV2TestFixture(t, 15)
+	want := fixture.measurement.want
+	_, crowdedId := releaseKeyMismatchTestVictim(t, fixture.measurement.artifact, 9)
+	asked := map[connect.Id][]protocol.ClientKeyObservationRequest{}
+	var stateLock sync.Mutex
+	fixture.steerer.contexts[9].ClientKeyHistory = newReleaseClientKeyMembersTestReader(t, fixture.steerer.cfg, 9, func(domain protocol.ClientKeyHistoryDomain, request protocol.ClientKeyObservationRequest, clients int) []byte {
 		stateLock.Lock()
 		defer stateLock.Unlock()
-		return result, asked, crowdedId
+		clientId := connect.Id(request.ClientID)
+		asked[clientId] = append(asked[clientId], request)
+		if clientId == crowdedId && clients != 1 {
+			return []byte(protocol.ClientKeyObservationCrowdedMember)
+		}
+		return releaseClientKeyTestResponse(t, fixture.steerer.cfg.DeploymentID, domain, request, [][32]byte{{0x31}})
+	})
+	result, err := fixture.gather(t.Context(), fixture.options(t))
+	if err != nil {
+		t.Fatalf("a crowded batch failed the steering attempt: %v", err)
 	}
-	want, _, _ := gather(false)
-	result, asked, crowdedId := gather(true)
-	if !result.Bound[9][crowdedId] || !reflect.DeepEqual(result.Weights, want.Weights) || !reflect.DeepEqual(result.Bound, want.Bound) {
-		t.Fatal("a client served alone was not scored as in an uncrowded batch")
+	if !result.Bound[9][crowdedId] || !reflect.DeepEqual(result.Weights, want.SelectedHead) || !reflect.DeepEqual(result.Bound, want.BoundProviders) || !reflect.DeepEqual(result.HeadEMA, fixture.measurement.artifact.HeadEMA) {
+		t.Fatal("a client served alone was not scored as the independent oracle scores it")
 	}
+	stateLock.Lock()
+	defer stateLock.Unlock()
 	if len(asked) < 2 {
 		t.Fatal("the crowded client had no sibling")
 	}
@@ -356,6 +351,7 @@ func TestReleaseHeadV2CrowdedClientIsAskedForAlone(t *testing.T) {
 			t.Fatalf("client %s was asked for %d times, or under another request", clientId, len(requests))
 		}
 	}
+	fixture.assertNoEMACommit(t)
 }
 
 // Crowded is an answer about a batch of several clients, and never a client's
