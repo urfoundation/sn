@@ -17,7 +17,7 @@ func nativeExecutionDerivationError(err error) error {
 	if errors.Is(err, errRpcIntegrity) || errors.Is(err, errRpcIdentityMismatch) || errors.Is(err, durablevolume.ErrIdentity) {
 		return err
 	}
-	if monitorOnlyCancellationCauses(err, 0) || errors.Is(err, errMonitorEconomicCapacity) {
+	if monitorOnlyCancellationCauses(err) || errors.Is(err, errMonitorEconomicCapacity) {
 		return err
 	}
 	return errors.Join(errRpcIntegrity, err)
@@ -42,5 +42,5 @@ func nativeYumaOwnerStep(ctx context.Context, phase string) {
 // A bounded read deadline is local unavailability; a canceled parent abandons
 // the candidate. Existing integrity markers dominate both operational causes.
 func economicConservationAppendHeld(err error) bool {
-	return monitorEconomicNativeReadCode(err) == "identity-conflict" || err != nil && !errors.Is(err, errMonitorEconomicCapacity) && !monitorOnlyCancellationCauses(err, 0)
+	return monitorEconomicNativeReadCode(err) == "identity-conflict" || err != nil && !errors.Is(err, errMonitorEconomicCapacity) && !monitorOnlyCancellationCauses(err)
 }

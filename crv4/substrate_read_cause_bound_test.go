@@ -83,8 +83,8 @@ func (*substrateReadCapacityBranch) ErrorCode() int { return -32000 }
 // Classification must check every child before trusting the wrapper message.
 func (self *substrateReadCapacityBranch) Unwrap() []error { return self.children }
 
-// All public and local verdicts stop on cycles, nil members and excessive
-// width without asking a custom matcher to impersonate a structured cause.
+// All public and local verdicts stop on cycles, nil members and malformed
+// joins without asking a custom matcher to impersonate a structured cause.
 func TestSubstrateReadCauseTraversalIsBounded(t *testing.T) {
 	for _, predicate := range []struct {
 		name string
@@ -98,7 +98,9 @@ func TestSubstrateReadCauseTraversalIsBounded(t *testing.T) {
 	} {
 		cycle := &substrateReadCauseNode{}
 		cycle.children = []error{cycle}
-		if predicate.read(cycle) || cycle.visits > 66 {
+		// One walk opens a cycle once, and no predicate walks more than twice.
+		// The bound was 66, two walks to the former depth allowance of 32.
+		if predicate.read(cycle) || cycle.visits > 2 {
 			t.Fatalf("%s accepted or excessively traversed a cycle: visits=%d", predicate.name, cycle.visits)
 		}
 		var typedNil *net.OpError

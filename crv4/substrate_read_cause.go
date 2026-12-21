@@ -1,34 +1,27 @@
-// Native read classifiers share finite error-tree ownership. Opaque transport
-// markers still retain their own complete cause; custom matchers grant nothing.
+// Native read classifiers read the whole cause graph, however deep, through one
+// shared walk (internal/errorwalk). Opaque transport markers still retain their
+// own complete cause; custom matchers grant nothing.
 package crv4
 
-import "reflect"
+import "github.com/urfoundation/sn/internal/errorwalk"
 
-// One traversal owns this counter across joins, wrappers and native markers.
-// Depth bounds cycles without assuming error values are comparable map keys.
-type substrateReadCauseBudget struct {
-	remaining int
+// How a cause was reached decides its verdict: below a physical transport
+// wrapper a bare EOF is a lost connection, and outside one it is not.
+type substrateReadCauseMode struct {
+	transportOrigin      bool
+	allowReconnectMarker bool
 }
 
-// Typed nil errors cannot supply an observation or be safely unwrapped.
-func (self *substrateReadCauseBudget) admit(err error, depth int) bool {
-	if err == nil || depth > 32 || self.remaining <= 0 {
-		return false
-	}
-	self.remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return !value.IsNil()
-	default:
-		return true
-	}
+type substrateReadCauseWalk = errorwalk.Walk[substrateReadCauseMode, bool]
+
+func newSubstrateReadCauseWalk() *substrateReadCauseWalk {
+	return errorwalk.New[substrateReadCauseMode, bool]()
 }
 
-// An empty or oversized branch is incomplete evidence, even if its first
+// An empty or malformed branch is incomplete evidence, even if its first
 // member would otherwise admit a transient failure.
-func (self *substrateReadCauseBudget) admitsChildren(causes []error) bool {
-	return len(causes) != 0 && len(causes) <= self.remaining
+func substrateReadCauseBranch(causes []error) bool {
+	return len(causes) != 0 && len(causes) <= errorwalk.MaximumJoinWidth
 }
 
 // Concrete trusted errno and transport leaves are handled before this guard.

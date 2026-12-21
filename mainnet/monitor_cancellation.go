@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/urfoundation/sn/internal/errorwalk"
 	"github.com/urnetwork/connect/durablevolume"
 )
 
@@ -16,33 +17,17 @@ func monitorCanceledCheckpointLoad(ctx context.Context, err error) bool {
 	var ownership *monitorOutputOwnershipError
 	var cleanup *monitorAdmissionCleanupError
 	var refused *monitorAdmissionRefusalError
-	return !errors.Is(err, durablevolume.ErrIdentity) && !errors.Is(err, errRpcIdentityMismatch) && !errors.Is(err, errRpcIntegrity) && !errors.As(err, &ownership) && !errors.As(err, &cleanup) && !errors.As(err, &refused) && monitorOnlyCancellationCauses(err, 0)
+	return !errors.Is(err, durablevolume.ErrIdentity) && !errors.Is(err, errRpcIdentityMismatch) && !errors.Is(err, errRpcIntegrity) && !errors.As(err, &ownership) && !errors.As(err, &cleanup) && !errors.As(err, &refused) && monitorOnlyCancellationCauses(err)
 }
 
 // Joined independent I/O/close failures are not canceled observations. Owned
 // display wrappers can join a child deadline and parent cancellation without
 // turning either into changed custody. Every leaf must be a cancellation.
-func monitorOnlyCancellationCauses(err error, depth int) bool {
-	if err == context.Canceled || err == context.DeadlineExceeded {
-		return true
-	}
-	if err == nil || depth >= 32 {
-		return false
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		causes := joined.Unwrap()
-		if len(causes) == 0 {
-			return false
+func monitorOnlyCancellationCauses(err error) bool {
+	return errorwalk.Every(err, func(cause error) errorwalk.Verdict {
+		if cause == context.Canceled || cause == context.DeadlineExceeded {
+			return errorwalk.Accept
 		}
-		for _, cause := range causes {
-			if !monitorOnlyCancellationCauses(cause, depth+1) {
-				return false
-			}
-		}
-		return true
-	}
-	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return monitorOnlyCancellationCauses(wrapped.Unwrap(), depth+1)
-	}
-	return false
+		return errorwalk.Descend
+	})
 }

@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // Recovery owners persist one complete chunk, not one record per block and
@@ -89,50 +90,40 @@ func receiptScanUnavailable(err error) bool {
 	if HasSubstrateReadTransportCause(err) {
 		return RetryableSubstrateReadTransportError(err)
 	}
-	budget := &substrateReadCauseBudget{remaining: 128}
-	return receiptScanUnavailableBounded(err, 0, budget)
+	// Partial absence evidence needs the complete cause graph. Native markers
+	// stay opaque, and wrappers are checked before timeout interfaces.
+	return errorwalk.Every(err, func(cause error) errorwalk.Verdict {
+		if standard, ok := StandardContextError(cause); ok {
+			cause = standard
+		}
+		if IsSubstrateReadTransportCause(cause) {
+			return receiptScanVerdict(RetryableSubstrateReadTransportError(cause))
+		}
+		if _, ok := cause.(*ReceiptEvidenceUnavailableError); ok {
+			return errorwalk.Accept
+		}
+		if cause == context.DeadlineExceeded || cause == context.Canceled {
+			return errorwalk.Accept
+		}
+		switch cause := cause.(type) {
+		case *os.PathError, *os.LinkError:
+			return errorwalk.Refuse
+		case syscall.Errno:
+			return receiptScanVerdict(cause.Timeout())
+		case interface{ Is(error) bool }, interface{ As(any) bool }:
+			return errorwalk.Refuse
+		}
+		if errorwalk.Wraps(cause) {
+			return errorwalk.Descend
+		}
+		network, ok := cause.(net.Error)
+		return receiptScanVerdict(ok && network.Timeout())
+	})
 }
 
-// Partial absence evidence needs the complete finite cause tree. Native
-// markers stay opaque, and wrappers are checked before timeout interfaces.
-func receiptScanUnavailableBounded(err error, depth int, budget *substrateReadCauseBudget) bool {
-	if !budget.admit(err, depth) {
-		return false
+func receiptScanVerdict(unavailable bool) errorwalk.Verdict {
+	if unavailable {
+		return errorwalk.Accept
 	}
-	if standard, ok := StandardContextError(err); ok {
-		err = standard
-	}
-	if IsSubstrateReadTransportCause(err) {
-		return RetryableSubstrateReadTransportError(err)
-	}
-	if _, ok := err.(*ReceiptEvidenceUnavailableError); ok {
-		return true
-	}
-	if err == context.DeadlineExceeded || err == context.Canceled {
-		return true
-	}
-	switch cause := err.(type) {
-	case *os.PathError, *os.LinkError:
-		return false
-	case syscall.Errno:
-		return cause.Timeout()
-	case interface{ Is(error) bool }, interface{ As(any) bool }:
-		return false
-	case interface{ Unwrap() []error }:
-		children := cause.Unwrap()
-		if !budget.admitsChildren(children) {
-			return false
-		}
-		for _, child := range children {
-			if !receiptScanUnavailableBounded(child, depth+1, budget) {
-				return false
-			}
-		}
-		return true
-	case interface{ Unwrap() error }:
-		return receiptScanUnavailableBounded(cause.Unwrap(), depth+1, budget)
-	case net.Error:
-		return cause.Timeout()
-	}
-	return false
+	return errorwalk.Refuse
 }

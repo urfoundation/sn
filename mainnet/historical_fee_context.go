@@ -137,7 +137,7 @@ func runHistoricalFeeContext(ctx context.Context, request historicalFeeContextRe
 	}
 	contexts, err := strecovery.VerifyReceiptFeeContexts(owner, &archive, &collection, &checkpoint, &proof)
 	if err != nil {
-		if owner.Err() != nil && monitorOnlyCancellationCauses(err, 0) {
+		if owner.Err() != nil && monitorOnlyCancellationCauses(err) {
 			return nil, err
 		}
 		return nil, errors.Join(errEconomicNativeFeeIntegrity, fmt.Errorf("verify historical receipt and native contexts: %w", err))
@@ -147,7 +147,7 @@ func runHistoricalFeeContext(ctx context.Context, request historicalFeeContextRe
 		return nil, err
 	}
 	result, err = joinHistoricalFeeContext(owner, request, contexts, replay)
-	if err != nil && (owner.Err() == nil || !monitorOnlyCancellationCauses(err, 0)) {
+	if err != nil && (owner.Err() == nil || !monitorOnlyCancellationCauses(err)) {
 		err = errors.Join(errEconomicNativeFeeIntegrity, err)
 	}
 	return result, err

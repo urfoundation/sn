@@ -152,7 +152,7 @@ func (self *economicConservationEntitlementWorker) close() error {
 	}
 	var failures []error
 	for _, result := range self.take(true) {
-		if result.err != nil && !monitorOnlyCancellationCauses(result.err, 0) {
+		if result.err != nil && !monitorOnlyCancellationCauses(result.err) {
 			failures = append(failures, result.err)
 		}
 	}

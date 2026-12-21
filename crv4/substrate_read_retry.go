@@ -17,6 +17,7 @@ import (
 
 	gsrpcgeth "github.com/centrifuge/go-substrate-rpc-client/v4/gethrpc"
 	"github.com/gorilla/websocket"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // GSRPC reconnects its shared client after a lost socket, but returns the
@@ -41,16 +42,23 @@ func substrateRPCDisconnected(err error) bool {
 // Every joined cause must be transient. Decoder EOF has no retry authority
 // unless the actual URL/socket boundary retained its transport origin.
 func retryableSubstrateRpcReadTransport(err error, transportOrigin, allowReconnectMarker bool) bool {
-	budget := &substrateReadCauseBudget{remaining: 128}
-	return retryableSubstrateRpcReadTransportBounded(err, transportOrigin, allowReconnectMarker, 0, budget)
+	return retryableSubstrateRpcReadTransportWalk(err, transportOrigin, allowReconnectMarker, newSubstrateReadCauseWalk())
 }
 
 // Every recursive branch consumes the same allowance. Trusted leaves precede
 // custom-match rejection because standard errno values implement Is themselves.
-func retryableSubstrateRpcReadTransportBounded(err error, transportOrigin, allowReconnectMarker bool, depth int, budget *substrateReadCauseBudget) bool {
-	if !budget.admit(err, depth) {
+func retryableSubstrateRpcReadTransportWalk(err error, transportOrigin, allowReconnectMarker bool, walk *substrateReadCauseWalk) (retryable bool) {
+	if errorwalk.Nil(err) {
 		return false
 	}
+	visit, known, step := walk.Enter(err, substrateReadCauseMode{transportOrigin: transportOrigin, allowReconnectMarker: allowReconnectMarker})
+	switch step {
+	case errorwalk.Known:
+		return known
+	case errorwalk.Cyclic:
+		return false
+	}
+	defer func() { walk.Leave(visit, retryable) }()
 	if standard, ok := StandardContextError(err); ok {
 		err = standard
 	}
@@ -78,13 +86,13 @@ func retryableSubstrateRpcReadTransportBounded(err error, transportOrigin, allow
 	case *SubstrateReadHttpStatusError:
 		return retryableSubstrateReadHttpStatus(cause.status)
 	case *substrateReadHttpTransportError:
-		return retryableSubstrateRpcReadTransportBounded(cause.cause, true, false, depth+1, budget)
+		return retryableSubstrateRpcReadTransportWalk(cause.cause, true, false, walk)
 	case *substrateReadHttpCloseError:
-		return retryableSubstrateRpcReadTransportBounded(cause.cause, true, false, depth+1, budget)
+		return retryableSubstrateRpcReadTransportWalk(cause.cause, true, false, walk)
 	case *url.Error:
-		return retryableSubstrateRpcReadTransportBounded(cause.Err, true, allowReconnectMarker, depth+1, budget)
+		return retryableSubstrateRpcReadTransportWalk(cause.Err, true, allowReconnectMarker, walk)
 	case *net.OpError:
-		return retryableSubstrateRpcReadTransportBounded(cause.Err, true, allowReconnectMarker, depth+1, budget)
+		return retryableSubstrateRpcReadTransportWalk(cause.Err, true, allowReconnectMarker, walk)
 	case *net.DNSError:
 		// The optional child is absent on ordinary resolver timeout leaves.
 		// A missing name and every actual child retain their hard priority.
@@ -92,7 +100,7 @@ func retryableSubstrateRpcReadTransportBounded(err error, transportOrigin, allow
 			return false
 		}
 		if cause.UnwrapErr != nil {
-			return retryableSubstrateRpcReadTransportBounded(cause.UnwrapErr, transportOrigin, allowReconnectMarker, depth+1, budget)
+			return retryableSubstrateRpcReadTransportWalk(cause.UnwrapErr, transportOrigin, allowReconnectMarker, walk)
 		}
 		return cause.IsTimeout || cause.IsTemporary
 	case *websocket.CloseError:
@@ -109,18 +117,18 @@ func retryableSubstrateRpcReadTransportBounded(err error, transportOrigin, allow
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if !budget.admitsChildren(causes) {
+		if !substrateReadCauseBranch(causes) {
 			return false
 		}
 		for _, cause := range causes {
-			if !retryableSubstrateRpcReadTransportBounded(cause, transportOrigin, allowReconnectMarker, depth+1, budget) {
+			if !retryableSubstrateRpcReadTransportWalk(cause, transportOrigin, allowReconnectMarker, walk) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return retryableSubstrateRpcReadTransportBounded(wrapped.Unwrap(), transportOrigin, allowReconnectMarker, depth+1, budget)
+		return retryableSubstrateRpcReadTransportWalk(wrapped.Unwrap(), transportOrigin, allowReconnectMarker, walk)
 	}
 	if network, ok := err.(net.Error); ok && (network.Timeout() || network.Temporary()) {
 		return true
@@ -250,39 +258,21 @@ func (self *contextSubstrateClient) Close() {
 }
 
 // Capacity pacing is a distinct RPC application outcome. It still requires
-// a complete finite tree containing only that exact structured response.
+// a complete graph containing only that exact structured response: custom
+// matchers and malformed joins cannot acquire the shared cooldown.
 func substrateRPCHistoricalCapacity(err error) bool {
-	budget := &substrateReadCauseBudget{remaining: 128}
-	return substrateRpcHistoricalCapacityBounded(err, 0, budget)
-}
-
-// Custom matchers and malformed joins cannot acquire the shared cooldown.
-func substrateRpcHistoricalCapacityBounded(err error, depth int, budget *substrateReadCauseBudget) bool {
-	if !budget.admit(err, depth) {
-		return false
-	}
-	if substrateReadCustomMatcher(err) {
-		return false
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		causes := joined.Unwrap()
-		if !budget.admitsChildren(causes) {
-			return false
+	return errorwalk.Every(err, func(cause error) errorwalk.Verdict {
+		if substrateReadCustomMatcher(cause) {
+			return errorwalk.Refuse
 		}
-		for _, cause := range causes {
-			if !substrateRpcHistoricalCapacityBounded(cause, depth+1, budget) {
-				return false
-			}
+		if errorwalk.Wraps(cause) {
+			return errorwalk.Descend
 		}
-		return true
-	}
-	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return substrateRpcHistoricalCapacityBounded(wrapped.Unwrap(), depth+1, budget)
-	}
-	if rpcError, ok := err.(gsrpcgeth.Error); ok {
-		return strings.EqualFold(strings.TrimSpace(rpcError.Error()), "Historical work rate limit exceeded")
-	}
-	return false
+		if rpcError, ok := cause.(gsrpcgeth.Error); ok && strings.EqualFold(strings.TrimSpace(rpcError.Error()), "Historical work rate limit exceeded") {
+			return errorwalk.Accept
+		}
+		return errorwalk.Refuse
+	})
 }
 
 func (self *contextSubstrateClient) CallContext(ctx context.Context, result any, method string, args ...any) error {
