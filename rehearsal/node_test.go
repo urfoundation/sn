@@ -37,6 +37,26 @@ var rehearsalSources = map[uint32]string{
 	// v490, mainnet's runtime from block 9,478,217, built by upstream as
 	// ghcr.io/raofoundation/subtensor-localnet:v490 (fast-runtime).
 	490: "d967d13588834f4f5aaa8ef4c8fc1a865d581462",
+	// v600, mainnet's runtime from block 9,751,811 (2026-12-18), built by
+	// upstream as ghcr.io/raofoundation/subtensor-localnet:v600
+	// (fast-runtime), whose revision label names this commit.
+	600: "e51a5410a594c9e9db91ea3cac66c093e0c832ce",
+}
+
+// admittedRuntime returns the source a node of this runtime runs the
+// rehearsal under, and the kind of that source: a reviewed owner source
+// first, else a rehearsal-only one. Any other runtime is refused.
+func admittedRuntime(name string, spec uint32) (source string, kind string, admitted bool) {
+	if name != specName {
+		return "", "", false
+	}
+	if source, reviewed := crv4.ReviewedNativeOwnerSpecSource(spec); reviewed {
+		return source, "reviewed source", true
+	}
+	if source, listed := rehearsalSources[spec]; listed {
+		return source, "rehearsal-only source, no owner-source review", true
+	}
+	return "", "", false
 }
 
 // node is one rehearsal chain. Blocks are sealed on demand, one per submitted
@@ -129,13 +149,8 @@ func startNode(t *testing.T) *node {
 	}
 	t.Cleanup(n.sub.API.Client.Close)
 	spec := uint32(n.sub.Runtime.SpecVersion)
-	source, reviewed := crv4.ReviewedNativeOwnerSpecSource(spec)
-	kind := "reviewed source"
-	if !reviewed {
-		source, reviewed = rehearsalSources[spec]
-		kind = "rehearsal-only source, no owner-source review"
-	}
-	if n.sub.Runtime.SpecName != specName || !reviewed {
+	source, kind, admitted := admittedRuntime(string(n.sub.Runtime.SpecName), spec)
+	if !admitted {
 		t.Fatalf("node runs %s/%d, which has no reviewed source", n.sub.Runtime.SpecName, n.sub.Runtime.SpecVersion)
 	}
 	t.Logf("node runs %s/%d, %s %s", specName, spec, kind, source)
