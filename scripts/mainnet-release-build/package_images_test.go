@@ -18,7 +18,7 @@ import (
 
 // Preflight failures are durable too, and an existing attempt is never retried.
 func TestPackageBuildMissingClosureRetainsAttempt(t *testing.T) {
-	pin, _ := imageTestParent(t, scratchImageDockerfile)
+	pin, _ := imageTestParent(t)
 	root := t.TempDir()
 	socket := testSocketPath(t, "daemon.sock")
 	listener, err := net.Listen("unix", socket)
@@ -79,15 +79,16 @@ func TestPackageLayerRejectsOversizedEntryBeforeReadingPayload(t *testing.T) {
 
 // Empty and falsely promoted receipts must return errors without indexing panic.
 func TestPackageReceiptRejectsIncompleteCensusAndAuthority(t *testing.T) {
-	for _, receipt := range []packageImageReceipt{{}, {Schema: packageImageSchema, CandidateId: "synthetic", Images: make([]packageReadback, 7), MissingImages: []string{scratchImageId}, Base: packageBase{IndexDigest: packageBaseDigest}}, {Schema: packageImageSchema, DeploymentApproved: true}, {Schema: packageImageSchema, ReleaseComplete: true}, {Schema: packageImageSchema, SourceToImageVerified: true}, {Schema: packageImageSchema, ReproducibilityVerified: true}} {
+	for _, receipt := range []packageImageReceipt{{}, {Schema: packageImageSchema, CandidateId: "synthetic", Images: make([]packageReadback, 7), MissingImages: []string{}, Base: packageBase{IndexDigest: packageBaseDigest}}, {Schema: packageImageSchema, DeploymentApproved: true}, {Schema: packageImageSchema, ReleaseComplete: true}, {Schema: packageImageSchema, SourceToImageVerified: true}, {Schema: packageImageSchema, ReproducibilityVerified: true}} {
 		if err := sealPackageImageReceipt(&receipt); err == nil {
 			t.Fatal("accepted incomplete or promoted receipt")
 		}
 	}
 }
 
-// A complete synthetic receipt allows each authority guard to be tested alone.
-func TestPackageReceiptPreservesSevenOnlyScope(t *testing.T) {
+// A complete synthetic receipt for all seven release images, not yet sealed.
+func packageTestReceipt(t *testing.T) packageImageReceipt {
+	t.Helper()
 	path, binary, base, packages := packageTestArchive(t, nil)
 	readback, err := inspectPackageImage(path, binary, base, packages)
 	if err != nil {
@@ -96,13 +97,13 @@ func TestPackageReceiptPreservesSevenOnlyScope(t *testing.T) {
 	base.IndexDigest = packageBaseDigest
 	base.Platform = packageDescriptor{MediaType: ociManifestMediaType, Digest: digestImageBytes([]byte("base manifest")), Size: 10}
 	base.Config = packageDescriptor{MediaType: ociConfigMediaType, Digest: digestImageBytes([]byte("base config")), Size: 10}
-	receipt := packageImageReceipt{Schema: packageImageSchema, CandidateId: "synthetic", ParentManifestSha256: digestImageBytes([]byte("parent")), ParentContentHash: digestImageBytes([]byte("parent seal")), ConfigSha256: digestImageBytes([]byte("config")), Base: base, MissingImages: []string{scratchImageId}}
+	receipt := packageImageReceipt{Schema: packageImageSchema, CandidateId: "synthetic", ParentManifestSha256: digestImageBytes([]byte("parent")), ParentContentHash: digestImageBytes([]byte("parent seal")), ConfigSha256: digestImageBytes([]byte("config")), Base: base, MissingImages: []string{}}
 	artifacts := map[string]string{"inputs/parent-manifest.json": receipt.ParentManifestSha256, "inputs/config.json": receipt.ConfigSha256, "inputs/runtime-packages.lock.json": packageLockDigest, "inputs/source-policy.json": digestImageBytes([]byte(imageSourcePolicy)), "inputs/base/blobs/sha256/" + strings.TrimPrefix(base.IndexDigest, "sha256:"): base.IndexDigest}
 	for _, d := range append([]packageDescriptor{base.Platform, base.Config}, base.Layers...) {
 		artifacts["inputs/base/blobs/sha256/"+strings.TrimPrefix(d.Digest, "sha256:")] = d.Digest
 	}
 	for _, role := range releaseRoles() {
-		if role.Image && role.Id != scratchImageId {
+		if role.Image {
 			name := strings.TrimPrefix(role.Id, "server-")
 			image := readback
 			image.Id = role.Id
@@ -120,6 +121,13 @@ func TestPackageReceiptPreservesSevenOnlyScope(t *testing.T) {
 		}
 		receipt.Artifacts = append(receipt.Artifacts, buildArtifact{Id: path, Path: path, Kind: "image-build-evidence", Sha256: digest, Bytes: size})
 	}
+	return receipt
+}
+
+// The package receipt covers every release image, so it lists none missing;
+// each authority guard is tested alone.
+func TestPackageReceiptCoversEveryReleaseImage(t *testing.T) {
+	receipt := packageTestReceipt(t)
 	if err := sealPackageImageReceipt(&receipt); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +136,7 @@ func TestPackageReceiptPreservesSevenOnlyScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*packageImageReceipt){
-		func(r *packageImageReceipt) { r.SourceToImageVerified = true }, func(r *packageImageReceipt) { r.ReproducibilityVerified = true }, func(r *packageImageReceipt) { r.ReleaseComplete = true }, func(r *packageImageReceipt) { r.DeploymentApproved = true }, func(r *packageImageReceipt) { r.MissingImages = nil }, func(r *packageImageReceipt) { r.Images[1] = r.Images[0] }, func(r *packageImageReceipt) { r.Images[0].BinarySha256 = digestImageBytes([]byte("substituted")) }, func(r *packageImageReceipt) { r.Images[0].BinaryBytes++ }, func(r *packageImageReceipt) { r.Base.DiffIds[0] = digestImageBytes([]byte("different base root")) },
+		func(r *packageImageReceipt) { r.SourceToImageVerified = true }, func(r *packageImageReceipt) { r.ReproducibilityVerified = true }, func(r *packageImageReceipt) { r.ReleaseComplete = true }, func(r *packageImageReceipt) { r.DeploymentApproved = true }, func(r *packageImageReceipt) { r.MissingImages = []string{"server-competitionworker"} }, func(r *packageImageReceipt) { r.Images = r.Images[:6] }, func(r *packageImageReceipt) { r.Images[1] = r.Images[0] }, func(r *packageImageReceipt) { r.Images[0].BinarySha256 = digestImageBytes([]byte("substituted")) }, func(r *packageImageReceipt) { r.Images[0].BinaryBytes++ }, func(r *packageImageReceipt) { r.Base.DiffIds[0] = digestImageBytes([]byte("different base root")) },
 	} {
 		var changed packageImageReceipt
 		if err := json.Unmarshal(raw, &changed); err != nil {
@@ -215,7 +223,7 @@ func TestPackageLocalInputsRejectMissingChangedAndAliasedFiles(t *testing.T) {
 // Offline arguments cannot be widened by the caller or ambient environment.
 func TestPackageImageArgumentsBoundSourcesAndAuthority(t *testing.T) {
 	args := strings.Join(packageImageArguments("api", 7, "/synthetic/base", digestImageBytes([]byte("base"))), " ")
-	for _, required := range []string{"--network=none", "--no-cache", "--provenance=false", "--sbom=false", "warp_env=mainnet-candidate", "SOURCE_DATE_EPOCH=7", "offline-ubuntu=oci-layout:///synthetic/base@sha256:", "rewrite-timestamp=true", "--platform linux/amd64"} {
+	for _, required := range []string{"--builder default", "--network=none", "--no-cache", "--provenance=false", "--sbom=false", "warp_env=mainnet-candidate", "SOURCE_DATE_EPOCH=7", "offline-ubuntu=oci-layout:///synthetic/base@sha256:", "rewrite-timestamp=true", "--platform linux/amd64"} {
 		if !strings.Contains(args, required) {
 			t.Fatalf("missing %s", required)
 		}

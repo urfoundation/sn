@@ -32,13 +32,18 @@ This composition targets Linux/amd64 server images and validates
 see [MACOS.md](MACOS.md).
 
 This is the current role census, rather than the historical v11 seven-binary
-selection:
+selection. The sim-latency competition ended on 2026-12-21, and its build parts
+left the census then: the `cli/competitionworker` scratch image and the
+`cli/competitiondbinit` and `cli/competitionpatch` commands, with the
+scratch-image supplement that built only that image. The server keeps their
+source. Candidates and receipts from before that date record seventeen
+executables and eight images; the evidence below keeps those counts as recorded.
 
 | Source | Command packages | Retained outputs |
 | --- | --- | --- |
 | SN | `mainnet`, `cli/miner`, `cli/validator`, `cli/snclaim` | Four executables, their build settings, hashes and command receipts. The mainnet executable also contains root-service, root-monitor, operator-monitor, owner-signing, bootstrap-chain, bootstrap-contracts, activate-validators and repair-validator. |
-| Server services | `cli/api`, `cli/taskworker`, `cli/proxy`, `cli/connect`, `cli/alt`, `cli/gossip`, `cli/mcp`, `cli/competitionworker` | Eight executables and eight binary-bearing image contexts. |
-| Server maintenance | `cli/monitor`, `cli/strecovery`, `cli/competitiondbinit`, `cli/competitionpatch`, `cli/geolite2export` | Five executables and their build receipts. |
+| Server services | `cli/api`, `cli/taskworker`, `cli/proxy`, `cli/connect`, `cli/alt`, `cli/gossip`, `cli/mcp` | Seven executables and seven binary-bearing image contexts. |
+| Server maintenance | `cli/monitor`, `cli/strecovery`, `cli/geolite2export` | Three executables and their build receipts. |
 | Contracts | ReserveSink, SettlementVault, Coordinator, ValidatorEvidence, ERC1967Proxy | All five selected deployment artifacts beside freshly compiled Foundry artifacts and the unchanged historical catalogue; probe/drill dependencies are checked by the existing generator. |
 
 The config schema is `urnetwork-mainnet-release-build-v1`. Required fields are
@@ -230,56 +235,30 @@ behavioral qualification from successful executable compilation.
 
 Every image context retains its production Dockerfile verbatim and a fresh copy
 of the selected binary, with both copies' hashes joined to the binary manifest.
-The package lock, all eight original image Makefiles, and database/signal
+The package lock, all seven original image Makefiles, and database/signal
 migration source files are retained. Proposed local build arguments use a
-fixed source epoch and timestamp rewriting for all eight services, including
-the scratch competition worker. The source-composition `--config` mode does not
+fixed source epoch and timestamp rewriting for all seven services. The
+source-composition `--config` mode does not
 invoke Docker. Its contexts have no runnable OCI digest or embedded-binary/rootfs verification;
-`missing_images` lists all eight and `source_to_image_verified` stays false.
+`missing_images` lists all seven and `source_to_image_verified` stays false.
 Image package-archive/attestation policy and environment selection remain open.
 
-`go run -mod=readonly ./scripts/mainnet-release-build --image-config /absolute/image-config.json`
-adds a separate, bounded scratch-image supplement to a frozen composition. It
-requires schema `urnetwork-mainnet-scratch-image-build-v1`, `candidate_manifest`
-(`path`, full file `sha256`), a new disjoint `output` directory, a pinned `buildx`
-executable (`path`, `sha256`) and a physical local `docker_socket` path. The
-original manifest and its domain-separated seal are checked without rewriting
-them. All eight selected binaries, Dockerfiles and context copies are rehashed.
-
-This mode admits only the exact existing competition-worker scratch Dockerfile.
-It copies its two inputs into the new output and uses internally constructed
-arguments, a private empty Docker configuration, the local default builder,
-`--no-cache`, `--network=none`, the original epoch, timestamp rewriting and a
-remote-source DENY policy. SBOM and provenance collectors are explicitly disabled
-to avoid additional image resolution; their policy gates remain open. The
-offline boundary is the fixed scratch/COPY source graph and source policy, not
-an attestation of daemon-wide network isolation. No application runs, no image
-is loaded or tagged, and no image is pushed or deployed.
-
-The OCI archive is verified as data without extraction. The reader checks every
-referenced blob's SHA256 and length, one Linux/amd64 platform manifest, its exact
-runtime configuration, one compressed layer and its full uncompressed diff ID.
-The rootfs must contain exactly one root-owned mode-0755 regular file at
-`/competitionworker`, equal in length and SHA256 to the parent's binary. Links,
-whiteouts, duplicate or extra paths, ambiguous JSON and oversized decompression
-fail closed. Builder metadata must independently agree with the read-back
-platform/config digests. Input, executable and archive hashes are rechecked
-before writing the new domain-separated `image-receipt.json`; failed output and
-command exits are retained and cannot be overwritten by a retry.
-
-The supplement can mark only that image's `source_to_image_verified` true. Its
-aggregate `source_to_image_verified`, `reproducibility_verified`,
-`release_complete` and `deployment_approved` stay false, and `missing_images`
-contains the other seven roles. Those production Dockerfiles use remote `ADD`
-and an Ubuntu base: `--network=none` fences `RUN`, not source fetching. The
-scratch mode cannot build them. Runtime behavior, attestations, independent
-builder reproduction and arm64 remain open.
+Until 2026-12-21 a separate `--image-config` mode (schema
+`urnetwork-mainnet-scratch-image-build-v1`) built and read back the one scratch
+image, the competition worker. It left with that image: the flag no longer
+exists, and the aggregate refuses a receipt in that schema. Its earlier
+receipts, such as the
+[bounded scratch-image qualification](evidence/scratch-image-qualification-20261001.md),
+stay as historical evidence.
 
 `go run -mod=readonly ./scripts/mainnet-release-build --package-image-config /absolute/package-image-config.json`
 adds a separate bounded supplement for all seven Ubuntu service recipes. Its
-schema is `urnetwork-mainnet-package-image-build-v1`. The required
-`candidate_manifest`, `output`, `buildx` and `docker_socket` fields follow the
-scratch config. `base_layout` names a physical local OCI layout directory;
+schema is `urnetwork-mainnet-package-image-build-v1`. It requires
+`candidate_manifest` (`path`, full file `sha256`), a new disjoint `output`
+directory, a pinned `buildx` executable (`path`, `sha256`) and a physical local
+`docker_socket` path. The original manifest and its domain-separated seal are
+checked without rewriting them, and all seven selected binaries, Dockerfiles
+and context copies are rehashed. `base_layout` names a physical local OCI layout directory;
 `packages` maps all forty IDs from the exact retained
 `runtime-packages.lock.json` to local `path` and `sha256` pins. Missing,
 modified or aliased inputs fail without a download or package-resolution fallback.
@@ -330,8 +309,8 @@ The new receipt retains original and localized recipes, local base closure,
 package copies, input pins, command logs/exits and all seven OCI archives and
 readbacks. The parent remains unchanged. Per-image verification can become true
 only after readback; aggregate source-to-image, reproducibility, release completion
-and deployment approval remain false. `missing_images` contains the scratch
-worker because this supplement does not merge the earlier scratch receipt.
+and deployment approval remain false. `missing_images` is empty: the seven
+recipes are every image in the release set.
 Successful local construction does not qualify application runtime behavior,
 production configuration, vulnerability or attestation policy, arm64, a durable
 input archive and restore process, or an independent builder. No image is loaded,
@@ -340,15 +319,15 @@ run, tagged, pushed or deployed by this mode.
 `go run -mod=readonly ./scripts/mainnet-release-build --aggregate-image-config /absolute/aggregate-config.json`
 verifies and combines those original receipts without building anything. Its
 schema is `urnetwork-mainnet-image-aggregate-v1`; the config contains a pinned
-`candidate_manifest`, exactly two pinned `supplements` (each a `path` and full
+`candidate_manifest`, exactly one pinned `supplements` entry (a `path` and full
 file `sha256`), and a fresh `output` directory disjoint from every input directory.
-One supplement must use the scratch schema and one the seven-service schema.
+The supplement must use the seven-service schema.
 There are no tool, socket, network, signing or approval configuration fields.
 
 The aggregate reader authenticates the parent and supplement file hashes and
 their original domain-separated content seals, then requires the same candidate,
 parent file hash and parent content hash throughout. It rehashes every inventoried
-artifact, including non-image binaries, contracts and logs; checks all seventeen
+artifact, including non-image binaries, contracts and logs; checks all fourteen
 binaries' source/module build information against the original parent; and
 replays each OCI/rootfs inspection against the parent's binary. It also verifies
 the retained base, package lock and payloads, exact localized recipes, fixed
@@ -357,8 +336,8 @@ cannot contain symlinks. Duplicate or missing image coverage, stale seals,
 mixed parents, changed bytes, ambiguous JSON and unsupported claims fail closed.
 Every original receipt and artifact is checked again before the result is sealed.
 
-The new `image-aggregate.json` retains the original source identities, eight
-source/binary/recipe/archive/platform joins, all three input file/content pins,
+The new `image-aggregate.json` retains the original source identities, seven
+source/binary/recipe/archive/platform joins, both input file/content pins,
 and hashes of verbatim metadata copies in its own `inputs/` directory. Only its
 `source_to_image_verified` becomes true and `missing_images` becomes empty.
 The original manifest and supplements remain unchanged, with their original

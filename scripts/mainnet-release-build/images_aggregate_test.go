@@ -29,12 +29,12 @@ func aggregateTestWrite(t *testing.T, path string, value any) toolPin {
 	return toolPin{Path: path, Sha256: digestImageBytes(raw)}
 }
 
-// A real scratch OCI inspection supplies the supplement's image fields; parent
+// A real package OCI inspection supplies the supplement's image fields; parent
 // identity is synthetic but is joined with both of the original seal formats.
-func aggregateTestSupplement(t *testing.T) (toolPin, buildManifest, toolPin, imageBuildReceipt) {
+func aggregateTestSupplement(t *testing.T) (toolPin, buildManifest, toolPin, packageImageReceipt) {
 	t.Helper()
-	parentPin, parent := imageTestParent(t, scratchImageDockerfile)
-	receipt := imageTestReceipt(t)
+	parentPin, parent := imageTestParent(t)
+	receipt := packageTestReceipt(t)
 	receipt.ParentManifestSha256, receipt.ParentContentHash = parentPin.Sha256, parent.ContentHash
 	receipt.CandidateId = parent.CandidateId
 	for i := range receipt.Artifacts {
@@ -42,7 +42,7 @@ func aggregateTestSupplement(t *testing.T) (toolPin, buildManifest, toolPin, ima
 			receipt.Artifacts[i].Sha256 = parentPin.Sha256
 		}
 	}
-	if err := sealImageReceipt(&receipt); err != nil {
+	if err := sealPackageImageReceipt(&receipt); err != nil {
 		t.Fatal(err)
 	}
 	pin := aggregateTestWrite(t, filepath.Join(t.TempDir(), "receipt.json"), receipt)
@@ -83,7 +83,7 @@ func TestImageAggregateRejectsResealedMixedParents(t *testing.T) {
 		case "content":
 			receipt.ParentContentHash = buildFixtureDigest("synthetic other content")
 		}
-		if err := sealImageReceipt(&receipt); err != nil {
+		if err := sealPackageImageReceipt(&receipt); err != nil {
 			t.Fatal(err)
 		}
 		pin = aggregateTestWrite(t, pin.Path, receipt)
@@ -143,32 +143,13 @@ func TestImageAggregateRehashesAllArtifactPaths(t *testing.T) {
 	}
 }
 
-// A stored true flag cannot replace independent inspection, and using a binary
-// from another candidate must fail even when the OCI and receipt match each other.
-func TestImageAggregateReplaysScratchAgainstParentBinary(t *testing.T) {
-	path, binary := scratchTestArchive(t, nil)
-	directory := t.TempDir()
-	if err := os.Mkdir(filepath.Join(directory, "images"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := copyBuildFile(path, filepath.Join(directory, "images/competitionworker.oci.tar"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	readback, err := inspectScratchImage(path, binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	receipt := imageBuildReceipt{Image: readback}
-	if _, err := verifyAggregateScratch(directory, receipt, binary); err != nil {
-		t.Fatal(err)
-	}
-	receipt.Image.ConfigDigest = buildFixtureDigest("synthetic forged config")
-	if _, err := verifyAggregateScratch(directory, receipt, binary); err == nil || !strings.Contains(err.Error(), "readback differs") {
-		t.Fatalf("accepted forged stored readback: %v", err)
-	}
-	binary.Sha256 = buildFixtureDigest("synthetic other parent binary")
-	if _, err := verifyAggregateScratch(directory, imageBuildReceipt{Image: readback}, binary); err == nil {
-		t.Fatal("accepted foreign parent executable")
+// The scratch-image supplement left with the competition worker on 2026-12-21;
+// a receipt in its schema is refused as unsupported, not checked as a receipt.
+func TestImageAggregateRefusesTheRetiredScratchSupplement(t *testing.T) {
+	parentPin, parent, _, _ := aggregateTestSupplement(t)
+	pin := aggregateTestWrite(t, filepath.Join(t.TempDir(), "scratch/receipt.json"), map[string]string{"schema": "urnetwork-mainnet-scratch-image-build-v1"})
+	if _, err := readAggregateSupplement(pin, parentPin, parent); err == nil || !strings.Contains(err.Error(), "unsupported aggregate supplement schema") {
+		t.Fatalf("admitted the retired scratch supplement: %v", err)
 	}
 }
 
@@ -204,22 +185,17 @@ func TestImageAggregateReplaysPackageRootfsAndParentBinary(t *testing.T) {
 // This is only a seal-boundary fixture; actual image bytes are exercised by the
 // preceding replay tests and the separate full real-candidate qualification.
 func aggregateTestReceipt() imageAggregateReceipt {
-	packageHash, scratchHash := buildFixtureDigest("synthetic package"), buildFixtureDigest("synthetic scratch")
-	receipt := imageAggregateReceipt{Schema: imageAggregateSchema, CandidateId: "synthetic-candidate", Platform: "linux/amd64", ConfigSha256: buildFixtureDigest("synthetic config"), Parent: imageAggregateInput{Schema: buildSchema, File: toolPin{Sha256: buildFixtureDigest("synthetic parent")}, ContentHash: buildFixtureDigest("synthetic parent content")}, Supplements: []imageAggregateInput{{Schema: imageBuildSchema, File: toolPin{Sha256: scratchHash}, ContentHash: buildFixtureDigest("synthetic scratch content")}, {Schema: packageImageSchema, File: toolPin{Sha256: packageHash}, ContentHash: buildFixtureDigest("synthetic package content")}}, MissingImages: []string{}, SourceToImageVerified: true}
+	packageHash := buildFixtureDigest("synthetic package")
+	receipt := imageAggregateReceipt{Schema: imageAggregateSchema, CandidateId: "synthetic-candidate", Platform: "linux/amd64", ConfigSha256: buildFixtureDigest("synthetic config"), Parent: imageAggregateInput{Schema: buildSchema, File: toolPin{Sha256: buildFixtureDigest("synthetic parent")}, ContentHash: buildFixtureDigest("synthetic parent content")}, Supplements: []imageAggregateInput{{Schema: packageImageSchema, File: toolPin{Sha256: packageHash}, ContentHash: buildFixtureDigest("synthetic package content")}}, MissingImages: []string{}, SourceToImageVerified: true}
 	for _, role := range releaseRoles() {
 		if !role.Image {
 			continue
 		}
 		name := strings.TrimPrefix(role.Id, "server-")
-		pin := packageHash
 		container := "/usr/local/sbin/bringyour-" + name
-		if role.Id == scratchImageId {
-			pin = scratchHash
-			container = "/competitionworker"
-		}
-		receipt.Images = append(receipt.Images, imageAggregateImage{Id: role.Id, SupplementSha256: pin, Binary: buildArtifact{Id: role.Id, Kind: "binary", Path: "binaries/" + role.Id, Sha256: buildFixtureDigest("synthetic binary " + name), Bytes: 1}, Archive: buildArtifact{Id: "images/" + name + ".oci.tar", Path: "images/" + name + ".oci.tar", Kind: "image-build-evidence", Sha256: buildFixtureDigest("synthetic archive " + name), Bytes: 1}, DockerfileSha256: buildFixtureDigest("synthetic recipe " + name), PlatformDigest: buildFixtureDigest("synthetic platform " + name), ConfigDigest: buildFixtureDigest("synthetic config " + name), ContainerBinary: container, RootfsVerified: true, SourceToImageVerified: true})
+		receipt.Images = append(receipt.Images, imageAggregateImage{Id: role.Id, SupplementSha256: packageHash, Binary: buildArtifact{Id: role.Id, Kind: "binary", Path: "binaries/" + role.Id, Sha256: buildFixtureDigest("synthetic binary " + name), Bytes: 1}, Archive: buildArtifact{Id: "images/" + name + ".oci.tar", Path: "images/" + name + ".oci.tar", Kind: "image-build-evidence", Sha256: buildFixtureDigest("synthetic archive " + name), Bytes: 1}, DockerfileSha256: buildFixtureDigest("synthetic recipe " + name), PlatformDigest: buildFixtureDigest("synthetic platform " + name), ConfigDigest: buildFixtureDigest("synthetic config " + name), ContainerBinary: container, RootfsVerified: true, SourceToImageVerified: true})
 	}
-	for path, digest := range map[string]string{"inputs/config.json": receipt.ConfigSha256, "inputs/parent-manifest.json": receipt.Parent.File.Sha256, "inputs/package-image-receipt.json": packageHash, "inputs/scratch-image-receipt.json": scratchHash} {
+	for path, digest := range map[string]string{"inputs/config.json": receipt.ConfigSha256, "inputs/parent-manifest.json": receipt.Parent.File.Sha256, "inputs/package-image-receipt.json": packageHash} {
 		receipt.Artifacts = append(receipt.Artifacts, buildArtifact{Id: path, Path: path, Kind: "image-build-evidence", Sha256: digest, Bytes: 1})
 	}
 	return receipt
@@ -232,12 +208,11 @@ func TestImageAggregateSealsOnlyCompleteLocalCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := receipt.ContentHash
-	receipt.Images[0], receipt.Images[7] = receipt.Images[7], receipt.Images[0]
-	receipt.Supplements[0], receipt.Supplements[1] = receipt.Supplements[1], receipt.Supplements[0]
+	receipt.Images[0], receipt.Images[6] = receipt.Images[6], receipt.Images[0]
 	if err := sealImageAggregate(&receipt); err != nil || receipt.ContentHash != expected {
 		t.Fatalf("aggregate seal changed with presentation order: %v", err)
 	}
-	if receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || !receipt.SourceToImageVerified || len(receipt.MissingImages) != 0 {
+	if receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || !receipt.SourceToImageVerified || len(receipt.MissingImages) != 0 || len(receipt.Images) != 7 {
 		t.Fatal("aggregate authority differs")
 	}
 }
@@ -245,23 +220,25 @@ func TestImageAggregateSealsOnlyCompleteLocalCoverage(t *testing.T) {
 // Duplicate coverage, missing roles and detached evidence cannot be promoted by
 // a caller that bypasses orchestration and directly requests a new content seal.
 func TestImageAggregateRejectsIncompleteUnionAndAuthority(t *testing.T) {
-	for _, fault := range []string{"missing", "duplicate", "foreign", "supplement", "unverified", "rootfs", "missing-list", "reproducibility", "release", "deployment", "metadata"} {
+	for _, fault := range []string{"missing", "duplicate", "foreign", "supplement", "scratch-supplement", "unverified", "rootfs", "missing-list", "reproducibility", "release", "deployment", "metadata"} {
 		receipt := aggregateTestReceipt()
 		switch fault {
 		case "missing":
-			receipt.Images = receipt.Images[:7]
+			receipt.Images = receipt.Images[:6]
 		case "duplicate":
 			receipt.Images[1] = receipt.Images[0]
 		case "foreign":
 			receipt.Images[0].Binary.Id = "server-other"
 		case "supplement":
-			receipt.Supplements[1] = receipt.Supplements[0]
+			receipt.Supplements = append(receipt.Supplements, receipt.Supplements[0])
+		case "scratch-supplement":
+			receipt.Supplements[0].Schema = "urnetwork-mainnet-scratch-image-build-v1"
 		case "unverified":
 			receipt.Images[0].SourceToImageVerified = false
 		case "rootfs":
 			receipt.Images[0].RootfsVerified = false
 		case "missing-list":
-			receipt.MissingImages = []string{scratchImageId}
+			receipt.MissingImages = []string{"server-competitionworker"}
 		case "reproducibility":
 			receipt.ReproducibilityVerified = true
 		case "release":
@@ -292,9 +269,8 @@ func TestImageAggregateConfigRejectsCapabilitiesAndAmbiguousJson(t *testing.T) {
 func TestImageAggregateFailureIsNonMutatingAndCannotOverwrite(t *testing.T) {
 	root := t.TempDir()
 	parent := aggregateTestWrite(t, filepath.Join(root, "parent/manifest.json"), map[string]string{"schema": "synthetic invalid parent"})
-	a := aggregateTestWrite(t, filepath.Join(root, "scratch/receipt.json"), map[string]string{"schema": imageBuildSchema})
 	b := aggregateTestWrite(t, filepath.Join(root, "package/receipt.json"), map[string]string{"schema": packageImageSchema})
-	config := imageAggregateConfig{Schema: imageAggregateSchema, CandidateManifest: parent, Supplements: []toolPin{a, b}, Output: filepath.Join(root, "output")}
+	config := imageAggregateConfig{Schema: imageAggregateSchema, CandidateManifest: parent, Supplements: []toolPin{b}, Output: filepath.Join(root, "output")}
 	raw, err := json.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +284,7 @@ func TestImageAggregateFailureIsNonMutatingAndCannotOverwrite(t *testing.T) {
 	if err := executeImageAggregate(t.Context(), config, raw); err == nil || !strings.Contains(err.Error(), "fresh aggregate output") {
 		t.Fatalf("retry overwrote output: %v", err)
 	}
-	for _, pin := range []toolPin{parent, a, b} {
+	for _, pin := range []toolPin{parent, b} {
 		actual, err := buildFile(pin.Path)
 		if err != nil || actual.Sha256 != pin.Sha256 {
 			t.Fatalf("input mutated: %v", err)
@@ -319,9 +295,13 @@ func TestImageAggregateFailureIsNonMutatingAndCannotOverwrite(t *testing.T) {
 		t.Fatal("accepted output inside parent")
 	}
 	config.Output = filepath.Join(root, "another-output")
-	config.Supplements = []toolPin{a, a}
+	config.Supplements = []toolPin{parent}
 	if err := config.validate(); err == nil {
-		t.Fatal("accepted duplicate supplement path")
+		t.Fatal("accepted the parent as its own supplement")
+	}
+	config.Supplements = []toolPin{b, b}
+	if err := config.validate(); err == nil {
+		t.Fatal("accepted two supplements")
 	}
 }
 
@@ -341,7 +321,7 @@ func TestImageAggregateArtifactCancellationRefusesPartialResult(t *testing.T) {
 func TestImageAggregateBuildEvidenceRejectsResealedCommandDrift(t *testing.T) {
 	root := t.TempDir()
 	config := imageBuildConfig{Output: "/synthetic-build", Buildx: toolPin{Path: "/synthetic-tools/buildx"}, DockerSocket: "/synthetic-daemon.sock"}
-	args := scratchImageArguments(1)
+	args := packageImageArguments("api", 1, "/synthetic-build/inputs/base", buildFixtureDigest("synthetic base platform"))
 	platform, digest := buildFixtureDigest("synthetic platform"), buildFixtureDigest("synthetic config")
 	command := struct {
 		Directory string   `json:"directory"`
@@ -349,42 +329,42 @@ func TestImageAggregateBuildEvidenceRejectsResealedCommandDrift(t *testing.T) {
 		Arguments []string `json:"arguments"`
 	}{Directory: config.Output, Tool: config.Buildx.Path, Arguments: args}
 	write := func(path string, value any) { aggregateTestWrite(t, filepath.Join(root, path), value) }
-	write("logs/build-competitionworker.command.json", command)
-	if err := os.WriteFile(filepath.Join(root, "logs/build-competitionworker.exit"), []byte("0\n"), 0600); err != nil {
+	write("logs/build-api.command.json", command)
+	if err := os.WriteFile(filepath.Join(root, "logs/build-api.exit"), []byte("0\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	write("images/competitionworker.metadata.json", map[string]string{"containerimage.digest": platform, "containerimage.config.digest": digest})
+	write("images/api.metadata.json", map[string]string{"containerimage.digest": platform, "containerimage.config.digest": digest})
 	write("inputs/environment.json", imageBuildEnvironment(config))
 	artifacts, err := packageEvidenceArtifacts(root, []string{"logs", "images", "inputs"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAggregateImageEvidence(root, "competitionworker", artifacts, config, args, platform, digest); err != nil {
+	if err := verifyAggregateImageEvidence(root, "api", artifacts, config, args, platform, digest); err != nil {
 		t.Fatal(err)
 	}
 	command.Arguments = append(append([]string{}, args...), "--push")
-	write("logs/build-competitionworker.command.json", command)
+	write("logs/build-api.command.json", command)
 	artifacts, err = packageEvidenceArtifacts(root, []string{"logs", "images", "inputs"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAggregateImageEvidence(root, "competitionworker", artifacts, config, args, platform, digest); err == nil || !strings.Contains(err.Error(), "command differs") {
+	if err := verifyAggregateImageEvidence(root, "api", artifacts, config, args, platform, digest); err == nil || !strings.Contains(err.Error(), "command differs") {
 		t.Fatalf("accepted resealed command drift: %v", err)
 	}
 	if reflect.DeepEqual(command.Arguments, args) {
 		t.Fatal("control did not change command")
 	}
 	command.Arguments = args
-	write("logs/build-competitionworker.command.json", command)
+	write("logs/build-api.command.json", command)
 	ambiguous := `{"containerimage.digest":"` + platform + `","Containerimage.Digest":"` + platform + `","containerimage.config.digest":"` + digest + `"}`
-	if err := os.WriteFile(filepath.Join(root, "images/competitionworker.metadata.json"), []byte(ambiguous), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "images/api.metadata.json"), []byte(ambiguous), 0600); err != nil {
 		t.Fatal(err)
 	}
 	artifacts, err = packageEvidenceArtifacts(root, []string{"logs", "images", "inputs"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyAggregateImageEvidence(root, "competitionworker", artifacts, config, args, platform, digest); err == nil || !strings.Contains(err.Error(), "duplicate JSON") {
+	if err := verifyAggregateImageEvidence(root, "api", artifacts, config, args, platform, digest); err == nil || !strings.Contains(err.Error(), "duplicate JSON") {
 		t.Fatalf("accepted resealed metadata aliases: %v", err)
 	}
 }

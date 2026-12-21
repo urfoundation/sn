@@ -2692,6 +2692,9 @@ toolchain inputs; they are not included by the Go source lock alone.
 
 The [current release builder](RELEASE-BUILD.md) composes all seventeen selected
 SN/server commands, all five production contracts and eight image contexts.
+(Since 2026-12-21, when the sim-latency competition's build parts left the
+release set, it composes fourteen commands and seven image contexts; the
+records below keep their original counts.)
 Server `898dc8f3` aligns SDK, Connect and the SCTP fork with SN's exact reviewed
 module versions/sums; independent qualification builds all thirteen server
 commands after the original nine failures. The builder pins clean source trees,
