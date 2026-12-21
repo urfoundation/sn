@@ -1,8 +1,8 @@
 # Build version: pinned dependencies
 
-SN's and server's `main` take the SDK, Connect, Connect's SCTP fork and the
-gVisor fork from the sibling checkouts (`../sdk`, `../connect`,
-`../connect/sctp`, `../gvisor`). A local release build
+SN's and server's `main` take the SDK, Connect, Connect's SCTP fork, Connect's
+patched go-yamux and the gVisor fork from the sibling checkouts (`../sdk`,
+`../connect`, `../connect/sctp`, `../connect/yamux`, `../gvisor`). A local release build
 (`"dependency_mode": "local"`, see [RELEASE-BUILD.md](../../mainnet/RELEASE-BUILD.md))
 compiles them from those working checkouts. A build version pins every
 dependency instead. The build makes a copy of SN and server, runs `pin.sh` on
@@ -16,17 +16,18 @@ commits.
 
 | File | Change |
 | --- | --- |
-| `go.mod` | Four `replace` directives become versioned (below), and their comments are rewritten. The `require` lines stay at `v0.0.0`. Every other replacement stays local: server, warp, proxy, userwireguard, glog, quic-go and goidenticons are in the pinned census, and `./third_party/...` is inside SN. |
-| `go.sum` | Eight lines: the `h1:` and `/go.mod h1:` sums of the four modules. |
+| `go.mod` | Five `replace` directives become versioned (below), and their comments are rewritten. The `require` lines stay at `v0.0.0`. Every other replacement stays local: server, warp, proxy, userwireguard, glog, quic-go and goidenticons are in the pinned census, and `./third_party/...` is inside SN. |
+| `go.sum` | Ten lines: the `h1:` and `/go.mod h1:` sums of the five modules. |
 | `scripts/mainnet-release-build/sources.go` | `validateReleaseModule`'s table. For sdk, connect and pion/sctp: the replacement path, version, `Sum` and `GoModSum`. |
 | `scripts/mainnet-release-build/sources_test.go` | `buildFixturePromotedApiModules`, the same three rows. |
 | `scripts/source-graph/source_graph_test.go` | The three pinned versions. |
-| `mainnet/RELEASE-BUILD.md` | A table of the pins after the October 1 table, and a line on the gVisor fork. |
+| `mainnet/RELEASE-BUILD.md` | A table of the pins after the October 1 table, and a line each on go-yamux and the gVisor fork. |
 
 ```
 replace github.com/urnetwork/connect => github.com/urnetwork/connect <connect version>
 replace github.com/urnetwork/sdk => github.com/urnetwork/sdk <sdk version>
 replace github.com/pion/sctp => github.com/urnetwork/connect/sctp <connect/sctp version>
+replace github.com/libp2p/go-yamux/v5 => github.com/urnetwork/connect/yamux/v5 <connect/yamux/v5 version>
 replace gvisor.dev/gvisor => github.com/urnetwork/gvisor <gvisor version>
 ```
 
@@ -43,10 +44,26 @@ census, which does not include gvisor. `pin.sh` pins the published fork,
 `github.com/urnetwork/gvisor`, at the gvisor checkout's commit or at its third
 argument.
 
+go-yamux is pinned for the same reason. Since 2026-12-17 (sn 4eb2d1bb, connect
+975905da) both main modules replace `github.com/libp2p/go-yamux/v5` with
+`../connect/yamux`, Connect's patched copy (connect `yamux/URNETWORK.md`), and
+the census does not include connect, so pinned mode refused that directory
+("local module escapes the pinned source closure") until `pin.sh` pinned it.
+`pin.sh` pins the `yamux/` directory of the same Connect commit, as it pins
+`sctp/`. That directory's `go.mod` declares `github.com/libp2p/go-yamux/v5`, so
+its published path is `github.com/urnetwork/connect/yamux/v5` and its version a
+`v5.0.0-<time>-<hash>` pseudo-version; Go admits a replacement whose `go.mod`
+names the module it replaces. `go.sum` binds its bytes. `pin.sh` pins it only
+while `go.mod` replaces it with a local directory, so dropping the patch
+(URNETWORK.md, "When to drop it") needs no change here.
+`TestReleaseBuildCensusOwnsEveryLocalReplacement` reads the modules `pin.sh`
+versions from `pin.sh` itself, so a new local replacement outside the census
+fails it until `pin.sh` pins it too.
+
 ### server
 
-`go.mod` gets the same four versioned replacements and a rewritten comment.
-`go.sum` gets the same eight lines. Pinned mode applies the same table to
+`go.mod` gets the same five versioned replacements and a rewritten comment.
+`go.sum` gets the same ten lines. Pinned mode applies the same table to
 server's module graph.
 
 ## How the values are derived
@@ -64,7 +81,8 @@ For each module, outside any module directory,
 - `Origin.Hash`, the commit. `pin.sh` checks it.
 
 `github.com/urnetwork/connect/sctp` is the `sctp/` directory of the same
-Connect commit. The hashes depend on the bytes alone: the public proxy and a
+Connect commit, and `github.com/urnetwork/connect/yamux/v5` its `yamux/`
+directory, at a `v5.0.0-` pseudo-version. The hashes depend on the bytes alone: the public proxy and a
 direct git fetch return the same values, and sum.golang.org records them. Each
 module's tree equals its sibling checkout's tree at that commit, apart from
 nested modules, so a build version links the same bytes that the gate tests in
@@ -111,7 +129,7 @@ only the commit metadata differs.
 
 ## Module resolution
 
-All four modules are public GitHub repositories, and the default environment
+All five modules are public GitHub repositories, and the default environment
 resolves them: `GOPROXY=https://proxy.golang.org,direct` and
 `GOSUMDB=sum.golang.org`, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` empty.
 No credentials are needed. `pin.sh` sets `GOWORK=off` and an empty `GOFLAGS`

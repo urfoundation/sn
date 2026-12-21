@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -199,9 +200,12 @@ func TestReleaseBuildCensusRequiresUrnetworkQuicGo(t *testing.T) {
 
 // Every directory that SN's go.mod substitutes for a module belongs to a census
 // repository in each mode that keeps the substitution, so module capture admits
-// it; pinned mode versions the four modules that pin.sh pins instead. Before
-// URnetwork's quic-go joined the census, capture refused its ../quic-go sibling
-// with "local module escapes the pinned source closure".
+// it; pinned mode versions the modules that pin.sh pins instead, read from
+// pin.sh itself. Before URnetwork's quic-go joined the census, capture refused
+// its ../quic-go sibling with "local module escapes the pinned source closure".
+// The same refusal met ../connect/yamux from 2026-12-17 (sn 4eb2d1bb) until
+// pin.sh pinned connect's go-yamux at the Connect commit, as it pins the SCTP
+// fork.
 func TestReleaseBuildCensusOwnsEveryLocalReplacement(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -228,7 +232,12 @@ func TestReleaseBuildCensusOwnsEveryLocalReplacement(t *testing.T) {
 	if replacements["github.com/urnetwork/quic-go"] != "../quic-go" {
 		t.Fatalf("SN's go.mod no longer substitutes ../quic-go for URnetwork's quic-go: %v", replacements)
 	}
-	versioned := map[string]bool{"github.com/urnetwork/connect": true, "github.com/urnetwork/sdk": true, "github.com/pion/sctp": true, "gvisor.dev/gvisor": true}
+	versioned := pinScriptVersionedModules(t)
+	for _, module := range []string{"github.com/urnetwork/connect", "github.com/urnetwork/sdk", "github.com/pion/sctp", "gvisor.dev/gvisor"} {
+		if !versioned[module] {
+			t.Fatalf("pin.sh no longer versions %s: %v", module, versioned)
+		}
+	}
 	for _, mode := range []string{"pinned", "local"} {
 		workspace, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -284,6 +293,21 @@ func TestReleaseBuildCensusOwnsEveryLocalReplacement(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The modules whose local replacement pin.sh rewrites to a published version:
+// each "-replace=<module>=" argument it passes to go mod edit.
+func pinScriptVersionedModules(t *testing.T) map[string]bool {
+	t.Helper()
+	raw, err := os.ReadFile("pin.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versioned := map[string]bool{}
+	for _, match := range regexp.MustCompile(`"-replace=([^="$\s]+)=`).FindAllStringSubmatch(string(raw), -1) {
+		versioned[match[1]] = true
+	}
+	return versioned
 }
 
 // A local build binds each sibling like every other repository: a physical
