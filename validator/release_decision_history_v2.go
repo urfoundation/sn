@@ -317,12 +317,13 @@ func (self *releaseEvidenceV2StartupHistory) readIntentDecisionSourcesV2(ctx con
 		return result, err
 	}
 	for index, source := range keySources {
-		registration, err := verifyReservedReleaseClientKeyCaptureV2(keyCtx, chain, source.encoded, source.maximum, source.domain, source.request, true)
+		statement, err := verifyReservedReleaseClientKeyStatementV2(keyCtx, chain, source.encoded, source.maximum, source.domain, source.request, true)
 		position := keyPositions[index]
 		// The retained capture, not the coordinator row, is the measured
 		// client's local key. A row signed for another key keeps it, and the
 		// shared eligibility rule excludes that binding as the collector did.
-		local := releaseCapturedLocalClientKeyV2(registration)
+		// An operator-signed absence states no key.
+		local := statement.localClientKey()
 		if err := releaseRpcObservationError(err, artifact.Bindings[position].LocalClientKey == local, errors.New("historical local client key differs from its retained operator-signed capture")); err != nil {
 			return result, err
 		}

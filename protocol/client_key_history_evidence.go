@@ -51,7 +51,7 @@ func DecodeClientKeyEvidence(encoded []byte, domain ClientKeyHistoryDomain, kind
 	if err := domain.Validate(); err != nil {
 		return envelope, err
 	}
-	if len(encoded) == 0 || len(encoded) > MaxClientKeyEvidenceBytes || kind != ClientKeyRegistrationEvidenceKind && kind != ClientKeyRegistrationV2EvidenceKind && kind != ClientKeyObservationEvidenceKind {
+	if len(encoded) == 0 || len(encoded) > MaxClientKeyEvidenceBytes || kind != ClientKeyRegistrationEvidenceKind && kind != ClientKeyRegistrationV2EvidenceKind && kind != ClientKeyObservationEvidenceKind && kind != ClientKeyAbsenceEvidenceKind {
 		return envelope, errors.New("client-key evidence kind or fixed byte allowance is invalid")
 	}
 	if err := decodeCanonicalClientKeyJSON(encoded, &envelope); err != nil {

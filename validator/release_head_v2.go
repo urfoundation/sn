@@ -235,7 +235,9 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 		}
 	}
 	// The entire independently pinned binding census exists before any live
-	// batch. Every returned signed capture must state the client's local key.
+	// batch. Every returned signed capture must state the client's local key:
+	// its head's key, or none for a signed absence, which the public current
+	// key read must also show.
 	for _, input := range draft.Inputs {
 		requests := keyRequestsKVs[input.NoID]
 		for start := 0; start < len(requests); start += protocol.MaxClientKeyObservationBatchClients {
@@ -248,7 +250,11 @@ func (self *ReleaseSteerer) gatherHeadV2(ctx context.Context, snapshot *ReleaseS
 			for index, capture := range captures {
 				position := keyPositionsKVs[input.NoID][start+index]
 				binding := &draft.Bindings[position]
-				if releaseCapturedLocalClientKeyV2(capture.registration) != binding.LocalClientKey {
+				if capture.statement.localClientKey() != binding.LocalClientKey {
+					if capture.statement.absence != nil {
+						// a key reappearing contradicts the operator's signed absence
+						return result, errors.New("compact live head operator-signed key absence differs from the independently read current key")
+					}
 					return result, errors.New("compact live head signed current key differs from its independently read local key")
 				}
 				binding.ClientKeyObservationHash = capture.contentHash
