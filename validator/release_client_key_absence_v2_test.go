@@ -2,15 +2,14 @@
 
 package validator
 
-// A bound provider its network removed has no current key at the operator:
-// the operator serves no history for it and the public current key read says
-// none. Before signed absences existed, the operator could only refuse such a
-// member, and every steering pass of the epoch failed on it. These controls
-// serve the operator's signed absence for one bound provider, through the real
-// batch reader, capture custody, collector and historical verifier, and
-// require the provider to be scored exactly as an unbound one, its row to keep
-// the absence capture's hash, and every verifier to refuse an absence that a
-// current key, another request, another domain or another signer contradicts.
+// A bound provider its network removed has no current key at the operator: the
+// operator serves no history for it and the public current key read says none.
+// These controls serve the operator's signed absence for one bound provider,
+// through the real batch reader, capture custody, collector and historical
+// verifier, and require the provider to be scored exactly as an unbound one,
+// its row to keep the absence capture's hash, and every verifier to refuse an
+// absence that a current key, another request, another domain or another
+// signer contradicts.
 
 import (
 	"crypto/sha256"
@@ -147,10 +146,10 @@ func releaseClientKeyAbsenceTestRemove(t testing.TB, fixture *releaseHeadV2TestF
 	}
 }
 
-// End to end: a bound provider its network removed. Steering
-// must continue, record the operator's signed absence as the row's capture
-// with a zero local key, score the provider exactly as unbound, and seal an
-// artifact the verifier replays to the same decision from retained bytes.
+// End to end: a bound provider its network removed. Steering must continue,
+// record the operator's signed absence as the row's capture with a zero local
+// key, score the provider exactly as unbound, and seal an artifact the
+// verifier replays to the same decision from retained bytes.
 func TestReleaseHeadV2RemovedBoundClientSignedAbsenceScoresProviderAsUnbound(t *testing.T) {
 	t.Parallel()
 	fixture := newReleaseHeadV2TestFixture(t, 15)
