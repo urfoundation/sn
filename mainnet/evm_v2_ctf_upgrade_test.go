@@ -563,7 +563,7 @@ func TestCtfUpgradeReviewUsage(t *testing.T) {
 		}
 		return append(flags, replaced...)
 	}
-	const missing = "the STSettlement2Ctf artifact's upgrade registers a CTF pool in the same timelock operation: it requires --no-id, --maximum-burn-rao, --first-epoch and --timelock"
+	const missing = "the STSettlement2Ctf or STSettlement2CtfTopUp artifact's upgrade registers a CTF pool in the same timelock operation: it requires --no-id, --maximum-burn-rao, --first-epoch and --timelock"
 	const outOfRange = "--no-id is 1 to 2^32 - 1, and --maximum-burn-rao and --first-epoch are positive decimal integers"
 	for _, usage := range []struct {
 		name, artifact, want string
@@ -574,9 +574,9 @@ func TestCtfUpgradeReviewUsage(t *testing.T) {
 		{"no --first-epoch", ctf, missing, without("--first-epoch")},
 		{"no --timelock", ctf, missing, without("--timelock")},
 		{"no registration", ctf, missing, []string{"--timelock", timelock.Hex()}},
-		{"--no-id with phase C", phaseC, "--no-id, --maximum-burn-rao and --first-epoch go only with the STSettlement2Ctf artifact", []string{"--timelock", timelock.Hex(), "--no-id", "1"}},
-		{"the registration with phase C", phaseC, "go only with the STSettlement2Ctf artifact", without("")},
-		{"--first-epoch with phase C through the Safe", phaseC, "go only with the STSettlement2Ctf artifact", []string{"--first-epoch", "8"}},
+		{"--no-id with phase C", phaseC, "--no-id, --maximum-burn-rao and --first-epoch go only with the STSettlement2Ctf or STSettlement2CtfTopUp artifact", []string{"--timelock", timelock.Hex(), "--no-id", "1"}},
+		{"the registration with phase C", phaseC, "go only with the STSettlement2Ctf or STSettlement2CtfTopUp artifact", without("")},
+		{"--first-epoch with phase C through the Safe", phaseC, "go only with the STSettlement2Ctf or STSettlement2CtfTopUp artifact", []string{"--first-epoch", "8"}},
 		{"no_id 0", ctf, outOfRange, without("", "--no-id", "0")},
 		{"no_id 2^32", ctf, outOfRange, without("", "--no-id", "4294967296")},
 		{"a zero burn ceiling", ctf, outOfRange, without("", "--maximum-burn-rao", "0")},
