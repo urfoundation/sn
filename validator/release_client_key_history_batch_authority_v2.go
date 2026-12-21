@@ -16,7 +16,11 @@ import (
 
 // Canonical decoding and every source signature precede work proportional to
 // proposed historical boundaries. The enclosing caller has charged this body.
+// An absence names only its decision boundary.
 func releaseClientKeyBatchV2Queries(ctx context.Context, source releaseClientKeyCapturedV2Response, retained bool) ([]stabi.ClientKeyAuthorityQuery, error) {
+	if releaseClientKeyCaptureIsAbsenceV2(source.encoded) {
+		return releaseClientKeyAbsenceV2Queries(source, retained)
+	}
 	response, err := protocol.DecodeClientKeyHistoryResponse(source.encoded, source.maximum)
 	if err != nil {
 		return nil, err
