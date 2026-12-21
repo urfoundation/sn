@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"math/big"
+	"os"
 	"strings"
 	"testing"
 
@@ -39,6 +40,25 @@ const (
 	// its EVM balance is the balance above it.
 	existentialDeposit = 500
 )
+
+// ctfImplementation is the capture the flag implementation R-9's folded
+// upgrade installs, a contract of evm/src, and the implementation the proxy
+// runs before it. RUNTIME_REHEARSAL_CTF_IMPLEMENTATION=STSettlement2CtfTopUp
+// selects the one for mainnet's proxy, which runs STSettlement2TopUp since
+// 2026-12-19: that is installed after phase C, as on mainnet, and the folded
+// upgrade replaces it. By default it is STSettlement2Ctf, over phase C.
+func ctfImplementation(t *testing.T) (name string, predecessor string) {
+	t.Helper()
+	switch name := os.Getenv("RUNTIME_REHEARSAL_CTF_IMPLEMENTATION"); name {
+	case "", "STSettlement2Ctf":
+		return "STSettlement2Ctf", ""
+	case "STSettlement2CtfTopUp":
+		return name, "STSettlement2TopUp"
+	default:
+		t.Fatalf("RUNTIME_REHEARSAL_CTF_IMPLEMENTATION names %q, not STSettlement2Ctf or STSettlement2CtfTopUp", name)
+		return "", ""
+	}
+}
 
 // R-9. TestR9CaptureTheFlag: the capture the flag upgrade of STSettlement2
 // and the carry contract on the real runtime (CAPTURETHEFLAG.md §3.1, §4.6,
@@ -94,7 +114,8 @@ func TestR9CaptureTheFlag(t *testing.T) {
 	n.fundEVM(t, relayer.address, 1_000*tao)
 	n.fundEVM(t, stranger.address, 1_000*tao)
 	phaseC := forgeArtifact(t, "src/STSettlement2PhaseC.sol", "STSettlement2PhaseC")
-	ctf := forgeArtifact(t, "src/STSettlement2Ctf.sol", "STSettlement2Ctf")
+	ctfName, predecessor := ctfImplementation(t)
+	ctf := forgeArtifact(t, "src/"+ctfName+".sol", ctfName)
 	carryArtifact := forgeArtifact(t, "src/STCtfCarry.sol", "STCtfCarry")
 	const firstEpoch uint64 = 1
 	const ctfPool uint64 = ctfPoolBase + 1
@@ -108,6 +129,14 @@ func TestR9CaptureTheFlag(t *testing.T) {
 		phaseCImplementation, phaseCCreated := create2(t, n, relayer, factory, phaseC.creation)
 		phaseCUpgrade := n.send(t, s.owner, s.settlement, phaseC, nil, "upgradeToAndCall", phaseCImplementation, []byte{})
 		requireEvent(t, phaseCUpgrade, phaseC, s.settlement, "Upgraded", map[string]any{"implementation": phaseCImplementation})
+		if predecessor != "" {
+			// The implementation mainnet's proxy runs before the operation.
+			running := forgeArtifact(t, "src/"+predecessor+".sol", predecessor)
+			runningImplementation, _ := create2(t, n, relayer, factory, running.creation)
+			runningUpgrade := n.send(t, s.owner, s.settlement, running, nil, "upgradeToAndCall", runningImplementation, []byte{})
+			requireEvent(t, runningUpgrade, running, s.settlement, "Upgraded", map[string]any{"implementation": runningImplementation})
+			t.Logf("%s installed over phase C before the operation: upgradeToAndCall gas %d", predecessor, runningUpgrade.GasUsed)
+		}
 
 		// Anyone creates the CTF implementation through the same proxy. Its
 		// own initializers are disabled.
@@ -217,8 +246,8 @@ func TestR9CaptureTheFlag(t *testing.T) {
 			t.Fatal("a refused registration changed vault2's pools")
 		}
 		t.Logf("phase C: CREATE2 gas %d; upgradeToAndCall(implementation, 0x) gas %d", phaseCCreated.GasUsed, phaseCUpgrade.GasUsed)
-		t.Logf("STSettlement2Ctf: CREATE2 of %d runtime bytes, gas %d; the folded upgradeToAndCall, %d calldata bytes with a value of %d rao: gas %d",
-			len(code), created.GasUsed, len(ctf.pack(t, "upgradeToAndCall", implementation, register)), uint64(maximumBurn), receipt.GasUsed)
+		t.Logf("%s: CREATE2 of %d runtime bytes, gas %d; the folded upgradeToAndCall, %d calldata bytes with a value of %d rao: gas %d",
+			ctfName, len(code), created.GasUsed, len(ctf.pack(t, "upgradeToAndCall", implementation, register)), uint64(maximumBurn), receipt.GasUsed)
 		t.Logf("registerCtfPool: pool %d registered from epoch %d under hotkey %x, UID %d, derived in block %d from its parent's hash %s; "+
 			"the owner paid a burn of %s wei of the %d rao ceiling and got the rest back", ctfPool, firstEpoch, hotkey, uid, block, parent, paid, uint64(maximumBurn))
 	})
@@ -433,8 +462,9 @@ func TestR9CaptureTheFlag(t *testing.T) {
 
 		// No third party can add an entry any more, while a transfer on the
 		// escrow hotkey is a donation the next recycle returns. A coldkey swap
-		// into the carry's coldkey, a hotkey account, is refused at its
-		// announcement.
+		// into the carry's coldkey, a hotkey account, is refused: at its
+		// announcement, or from runtime 600, which swaps at once and takes no
+		// announcements, at the swap.
 		if _, err := fill(t, carryColdkey, len(listed)+1); err == nil || !strings.Contains(err.Error(), "AccountRejectsStakingHotkeyGrowth") {
 			t.Fatalf("a third party's new entry on the carry coldkey's list after creation: %v", err)
 		}
@@ -445,9 +475,8 @@ func TestR9CaptureTheFlag(t *testing.T) {
 		n.fund(t, swapper.PublicKey(), 10*tao)
 		owned := newAccount(t)
 		n.submit(t, swapper.Ring, n.batch(t, n.call(t, "SubtensorModule.try_associate_hotkey", accountID(t, owned)), n.addStakeCall(t, owned, s.netuid, 3_000_000)))
-		if _, err := n.trySubmit(t, swapper.Ring, n.call(t, "SubtensorModule.announce_coldkey_swap_v2", accountID(t, carryColdkey))); err == nil ||
-			!strings.Contains(err.Error(), "NewColdKeyIsHotkey") {
-			t.Fatalf("a coldkey swap announced into the carry coldkey with a new hotkey: %v", err)
+		if err := n.coldkeySwapInto(t, swapper.Ring, carryColdkey); err == nil || !strings.Contains(err.Error(), "NewColdKeyIsHotkey") {
+			t.Fatalf("a coldkey swap into the carry coldkey with a new hotkey: %v", err)
 		}
 
 		// Root 1 finalizes after its challenge window, before epoch 2 ends.
@@ -563,12 +592,13 @@ func TestR9CaptureTheFlag(t *testing.T) {
 		// A blank coldkey can reserve neither the carry's coldkey nor vault2's
 		// as a swap's destination, both hotkey accounts: a reservation would
 		// refuse every transfer into them, vault2's claim or the carry's return.
+		// From runtime 600 no announcement reserves anything, and the
+		// immediate swap into either is refused alike.
 		announcer := newColdkey(t)
 		n.fund(t, announcer.PublicKey(), 10*tao)
 		for _, target := range [][32]byte{carryColdkey, s.vaultColdkey} {
-			if _, err := n.trySubmit(t, announcer.Ring, n.call(t, "SubtensorModule.announce_coldkey_swap_v2", accountID(t, target))); err == nil ||
-				!strings.Contains(err.Error(), "NewColdKeyIsHotkey") {
-				t.Fatalf("a coldkey swap announced to reserve %x: %v", target, err)
+			if err := n.coldkeySwapInto(t, announcer.Ring, target); err == nil || !strings.Contains(err.Error(), "NewColdKeyIsHotkey") {
+				t.Fatalf("a coldkey swap into %x: %v", target, err)
 			}
 		}
 

@@ -703,7 +703,10 @@ amounts would still pay, but the pots and pending awards would never return. The
   hotkey account throughout. It ran on a local chain of upstream's v490 build, with the harness admitting 490
   for the rehearsal only, and no contract changed; two of its own griefing checks were corrected: root's sweep
   now values the residual at the spot price, and the full‑list case transfers from a coldkey that holds stake
-  there. The README records the node, the corrections and the gas. A runtime upgrade before anyone creates
+  there. The README records the node, the corrections and the gas. It passed again on 2026‑12‑21 on spec
+  version 600, which mainnet runs since 2026‑12‑18, on a local chain of upstream's v600 build. Runtime 600
+  swaps coldkeys at once and takes no swap announcements, so no reservation can be made; the immediate swap
+  into either coldkey is refused alike (`NewColdKeyIsHotkey`). A runtime upgrade before anyone creates
   the carry contract or the Safe schedules the operation of §3.1 means running it again. E-8
   (`mainnet/settlement_v2_e2e_ctf_test.go`) runs the same creation and the residual's cycle, root's sweep and
   `seed()` included, on the e2e chain's fakes of the runtime, with `ctf-carry review` before and after.
@@ -1270,7 +1273,7 @@ Every part landed between 2026‑11‑11 and 2026‑11‑13, each merged to its 
 
 vault2, the provider pool's ledger and the extender pool did not change. Some of it has run only in tests:
 
-- **On a runtime,** R-9 ran on a local chain of runtime 490 and passed (§4.6), and E-8 runs the whole cycle
+- **On a runtime,** R-9 ran on local chains of runtimes 490 and 600 and passed (§4.6), and E-8 runs the whole cycle
   on the e2e chain, whose runtime is a set of Go fakes.
 - **The ctf migrations** (the tables, and `ctf_award.network_id`) have run only on disposable local
   databases, where the database tests that cover them passed.
@@ -1342,7 +1345,7 @@ stays as it is. The changes are the owner's:
    reads the pool hotkey from vault2, with 1 TAO as its seed, which it stakes on vault2's escrow hotkey as its
    residual (§4.6). Its address depends on the carry's exact build and the salt: `CREATE2(0x4e59b448…956c, salt,
    keccak256(creation code ‖ abi.encode(vault2, 4294967297)))`. In order:
-   1. R-9 has passed on the runtime mainnet runs: spec version 490 today, or whichever runs by then (§4.6).
+   1. R-9 has passed on the runtime mainnet runs: spec version 600 today (2026‑12‑21), or whichever runs by then (§4.6).
    2. vault2's coldkey is the guardian's hotkey account already (step 0 below). The guardian makes the carry's
       coldkey, which review prints, its hotkey account too, with `mainnet/guardian_associate.py` and so through
       `MevShield.submit_encrypted`, and `getHotkeyOwner` names it. That reveals the coldkey, not the address.
@@ -1391,9 +1394,9 @@ coordinator's pause guardian, and it holds nothing else.
 1. **Before `end(6)`, about 11‑20 18:28Z: presence.** Apply the ctf migrations (the tables, then
    `ctf_award.network_id`), deploy the server parts that use them, and set ctf.yml's `presence.enabled: true`,
    so that epoch 7 is a full shadow epoch. The sampler has to be running when epoch 8 starts in any case.
-2. **First: R-9 on mainnet's runtime.** It has to pass on the runtime mainnet runs, 490 today, before the Safe
-   schedules the operation and before anyone creates the carry (§4.6). It passed on 490 on 2026‑11‑12, with
-   vault2's coldkey the guardian's hotkey account throughout. It runs again if the runtime is upgraded before
+2. **First: R-9 on mainnet's runtime.** It has to pass on the runtime mainnet runs, 600 today, before the Safe
+   schedules the operation and before anyone creates the carry (§4.6). It passed on 490 on 2026‑11‑12 and on
+   600 on 2026‑12‑21, with vault2's coldkey the guardian's hotkey account throughout. It runs again if the runtime is upgraded before
    the schedule or the creation.
 3. **By about 11‑22 18:25Z: the operation is scheduled.** Anyone creates the `STSettlement2Ctf`
    implementation through the deterministic deployment proxy and funds the timelock with the value, and
