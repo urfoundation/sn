@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/centrifuge/go-substrate-rpc-client/v4/signature"
@@ -229,6 +230,34 @@ func (self *node) transferStakeCall(t *testing.T, coldkey, hotkey [32]byte, netu
 	t.Helper()
 	return self.call(t, "SubtensorModule.transfer_stake", accountID(t, coldkey), accountID(t, hotkey),
 		types.NewU16(netuid), types.NewU16(netuid), types.NewU64(alpha))
+}
+
+// immediateColdkeySwaps is the first runtime whose coldkey swaps happen at
+// once. From upstream v600 (e51a5410, pallets/subtensor/src/macros/
+// dispatches.rs) swap_coldkey(destination_coldkey) swaps the signing coldkey
+// after charging the key swap cost, with the destination checks an
+// announcement made (swap/swap_coldkey.rs, check_coldkey_swap_destination),
+// while announce_coldkey_swap and announce_coldkey_swap_v2, which reserved a
+// destination for a swap days later, answer Deprecated.
+const immediateColdkeySwaps = 600
+
+// coldkeySwapInto asks the runtime to swap the signer's coldkey into
+// destination and returns its answer: before runtime 600 by an announcement,
+// which reserves the destination; from 600 by the immediate swap, once the
+// runtime has refused the announcement as Deprecated, so that no reservation
+// remains possible either.
+func (self *node) coldkeySwapInto(t *testing.T, signer signature.KeyringPair, destination [32]byte) error {
+	t.Helper()
+	announce := self.call(t, "SubtensorModule.announce_coldkey_swap_v2", accountID(t, destination))
+	if uint32(self.sub.Runtime.SpecVersion) < immediateColdkeySwaps {
+		_, err := self.trySubmit(t, signer, announce)
+		return err
+	}
+	if _, err := self.trySubmit(t, signer, announce); err == nil || !strings.Contains(err.Error(), "Deprecated") {
+		t.Fatalf("runtime %d took a coldkey swap announcement into %x: %v", self.sub.Runtime.SpecVersion, destination, err)
+	}
+	_, err := self.trySubmit(t, signer, self.call(t, "SubtensorModule.swap_coldkey", accountID(t, destination)))
+	return err
 }
 
 // stakingHotkeys reads a coldkey's StakingHotkeys list from storage.
