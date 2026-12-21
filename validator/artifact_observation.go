@@ -9,28 +9,30 @@ import (
 	"net/http"
 	"net/url"
 	"syscall"
+
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // The whole graph is read, however deep; a cycle, a nil branch or a join
 // wider than 128 children establishes nothing.
 func artifactObservationPendingCause(err error) bool {
-	walk := newReleaseErrorWalk[bool, bool]()
+	walk := errorwalk.New[bool, bool]()
 	var inspect func(error, bool) bool
 	inspect = func(cause error, transport bool) (pending bool) {
-		if releaseErrorNil(cause) {
+		if errorwalk.Nil(cause) {
 			return false
 		}
-		entered, known, step := walk.enter(cause, transport)
+		entered, known, step := walk.Enter(cause, transport)
 		switch step {
-		case releaseErrorWalkKnown:
+		case errorwalk.Known:
 			return known
-		case releaseErrorWalkRefused:
+		case errorwalk.Cyclic:
 			return false
 		}
-		defer func() { walk.leave(entered, pending) }()
+		defer func() { walk.Leave(entered, pending) }()
 		if many, ok := cause.(interface{ Unwrap() []error }); ok {
 			children := many.Unwrap()
-			if len(children) == 0 || len(children) > 128 {
+			if len(children) == 0 || len(children) > errorwalk.MaximumJoinWidth {
 				return false
 			}
 			for _, child := range children {

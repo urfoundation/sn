@@ -13,6 +13,7 @@ import (
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // Refuses malformed and explicitly hard nodes before unwrapping; branches
@@ -21,7 +22,7 @@ import (
 // implementing Is. Depth and size decide nothing: each classification walks
 // the whole original once, and only a cycle refuses on shape.
 func attemptReadCauseAdmit(err error) bool {
-	if releaseErrorNil(err) {
+	if errorwalk.Nil(err) {
 		return false
 	}
 	if _, standard := crv4.StandardContextError(err); standard {
@@ -51,23 +52,23 @@ func retryableAttemptBindingReadError(err error) bool {
 
 // Owns one walk of the complete original cause.
 func classifyAttemptBindingReadRetry(err error, bindingRead bool) (bool, bool) {
-	return classifyAttemptBindingReadRetryWalk(err, bindingRead, newReleaseErrorWalk[bool, [2]bool]())
+	return classifyAttemptBindingReadRetryWalk(err, bindingRead, errorwalk.New[bool, [2]bool]())
 }
 
 // Preserves typed provenance through ordinary wrappers without promoting an
 // untyped sibling. All joined causes must independently authorize retry.
-func classifyAttemptBindingReadRetryWalk(err error, bindingRead bool, walk *releaseErrorWalk[bool, [2]bool]) (retryable bool, sawBindingRead bool) {
+func classifyAttemptBindingReadRetryWalk(err error, bindingRead bool, walk *errorwalk.Walk[bool, [2]bool]) (retryable bool, sawBindingRead bool) {
 	if !attemptReadCauseAdmit(err) {
 		return false, bindingRead
 	}
-	entered, known, step := walk.enter(err, bindingRead)
+	entered, known, step := walk.Enter(err, bindingRead)
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known[0], known[1]
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false, bindingRead
 	}
-	defer func() { walk.leave(entered, [2]bool{retryable, sawBindingRead}) }()
+	defer func() { walk.Leave(entered, [2]bool{retryable, sawBindingRead}) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
@@ -81,7 +82,7 @@ func classifyAttemptBindingReadRetryWalk(err error, bindingRead bool, walk *rele
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false, bindingRead
 		}
 		seenBindingRead := bindingRead
@@ -135,29 +136,29 @@ func onlyAttemptContextError(err, want error) bool {
 	if want != context.Canceled && want != context.DeadlineExceeded {
 		return false
 	}
-	return onlyAttemptContextErrorWalk(err, want, newReleaseErrorWalk[struct{}, bool]())
+	return onlyAttemptContextErrorWalk(err, want, errorwalk.New[struct{}, bool]())
 }
 
 // Cancellation examines the same complete original tree as retry, before any
 // wrapper can hide a second hard cause or invoke a foreign matching method.
-func onlyAttemptContextErrorWalk(err, want error, walk *releaseErrorWalk[struct{}, bool]) (only bool) {
+func onlyAttemptContextErrorWalk(err, want error, walk *errorwalk.Walk[struct{}, bool]) (only bool) {
 	if !attemptReadCauseAdmit(err) {
 		return false
 	}
-	entered, known, step := walk.enter(err, struct{}{})
+	entered, known, step := walk.Enter(err, struct{}{})
 	switch step {
-	case releaseErrorWalkKnown:
+	case errorwalk.Known:
 		return known
-	case releaseErrorWalkRefused:
+	case errorwalk.Cyclic:
 		return false
 	}
-	defer func() { walk.leave(entered, only) }()
+	defer func() { walk.Leave(entered, only) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false
 		}
 		for _, cause := range causes {

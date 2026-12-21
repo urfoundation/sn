@@ -139,9 +139,12 @@ func classifyAttemptReadSafely(t *testing.T, name string, classify func() bool) 
 	return classify()
 }
 
-// Nil nodes and excessive width/depth/node counts are incomplete authority,
-// even when every reachable leaf within a smaller prefix looks transient.
-func TestAttemptBindingReadRetryRefusesMalformedAndExcessiveCauses(t *testing.T) {
+// Nil nodes, empty joins and an excessive width are incomplete authority, even
+// when every other leaf looks transient. Depth and node count are not: this
+// test once refused 40 levels and 1,024 leaves of deadlines for their shape
+// alone. The same limits made a rate-limit refusal under more than 90 joins
+// hard on 2026-12-21, so such graphs now get the verdict of their leaves.
+func TestAttemptBindingReadRetryRefusesMalformedCausesAndReadsDeepOnes(t *testing.T) {
 	var nilRead *attemptBindingReadError
 	var nilNetwork *net.OpError
 	var nilHttp *gethrpc.HTTPError
@@ -173,19 +176,23 @@ func TestAttemptBindingReadRetryRefusesMalformedAndExcessiveCauses(t *testing.T)
 		{name: "empty marker", cause: &attemptBindingReadError{}},
 		{name: "empty join", cause: &attemptReadRetryJoinedError{}},
 		{name: "nil joined branch", cause: &attemptReadRetryJoinedError{causes: []error{context.DeadlineExceeded, nil}}},
-		{name: "excessive depth", cause: deep},
 		{name: "excessive width", cause: wide},
-		{name: "shared node allowance", cause: excessive},
+		{name: "hard cause under a deep graph", cause: errors.Join(deep, excessive, errors.New("synthetic canonical boundary changed"))},
 	} {
 		err := &attemptBindingReadError{cause: test.cause}
 		if classifyAttemptReadSafely(t, test.name, func() bool { return retryableAttemptBindingReadError(err) }) {
-			t.Fatalf("%s authorized retry without a complete bounded original cause", test.name)
+			t.Fatalf("%s authorized retry without a complete original cause", test.name)
+		}
+	}
+	for name, cause := range map[string]error{"deep": deep, "many leaves": excessive} {
+		if !retryableAttemptBindingReadError(&attemptBindingReadError{cause: cause}) {
+			t.Fatalf("a complete graph of deadlines was refused for its shape: %s", name)
 		}
 	}
 }
 
-// Cycles terminate by the same depth allowance in both pre-cancel and
-// post-cancel classification, with no timeout or scheduler dependency.
+// Cycles terminate by node identity in both pre-cancel and post-cancel
+// classification, with no timeout or scheduler dependency.
 func TestAttemptBindingReadRetryBoundsCyclicOriginalCauses(t *testing.T) {
 	for _, want := range []error{context.DeadlineExceeded, context.Canceled} {
 		cycle := &attemptReadRetryCycleError{escape: want}
@@ -305,7 +312,7 @@ func TestAttemptContextErrorRequiresCompletePureOwnerCause(t *testing.T) {
 			excessive.causes[index] = shared
 		}
 		for _, cause := range []error{
-			nilRead, nilWrapper, matcher, claimed, deep, wide, excessive,
+			nilRead, nilWrapper, matcher, claimed, wide,
 			&os.PathError{Op: "read", Path: "synthetic-checkpoint", Err: want},
 			&os.LinkError{Op: "rename", Old: "synthetic-original", New: "synthetic-checkpoint", Err: want},
 			&TrailFatalError{Err: want},
@@ -317,6 +324,10 @@ func TestAttemptContextErrorRequiresCompletePureOwnerCause(t *testing.T) {
 			if classifyAttemptReadSafely(t, "owner cause", func() bool { return onlyAttemptContextError(cause, want) }) {
 				t.Fatalf("incomplete or hard original cause %T became pure owner cancellation", cause)
 			}
+		}
+		// Neither depth nor node count decides, as for the retry verdict above.
+		if !onlyAttemptContextError(errors.Join(deep, excessive), want) || onlyAttemptContextError(errors.Join(deep, excessive, errors.New("synthetic canonical mismatch")), want) {
+			t.Fatal("a deep owner cause did not get the verdict of its leaves")
 		}
 		if matcher.matches != 0 || matcher.unwraps != 0 {
 			t.Fatal("owner cancellation invoked a foreign matcher or its unwrap")

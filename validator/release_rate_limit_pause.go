@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/urfoundation/sn/internal/errorwalk"
 	"github.com/urnetwork/connect"
 )
 
@@ -42,18 +43,18 @@ func releaseLoadRefused(err error) bool {
 // package's typed refusals and connect's typed status, and calls no method of
 // an unknown error but Unwrap.
 func releaseLoadRefusals(err error) (hint time.Duration, rateLimited bool, hinted bool) {
-	walk := newReleaseErrorWalk[struct{}, struct{}]()
+	walk := errorwalk.New[struct{}, struct{}]()
 	var visit func(error)
 	visit = func(cause error) {
 		cause = releaseObservedValue(cause)
-		if releaseErrorNil(cause) {
+		if errorwalk.Nil(cause) {
 			return
 		}
-		entered, _, step := walk.enter(cause, struct{}{})
-		if step != releaseErrorWalkOpen {
+		entered, _, step := walk.Enter(cause, struct{}{})
+		if step != errorwalk.Open {
 			return
 		}
-		defer walk.leave(entered, struct{}{})
+		defer walk.Leave(entered, struct{}{})
 		status, retryAfter := 0, time.Duration(0)
 		switch refusal := cause.(type) {
 		case *attemptStreamHttpStatusError:
