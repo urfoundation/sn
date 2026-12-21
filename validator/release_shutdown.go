@@ -43,7 +43,6 @@ func releaseOnlyErrors(err error, allowed ...error) bool {
 	if err == nil {
 		return true
 	}
-	remaining := 512
 	return releaseErrorGraph(err, func(cause error) bool {
 		for _, candidate := range allowed {
 			if releaseErrorIdentity(cause, candidate) {
@@ -51,7 +50,7 @@ func releaseOnlyErrors(err error, allowed ...error) bool {
 			}
 		}
 		return false
-	}, 0, &remaining)
+	})
 }
 
 // Only exact concrete identity grants an allowed result. Error implementations
@@ -60,13 +59,12 @@ func releaseErrorIdentity(left, right error) bool {
 	return left != nil && right != nil && reflect.ValueOf(left).Comparable() && reflect.ValueOf(right).Comparable() && left == right
 }
 
-// A bounded concrete search preserves the producer's opaque marker without
+// A complete concrete search preserves the producer's opaque marker without
 // invoking foreign As methods. Presence grants no disposition: callers must
 // still check all sibling causes and the marker's own phase/cause semantics.
 func releaseErrorMarker[T error](err error) T {
 	var result T
 	var original error
-	remaining := 512
 	complete := releaseErrorGraph(err, func(cause error) bool {
 		marker, ok := cause.(T)
 		if ok {
@@ -86,7 +84,7 @@ func releaseErrorMarker[T error](err error) T {
 			return false
 		}
 		return true
-	}, 0, &remaining)
+	})
 	if !complete || original == nil {
 		var absent T
 		return absent
@@ -94,22 +92,27 @@ func releaseErrorMarker[T error](err error) T {
 	return result
 }
 
-// One finite allowance covers the complete graph. Local storage and fatal
-// state errors remain hard before unwrapping their cancellation causes. Nil
-// children, typed nils, cycles and oversized joins never become pure success.
-func releaseErrorGraph(err error, accept func(error) bool, depth int, remaining *int) bool {
+// Every cause in the complete graph, however deep, must be accepted. Local
+// storage and fatal state errors remain hard before unwrapping their
+// cancellation causes. Nil children, typed nils, cycles and oversized joins
+// never become pure success. A shared branch is read once.
+func releaseErrorGraph(err error, accept func(error) bool) bool {
+	return releaseErrorGraphWalk(err, accept, newReleaseErrorWalk[struct{}, bool]())
+}
+
+func releaseErrorGraphWalk(err error, accept func(error) bool, walk *releaseErrorWalk[struct{}, bool]) (accepted bool) {
 	err = releaseObservedValue(err)
-	if err == nil || depth > 32 || *remaining <= 0 {
+	if releaseErrorNil(err) {
 		return false
 	}
-	*remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		if value.IsNil() {
-			return false
-		}
+	entered, known, step := walk.enter(err, struct{}{})
+	switch step {
+	case releaseErrorWalkKnown:
+		return known
+	case releaseErrorWalkRefused:
+		return false
 	}
+	defer func() { walk.leave(entered, accepted) }()
 	// A canceled dial at shutdown holds net's own "operation was canceled";
 	// it is context.Canceled, not an opaque matcher.
 	if standard, ok := crv4.StandardContextError(err); ok {
@@ -137,18 +140,18 @@ func releaseErrorGraph(err error, accept func(error) bool, depth int, remaining 
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 || len(causes) > *remaining {
+		if len(causes) == 0 || len(causes) > 128 {
 			return false
 		}
 		for _, cause := range causes {
-			if !releaseErrorGraph(cause, accept, depth+1, remaining) {
+			if !releaseErrorGraphWalk(cause, accept, walk) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return releaseErrorGraph(wrapped.Unwrap(), accept, depth+1, remaining)
+		return releaseErrorGraphWalk(wrapped.Unwrap(), accept, walk)
 	}
 	return false
 }
@@ -176,7 +179,6 @@ func releaseProcessError(ctx context.Context, err error) error {
 		return nil
 	}
 	if ctx != nil && ctx.Err() != nil {
-		remaining := 512
 		stopped := releaseErrorGraph(err, func(cause error) bool {
 			if releaseErrorIdentity(cause, context.Canceled) || releaseErrorIdentity(cause, context.DeadlineExceeded) || releaseErrorIdentity(cause, ErrSteeringAlreadyFinal) {
 				return true
@@ -192,7 +194,7 @@ func releaseProcessError(ctx context.Context, err error) error {
 				return true
 			}
 			return productionSteeringCutWait(cause)
-		}, 0, &remaining)
+		})
 		if stopped {
 			return nil
 		}

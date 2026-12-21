@@ -26,7 +26,6 @@ func productionSteeringRuntimeHoldOf(err error) error {
 		return nil
 	}
 	var first error
-	remaining := 512
 	complete := releaseErrorGraph(err, func(cause error) bool {
 		switch cause.(type) {
 		case *crv4.UnreviewedRuntimeError, *crv4.RuntimeSuccessorRefusedError:
@@ -36,7 +35,7 @@ func productionSteeringRuntimeHoldOf(err error) error {
 			return true
 		}
 		return false
-	}, 0, &remaining)
+	})
 	if !complete {
 		return nil
 	}
