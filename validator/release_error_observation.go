@@ -8,10 +8,10 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"reflect"
 	"syscall"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // The identity is diagnostic evidence only; classifiers enter value directly.
@@ -101,16 +101,17 @@ type releaseObservedNetworkRead struct {
 func (*releaseObservedNetworkRead) Error() string      { return "release observed original network result" }
 func (self *releaseObservedNetworkRead) Unwrap() error { return self.original }
 
-// A single owner captures at most 512 occurrences, depth 32 and 128 joined
-// children. Memoization preserves repeated exact marker identity; active nodes
-// distinguish a cycle from an already completed shared original.
+// A single owner captures the whole original, however deep, and at most 128
+// children per join. Memoization by node identity preserves repeated exact
+// marker identity; active nodes distinguish a cycle from an already completed
+// shared original. A wrapper without an identity of its own is refused, since
+// nothing could tell its copies apart in a cycle.
 type releaseErrorObservation struct {
-	remaining int
-	failed    bool
-	values    map[error]error
-	active    map[error]bool
-	// Only a production steering read sets this: its larger bound and the
-	// deadline census taken during the same single capture.
+	failed bool
+	values map[any]error
+	active map[any]bool
+	// Only a production steering read sets this: the deadline census taken
+	// during the same single capture.
 	deadline *productionSteeringDeadlineCensus
 }
 
@@ -123,7 +124,7 @@ func observeReleaseError(err error) error {
 	if observed, ok := err.(*releaseObservedOriginal); ok && observed != nil {
 		return err
 	}
-	owner := &releaseErrorObservation{remaining: 512, values: make(map[error]error), active: make(map[error]bool)}
+	owner := &releaseErrorObservation{values: make(map[any]error), active: make(map[any]bool)}
 	value := owner.capture(err, 0)
 	if owner.failed {
 		return &releaseObservedOriginal{original: err, value: &releaseObservedHard{cause: value}, hard: true}
@@ -132,12 +133,12 @@ func observeReleaseError(err error) error {
 }
 
 // A production steering read joins one failure per object read, so a slow
-// history replay can exceed the ordinary capture bound although every failure
-// in it was a deadline. This captures the original once, under a larger
-// bound. Within the ordinary bound the result is exactly observeReleaseError's.
-// Beyond it, a graph whose every leaf was a deadline or timeout, or a
-// cancellation caused by the bounded operation's own expiry, becomes one
-// frozen deadline cause; any other graph stays hard, as before.
+// history replay leaves a large graph although every failure in it was a
+// deadline. This captures the original once, exactly as observeReleaseError
+// does, and takes a deadline census on the way. A large graph whose every leaf
+// was a deadline or timeout, or a cancellation caused by the bounded
+// operation's own expiry, becomes one frozen deadline cause. Any other graph,
+// large or not, keeps its captured value: size alone never makes it hard.
 func observeProductionSteeringRead(err error, expired bool) error {
 	if err == nil {
 		return nil
@@ -146,26 +147,15 @@ func observeProductionSteeringRead(err error, expired bool) error {
 		return err
 	}
 	census := &productionSteeringDeadlineCensus{}
-	owner := &releaseErrorObservation{remaining: productionSteeringDeadlineLeaves, values: make(map[error]error), active: make(map[error]bool), deadline: census}
+	owner := &releaseErrorObservation{values: make(map[any]error), active: make(map[any]bool), deadline: census}
 	value := owner.capture(err, 0)
-	if !census.exceeded {
-		if owner.failed {
-			return &releaseObservedOriginal{original: err, value: &releaseObservedHard{cause: value}, hard: true}
-		}
-		return value
+	if owner.failed {
+		return &releaseObservedOriginal{original: err, value: &releaseObservedHard{cause: value}, hard: true}
 	}
-	if !owner.failed && census.collapses(expired) {
+	if census.collapses(expired) {
 		return &releaseObservedOriginal{original: err, value: &productionSteeringReadDeadline{leaves: census.deadlines + census.cancellations, sample: census.sample}}
 	}
-	return &releaseObservedOriginal{original: err, value: &releaseObservedHard{cause: value}, hard: true}
-}
-
-// The ordinary capture's own depth bound, or the production read's larger one.
-func (self *releaseErrorObservation) maximumDepth() int {
-	if self.deadline != nil {
-		return productionSteeringDeadlineDepth
-	}
-	return 32
+	return value
 }
 
 // Records a leaf or marker the deadline census cannot treat as a deadline.
@@ -201,21 +191,13 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 		}
 		self.failed = outerFailed || self.failed
 	}()
-	if err == nil || depth > self.maximumDepth() || self.remaining <= 0 {
+	if errorwalk.Nil(err) {
 		return self.refuse(err)
 	}
-	self.remaining--
 	if census := self.deadline; census != nil {
 		census.nodes++
-		if depth > 32 || census.nodes > 512 {
+		if depth > productionSteeringDeadlineLargeDepth || census.nodes > productionSteeringDeadlineLargeNodes {
 			census.exceeded = true
-		}
-	}
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		if value.IsNil() {
-			return self.refuse(err)
 		}
 	}
 	if observed, ok := err.(*releaseObservedOriginal); ok {
@@ -225,12 +207,15 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 		}
 		return err
 	}
-	comparable := value.Comparable()
-	if comparable {
-		if self.active[err] {
+	identity, identified := errorwalk.Identity(err)
+	if !identified && errorwalk.Wraps(err) {
+		return self.refuse(err)
+	}
+	if identified {
+		if self.active[identity] {
 			return self.refuse(err)
 		}
-		if previous, found := self.values[err]; found {
+		if previous, found := self.values[identity]; found {
 			if observed, ok := previous.(*releaseObservedOriginal); ok {
 				self.failed = observed.hard
 			}
@@ -245,13 +230,13 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 			}
 			return previous
 		}
-		self.active[err] = true
-		defer delete(self.active, err)
+		self.active[identity] = true
+		defer delete(self.active, identity)
 	}
 	observed := &releaseObservedOriginal{original: err}
 	created = observed
-	if comparable {
-		self.values[err] = observed
+	if identified {
+		self.values[identity] = observed
 	}
 	if crv4.IsSubstrateReadTransportCause(err) {
 		retryable := crv4.RetryableSubstrateReadTransportError(err)
@@ -419,10 +404,10 @@ func (self *releaseErrorObservation) capture(err error, depth int) error {
 // Copy the vector before traversing it so a later join observation cannot
 // replace an original branch or discard an original nil child.
 func (self *releaseErrorObservation) children(causes []error, depth int) []error {
-	if census := self.deadline; census != nil && len(causes) > 512-census.nodes {
+	if census := self.deadline; census != nil && len(causes) > productionSteeringDeadlineLargeNodes-census.nodes {
 		census.exceeded = true
 	}
-	if len(causes) == 0 || len(causes) > 128 || len(causes) > self.remaining {
+	if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 		return []error{self.refuse(nil)}
 	}
 	children := append([]error(nil), causes...)

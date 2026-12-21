@@ -76,6 +76,8 @@ func DecodeClientKeyObservationBatchRequest(encoded []byte) (ClientKeyObservatio
 
 // Raw inner bodies remain the identical singleton capture format. No extra
 // base64 layer or remarshal is needed for the existing content-addressed slot.
+// A client without a history to serve has another member form
+// (client_key_member.go).
 type ClientKeyObservationBatchResponse struct {
 	Responses []json.RawMessage `json:"responses"`
 }
@@ -93,8 +95,10 @@ func DecodeClientKeyObservationBatchResponse(encoded []byte, maximum uint64, cou
 	if uint64(len(response.Responses)) != count {
 		return ClientKeyObservationBatchResponse{}, errors.New("client-key batch response census is incomplete or excessive")
 	}
+	// Each member is one client's own result (client_key_member.go), so one
+	// client never fails its siblings.
 	for _, encoded := range response.Responses {
-		if _, err := DecodeClientKeyHistoryResponse(encoded, min(maximum, uint64(MaxClientKeyHistoryResponseBytes))); err != nil {
+		if _, err := DecodeClientKeyObservationMember(encoded, min(maximum, uint64(MaxClientKeyHistoryResponseBytes))); err != nil {
 			return ClientKeyObservationBatchResponse{}, err
 		}
 	}

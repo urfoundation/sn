@@ -430,7 +430,7 @@ func verifyReleaseClientKeyCapturedResponsesV2(ctx context.Context, chain *Chain
 		return err
 	}
 	for _, response := range responses {
-		if _, err := verifyReservedReleaseClientKeyCaptureV2(keyCtx, chain, response.encoded, response.maximum, response.domain, response.request, true); err != nil {
+		if _, err := verifyReservedReleaseClientKeyStatementV2(keyCtx, chain, response.encoded, response.maximum, response.domain, response.request, true); err != nil {
 			return err
 		}
 	}
