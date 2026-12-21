@@ -91,11 +91,18 @@ func TestSourceGraphSelectsGvisorForkSiblingOrPin(t *testing.T) {
 	requireSiblingOrPin(t, "gVisor", "gvisor.dev/gvisor", "gvisor", "github.com/urnetwork/gvisor", "")
 }
 
+// Connect's patched go-yamux (connect/yamux/URNETWORK.md): the copy in the
+// Connect sibling, or the same directory published at the pinned Connect commit.
+// go.sum binds a pinned copy's bytes, as it binds the gVisor fork's.
+func TestSourceGraphSelectsYamuxForkSiblingOrPin(t *testing.T) {
+	requireSiblingOrPin(t, "go-yamux", "github.com/libp2p/go-yamux/v5", "connect/yamux", "github.com/urnetwork/connect/yamux/v5", "")
+}
+
 // A release build is local or pinned throughout; the release builder refuses a
 // graph that mixes sibling checkouts with pins in either mode.
 func TestSourceGraphSelectsOneDependencyMode(t *testing.T) {
 	forms := map[bool][]string{}
-	for _, modulePath := range []string{"github.com/urnetwork/sdk", "github.com/urnetwork/connect", "github.com/pion/sctp", "gvisor.dev/gvisor"} {
+	for _, modulePath := range []string{"github.com/urnetwork/sdk", "github.com/urnetwork/connect", "github.com/pion/sctp", "github.com/libp2p/go-yamux/v5", "gvisor.dev/gvisor"} {
 		module := resolvedSourceModule(t, modulePath)
 		local := module.Replace != nil && module.Replace.Version == ""
 		forms[local] = append(forms[local], modulePath)
