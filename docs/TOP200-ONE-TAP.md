@@ -1,7 +1,7 @@
 # Claiming a Top 200 spot with one tap
 
 How a network claims a Top 200 spot from the URnetwork app, and what each part signs.
-Binding isn't open on mainnet yet. The commands and routes below stay closed until it is.
+While the server says binding is closed, its routes do nothing and devices rarely ask.
 
 The whole flow is in the sdk (`sn_fleet_claim.go`, `sn_fleet_device.go`). Apps supply their
 secret store, wallet transports and screens, and `provider` runs the same device code.
@@ -77,6 +77,10 @@ signature, and names a hotkey authorized by the coldkey it pinned. The refusals 
   the app's equivalent.
 - One signature for each generation: a different binding of a generation it signed, or an older
   one, is refused. A restart resends what it saved.
+- A signature leaves only after it's saved, and a save over a file another process changed is
+  refused. So `provider fleet leave` holds even when a check is running beside it.
+- `provide --no-fleet-auto-sign`, or `URNETWORK_FLEET_AUTO_SIGN=0`, asks for nothing and signs
+  nothing.
 
 ## A coldkey in a wallet
 

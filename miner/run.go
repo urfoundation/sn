@@ -316,7 +316,9 @@ Options:
 	--no-fleet-auto-sign                 provide: this device never signs a Top 200 fleet binding by itself, and
 	                                     never asks for one. It stays in the pool. Without it, a device signs only
 	                                     a binding of its own client id and key, under a hotkey its network's
-	                                     coldkey authorized. provider fleet leave ends one it signed.
+	                                     coldkey authorized. The same as URNETWORK_FLEET_AUTO_SIGN=0, which a
+	                                     service keeps when it's installed with it. provider fleet leave ends a
+	                                     binding the device already signed.
 	--quarantine-rejected-sign-in        When the network rejects the saved sign-in, set it aside and exit 75 so
 	                                     the --all-operators supervisor signs in again and restarts this provider.
 	--no-port-mapping                    Don't ask the router (UPnP, NAT-PMP or PCP) to forward the extender's
@@ -800,12 +802,10 @@ func provideWith(opts docopt.Opts, start bool) {
 	)
 	applyProviderProcessMemory(memoryPlan)
 
-	// the extender's router port mapping is on unless this run or its
-	// environment turns it off (connect/EXTENDER.md S10); the environment is
-	// what every slot and every operator child reads
-	if noPortMapping, _ := opts.Bool("--no-port-mapping"); noPortMapping {
-		os.Setenv(minerPortMappingEnv, "0")
-	}
+	// the extender's router port mapping (connect/EXTENDER.md S10) and signing
+	// a Top 200 binding (fleet_auto.go) are on unless this run or its
+	// environment turns them off
+	applyProvideSwitches(opts)
 	allowClientRegistration, _ := opts.Bool("--allow-client-registration")
 	adoptLegacyProviderKey, _ := opts.Bool("--adopt-legacy-provider-key")
 	// internal: an operator child of provide --all-operators --auto-register
@@ -815,8 +815,7 @@ func provideWith(opts docopt.Opts, start bool) {
 	if domainErr != nil {
 		fmt.Fprintf(os.Stderr, "signed close evidence unavailable: %v\n", domainErr)
 	}
-	noFleetAutoSign, _ := opts.Bool("--no-fleet-auto-sign")
-	settings := providerRunSettings{apiUrl: apiUrl, connectUrl: connectUrl, port: port, proxySettings: allProxySettings, memoryPlan: memoryPlan, testEgressDialer: testEgressDialer, allowClientRegistration: allowClientRegistration, adoptLegacyProviderKey: adoptLegacyProviderKey, quarantineRejectedSignIn: quarantineRejectedSignIn, noFleetAutoSign: noFleetAutoSign}
+	settings := providerRunSettings{apiUrl: apiUrl, connectUrl: connectUrl, port: port, proxySettings: allProxySettings, memoryPlan: memoryPlan, testEgressDialer: testEgressDialer, allowClientRegistration: allowClientRegistration, adoptLegacyProviderKey: adoptLegacyProviderKey, quarantineRejectedSignIn: quarantineRejectedSignIn}
 	settings.shareFlags, err = parseProvideShareFlags(opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -1216,7 +1215,8 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		}
 		persistProviderAuxiliaryKeyMaterial(output, index, keyMaterial, extenderKeyClientId)
 		observeProviderExtenderIdentity(output, index, keyMaterial.GetExtenderKeySeed())
-		if self.fleetAutoSign(workProfile != nil || contractProfile != nil) {
+		// a reviewed capture launch runs only what its profile names
+		if minerFleetAutoSignEnabled() && workProfile == nil && contractProfile == nil {
 			stopFleetAutoSign := startProviderFleetAutoSign(proxyCtx, device.GetApi(), clientId, seed, index, os.Stderr)
 			defer stopFleetAutoSign()
 		}
@@ -1229,6 +1229,9 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		extenderStatusSub := device.AddExtenderProvideStatusChangeListener(extenderStatusListener)
 		defer extenderStatusSub.Close()
 
+		if hooks, ok := proxyCtx.Value(providerRegistrationHooksKey{}).(providerRegistrationHooks); ok && hooks.afterDevice != nil {
+			hooks.afterDevice()
+		}
 		select {
 		case <-proxyCtx.Done():
 		}
@@ -1844,26 +1847,32 @@ func obfuscatePassword(password string) string {
 
 // Proxy selection follows the same state directory as its provider credentials.
 func readProxyConfig() *ProxyConfig {
-	proxyPath, err := providerStatePath("proxy")
+	dir, err := providerStateDir()
 	if err != nil {
 		panic(err)
 	}
-
-	if _, err := os.Stat(proxyPath); errors.Is(err, os.ErrNotExist) {
-		return &ProxyConfig{}
-	}
-
-	b, err := os.ReadFile(proxyPath)
+	proxyConfig, err := readProxyConfigIn(dir)
 	if err != nil {
 		panic(err)
+	}
+	return proxyConfig
+}
+
+// The proxy file of one state directory, empty without one.
+func readProxyConfigIn(dir string) (*ProxyConfig, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "proxy"))
+	if errors.Is(err, os.ErrNotExist) {
+		return &ProxyConfig{}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	var proxyConfig ProxyConfig
-	err = json.Unmarshal(b, &proxyConfig)
-	if err != nil {
-		panic(err)
+	if err := json.Unmarshal(b, &proxyConfig); err != nil {
+		return nil, err
 	}
-	return &proxyConfig
+	return &proxyConfig, nil
 }
 
 // Updates only the selected directory's proxy configuration.

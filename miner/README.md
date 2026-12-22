@@ -181,10 +181,10 @@ An operator pays a provider by precedence: the provider's own wallet consent
 
 ## Top 200 from the app
 
-A network can claim a Top 200 spot from the URnetwork app with one tap. This is not
-open yet: until binding opens on mainnet, a provider only reads its network's
-payout consent, once, and asks about once a week whether it has anything to do. The
-rest of this section applies from then on.
+A network can claim a Top 200 spot from the URnetwork app with one tap, and its
+providers need no command for it. While the server says binding is closed, a provider
+only reads its network's payout consent and asks about once a week whether it has
+anything to do. While binding is open it asks a few times a day, at random times.
 
 The server chooses the devices that add score, one per IP prefix, up to 7 for a
 fleet. The rest stay in the pool. A chosen provider signs its binding by itself, with
@@ -206,10 +206,16 @@ provider fleet leave                  # back in the pool from the next epoch
 provider fleet reset                  # accept a changed coldkey or hotkey, or rejoin after leaving
 ```
 
+`URNETWORK_FLEET_AUTO_SIGN=0` is the same as `--no-fleet-auto-sign`. A background
+service keeps it when `provider service install` runs with it, a container takes it
+with `-e`, and every operator of `--all-operators` follows it.
+
 `provider fleet leave` signs a revocation with the client key and sends it through
-URnetwork's relay, for every slot on the host. URnetwork does not touch and is not
-responsible for any user funds. It needs no manifest, RPC endpoint or
-relayer key. A provider that left signs nothing more until `provider fleet reset`.
+URnetwork's relay, for every proxy slot and every operator on the host. URnetwork does
+not touch and is not responsible for any user funds. It needs no manifest, RPC endpoint
+or relayer key. If some devices fail, such as behind a proxy that's down, run it again
+and it finishes them. A provider that left signs nothing more until
+`provider fleet reset`. Run both as the user the provider runs as, while it runs or not.
 
 Proxy slots on one host share a client key under separate client ids. Each signs only
 for its own id. A fleet's manifest can't name one key twice, so at most one slot of a
