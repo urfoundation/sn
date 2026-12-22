@@ -119,6 +119,8 @@ type operatorSupervisorSettings struct {
 	// children as maxMemory is; a flag not given passes none, so each child
 	// keeps the limits its state folder holds (provide_share.go)
 	shareFlags provideShareFlags
+	// --no-fleet-auto-sign, passed on to every child
+	noFleetAutoSign bool
 }
 
 // A started child: a real process, or a test's stand-in.
@@ -646,6 +648,9 @@ func (self *operatorSupervisor) childArgs(spec operatorChildSpec) []string {
 		// a rejected network sign-in is set aside and the child exits, so
 		// this supervisor signs in again with the hotkey
 		args = append(args, "--quarantine-rejected-sign-in")
+	}
+	if self.settings.noFleetAutoSign {
+		args = append(args, "--no-fleet-auto-sign")
 	}
 	if 0 < self.settings.verbosity {
 		args = append(args, "-"+strings.Repeat("v", self.settings.verbosity))

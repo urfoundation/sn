@@ -64,6 +64,9 @@ type providerRunSettings struct {
 	// --max-share-speed and --monthly-share-limit, split over the run's slots
 	// (provide_share.go)
 	shareFlags provideShareFlags
+	// --no-fleet-auto-sign: this host never asks for or signs a fleet binding
+	// (fleet_auto.go)
+	noFleetAutoSign bool
 }
 
 // This owner starts exactly one Serve goroutine after listener admission. Its
