@@ -80,6 +80,7 @@ release_gate_jobs_init() {
   release_gate_exports_owner="$$"
   declare -ga release_gate_pids=() release_gate_starts=() release_gate_labels=() release_gate_pending=() release_gate_ack_fds=() release_gate_exits=()
   release_gate_active=0 release_gate_result=0 release_gate_body_result=0 release_gate_services_cleaned=0
+  release_gate_partial_completion=''
   trap 'release_gate_jobs_exit "$?"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -288,18 +289,20 @@ release_gate_reap_job() {
 }
 
 release_gate_wait_one() {
-  local index status extra deadline="${1:-0}" completion="" fragment read_status
+  local index status extra deadline="${1:-0}" completion fragment read_status
   local LC_ALL=C
   while :; do
     if (( deadline > 0 && SECONDS >= deadline )); then
       echo "release gate: canceled completion deadline expired; refusing an unproven cleanup" >&2
       return 1
     fi
-    # A timed-out read retains partial bytes. Keep them until the newline;
-    # the existing eight-digit index and three-digit exit allow 12 data bytes.
+    # A timed-out read has taken its partial bytes from the pipe. Keep them until
+    # the newline, in the gate and not in this call, which can return for a lost
+    # owner first; the next call reads the rest. The existing eight-digit index
+    # and three-digit exit allow 12 data bytes.
     fragment="" read_status=0
     IFS= read -r -n 13 -t 1 fragment <&"$release_gate_completion_fd" || read_status=$?
-    completion+="$fragment"
+    completion="$release_gate_partial_completion$fragment" release_gate_partial_completion=""
     if (( ${#completion} > 12 )); then
       echo "release gate: completion record exceeds 12 data bytes" >&2
       return 1
@@ -344,6 +347,7 @@ release_gate_wait_one() {
       echo "release gate: completion read ended without a complete record" >&2
       return 1
     fi
+    release_gate_partial_completion="$completion"
     for index in "${!release_gate_pids[@]}"; do
       if [[ "${release_gate_pending[index]}" == 1 ]] && ! release_gate_owned_job "$index"; then
         echo "release gate: child owner disappeared without completion; refusing an unproven cleanup" >&2
