@@ -18,6 +18,21 @@ import (
 
 const pinFileName = "operator-endpoints.json"
 
+// PinnedEndpoints is where the credentials in an operator's state directory go:
+// the endpoints CheckPin pinned there. It never moves or repairs a pin.
+func PinnedEndpoints(directory string) (apiUrl string, connectUrl string, err error) {
+	path := filepath.Join(directory, pinFileName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	var pinned pinnedEndpoints
+	if err := json.Unmarshal(raw, &pinned); err != nil || pinned.ApiUrl == "" || pinned.ConnectUrl == "" {
+		return "", "", fmt.Errorf("the endpoint pin %s is unreadable", path)
+	}
+	return pinned.ApiUrl, pinned.ConnectUrl, nil
+}
+
 // ErrEndpointsMoved is an unsigned list that names other endpoints for an
 // operator than the ones pinned for it.
 var ErrEndpointsMoved = errors.New("the operator's endpoints changed in an operator list that is not signed")
