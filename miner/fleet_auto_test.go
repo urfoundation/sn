@@ -469,7 +469,7 @@ func TestProviderRestartMidBindingDoesNotSignTwice(t *testing.T) {
 	if result, err := fleetAutoDevice(t, server, fleetAutoClientA, seed).CheckSync(context.Background()); err != nil || result.Action != sdk.SnFleetDeviceActionSigned {
 		t.Fatalf("%+v %v", result, err)
 	}
-	askedBefore := len(server.asked)
+	askedBefore := len(server.askedBy(fleetAutoClientA))
 	result, err := fleetAutoDevice(t, server, fleetAutoClientA, seed).CheckSync(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -481,9 +481,24 @@ func TestProviderRestartMidBindingDoesNotSignTwice(t *testing.T) {
 	if len(sent) != 2 || sent[0]["client_signature"] != sent[1]["client_signature"] {
 		t.Fatalf("sent %+v", sent)
 	}
-	// and the second process had no reason to ask for the consent again
-	if asked := server.asked[askedBefore:]; len(asked) == 0 || strings.Contains(strings.Join(asked, " "), "need_consent") {
-		t.Fatalf("asked %v", asked)
+	// and the second process had no reason to ask for the consent again. It says which
+	// keys it pinned, each as 32 bytes of hex, which is what the server reads
+	coldkey, err := crv4.KeypairFromSeed(fleetAutoSeed(0x51))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hotkey, err := crv4.KeypairFromSeed(fleetAutoSeed(0x71))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coldkeyPublic, hotkeyPublic := coldkey.PublicKey(), hotkey.PublicKey()
+	expected := "coldkey=0x" + hex.EncodeToString(coldkeyPublic[:]) + "&hotkey=0x" + hex.EncodeToString(hotkeyPublic[:])
+	if asked := server.askedBy(fleetAutoClientA)[askedBefore:]; len(asked) == 0 || slices.ContainsFunc(asked, func(query string) bool { return query != expected }) {
+		t.Fatalf("asked %v, expected %s", asked, expected)
+	}
+	// a device that pinned nothing names no key
+	if first := server.askedBy(fleetAutoClientA)[0]; first != "need_consent=1" {
+		t.Fatalf("first asked %q", first)
 	}
 }
 
