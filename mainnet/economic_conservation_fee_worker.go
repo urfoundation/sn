@@ -128,7 +128,7 @@ func (self *economicConservationFeeWorker) close() error {
 	}
 	self.cancel()
 	result, _ := self.take(true)
-	if result.err == nil || errors.Is(result.err, context.Canceled) && monitorOnlyCancellationCauses(result.err, 0) {
+	if result.err == nil || errors.Is(result.err, context.Canceled) && monitorOnlyCancellationCauses(result.err) {
 		return nil
 	}
 	return result.err

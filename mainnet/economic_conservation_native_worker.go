@@ -106,7 +106,7 @@ func (self *economicConservationNativeWorker) close() error {
 	if !ready {
 		return errors.New("economic native owner joined without its original result")
 	}
-	if result.err == nil || monitorOnlyCancellationCauses(result.err, 0) {
+	if result.err == nil || monitorOnlyCancellationCauses(result.err) {
 		return nil
 	}
 	return result.err

@@ -811,7 +811,7 @@ func (self *economicConservationArchiveView) indexColdEntitlement(record economi
 // Only a completed validation failure establishes a contradiction. Resource
 // refusal and cancellation retain their original non-financial causes.
 func economicEntitlementEvidenceError(err error) error {
-	if err == nil || errors.Is(err, errMonitorEconomicCapacity) || monitorOnlyCancellationCauses(err, 0) {
+	if err == nil || errors.Is(err, errMonitorEconomicCapacity) || monitorOnlyCancellationCauses(err) {
 		return err
 	}
 	if errors.Is(err, payoutartifact.ErrClosedWorkUnavailable) || errors.Is(err, protocol.ErrProviderAttemptsUnavailable) || errors.Is(err, protocol.ErrWalletMappingUnavailable) {

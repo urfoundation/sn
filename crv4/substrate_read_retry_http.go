@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 
 	gsrpcgeth "github.com/centrifuge/go-substrate-rpc-client/v4/gethrpc"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // Events admit 16 MiB of SCALE bytes (32 MiB + 0x on JSON wire), larger than
@@ -95,32 +97,33 @@ func RetryableSubstrateReadTransportError(err error) bool {
 // A consumer must not fall back to generic URL/EOF unwrapping after this owner
 // rejects a native close or mixed error. Presence is separate from retryability.
 func HasSubstrateReadTransportCause(err error) bool {
-	budget := &substrateReadCauseBudget{remaining: 128}
-	var visit func(error, int) bool
-	visit = func(cause error, depth int) bool {
-		if !budget.admit(cause, depth) {
+	walk := errorwalk.New[struct{}, bool]()
+	var visit func(error) bool
+	visit = func(cause error) (present bool) {
+		if errorwalk.Nil(cause) {
 			return false
 		}
+		entered, known, step := walk.Enter(cause, struct{}{})
+		switch step {
+		case errorwalk.Known:
+			return known
+		case errorwalk.Cyclic:
+			return false
+		}
+		defer func() { walk.Leave(entered, present) }()
 		if IsSubstrateReadTransportCause(cause) {
 			return true
 		}
 		if joined, ok := cause.(interface{ Unwrap() []error }); ok {
 			causes := joined.Unwrap()
-			if !budget.admitsChildren(causes) {
-				return false
-			}
-			for _, child := range causes {
-				if visit(child, depth+1) {
-					return true
-				}
-			}
+			return substrateReadCauseBranch(causes) && slices.ContainsFunc(causes, visit)
 		}
 		if wrapped, ok := cause.(interface{ Unwrap() error }); ok {
-			return visit(wrapped.Unwrap(), depth+1)
+			return visit(wrapped.Unwrap())
 		}
 		return false
 	}
-	return visit(err, 0)
+	return visit(err)
 }
 
 // A composed read owner treats each native transport boundary as an opaque
@@ -140,63 +143,86 @@ func IsSubstrateReadTransportCause(err error) bool {
 
 // Every joined branch must be transient and at least one must retain this
 // client's actual read origin. A joined owner deadline does not erase that cause.
-func classifySubstrateReadHttpError(err error) (bool, bool) {
-	budget := &substrateReadCauseBudget{remaining: 128}
-	return classifySubstrateReadHttpErrorBounded(err, 0, budget)
+func classifySubstrateReadHttpError(err error) (retryable bool, originated bool) {
+	verdict := (&substrateReadHttpCauseWalk{
+		walk:     errorwalk.New[struct{}, substrateReadHttpCauseVerdict](),
+		physical: newSubstrateReadCauseWalk(),
+	}).classify(err)
+	return verdict.retryable, verdict.originated
 }
 
-// Physical subtrees borrow this same traversal budget; a nested marker never
-// restarts it or lets a timeout hide a sibling application or custody failure.
-func classifySubstrateReadHttpErrorBounded(err error, depth int, budget *substrateReadCauseBudget) (bool, bool) {
-	if !budget.admit(err, depth) {
-		return false, false
+type substrateReadHttpCauseVerdict struct {
+	retryable  bool
+	originated bool
+}
+
+// The causes above the physical markers, and those below every marker, which
+// share one walk: a nested marker never lets a timeout hide a sibling
+// application or custody failure.
+type substrateReadHttpCauseWalk struct {
+	walk     *errorwalk.Walk[struct{}, substrateReadHttpCauseVerdict]
+	physical *substrateReadCauseWalk
+}
+
+func (self *substrateReadHttpCauseWalk) classify(err error) (verdict substrateReadHttpCauseVerdict) {
+	refused := substrateReadHttpCauseVerdict{}
+	if errorwalk.Nil(err) {
+		return refused
 	}
+	visit, known, step := self.walk.Enter(err, struct{}{})
+	switch step {
+	case errorwalk.Known:
+		return known
+	case errorwalk.Cyclic:
+		return refused
+	}
+	defer func() { self.walk.Leave(visit, verdict) }()
 	if standard, ok := StandardContextError(err); ok {
 		err = standard
 	}
 	if err == context.Canceled || err == gsrpcgeth.ErrClientQuit {
-		return false, false
+		return refused
 	}
 	switch err.(type) {
 	case *os.PathError, *os.LinkError:
-		return false, false
+		return refused
 	}
 	if _, rpcError := err.(gsrpcgeth.Error); rpcError {
-		return false, false
+		return refused
 	}
 	if err == context.DeadlineExceeded {
-		return true, false
+		return substrateReadHttpCauseVerdict{retryable: true}
 	}
 	switch cause := err.(type) {
 	case *SubstrateReadHttpStatusError:
-		return retryableSubstrateReadHttpStatus(cause.status), true
+		return substrateReadHttpCauseVerdict{retryable: retryableSubstrateReadHttpStatus(cause.status), originated: true}
 	case *substrateReadHttpTransportError:
-		return retryableSubstrateRpcReadTransportBounded(cause.cause, true, false, depth+1, budget), true
+		return substrateReadHttpCauseVerdict{retryable: retryableSubstrateRpcReadTransportWalk(cause.cause, true, false, self.physical), originated: true}
 	case *substrateReadHttpCloseError:
-		return retryableSubstrateRpcReadTransportBounded(cause.cause, true, false, depth+1, budget), true
+		return substrateReadHttpCauseVerdict{retryable: retryableSubstrateRpcReadTransportWalk(cause.cause, true, false, self.physical), originated: true}
 	}
 	if substrateReadCustomMatcher(err) {
-		return false, false
+		return refused
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if !budget.admitsChildren(causes) {
-			return false, false
+		if !substrateReadCauseBranch(causes) {
+			return refused
 		}
 		originated := false
 		for _, cause := range causes {
-			retryable, physical := classifySubstrateReadHttpErrorBounded(cause, depth+1, budget)
-			if !retryable {
-				return false, false
+			child := self.classify(cause)
+			if !child.retryable {
+				return refused
 			}
-			originated = originated || physical
+			originated = originated || child.originated
 		}
-		return true, originated
+		return substrateReadHttpCauseVerdict{retryable: true, originated: originated}
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return classifySubstrateReadHttpErrorBounded(wrapped.Unwrap(), depth+1, budget)
+		return self.classify(wrapped.Unwrap())
 	}
-	return false, false
+	return refused
 }
 
 // An immutable instance wraps only allowlisted read attempts. It owns and

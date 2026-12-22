@@ -222,7 +222,7 @@ func readEconomicEntitlementCensus(ctx context.Context, policy economicConservat
 		if errors.Is(err, validator.ErrArtifactCapacity) || errors.Is(err, payoutartifact.ErrClosedWorkCapacity) {
 			return nil, errMonitorEconomicCapacity
 		}
-		if validator.ArtifactObservationPending(err) || ctx.Err() != nil && monitorOnlyCancellationCauses(err, 0) {
+		if validator.ArtifactObservationPending(err) || ctx.Err() != nil && monitorOnlyCancellationCauses(err) {
 			return nil, err
 		}
 		return nil, errors.Join(errRpcIntegrity, err)
