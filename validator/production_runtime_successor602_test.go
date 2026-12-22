@@ -52,9 +52,9 @@ func TestProductionRuntimeSuccessorCrossesRuntime601ToRuntime602(t *testing.T) {
 		{func() { useProductionSuccessor506(t, fixture, nil) }, 171, 506},
 		{func() { useProductionSuccessor507(t, fixture) }, 174, 507},
 		{func() { useProductionSuccessor508(t, fixture) }, 176, 508},
-		{func() { useProductionSuccessor509(t, fixture) }, 178, 509},
-		{func() { useProductionSuccessor600(t, fixture) }, 179, 600},
-		{func() { useProductionSuccessor601(t, fixture) }, 180, 601},
+		{func() { useProductionSuccessor509(t, fixture) }, 177, 509},
+		{func() { useProductionSuccessor600(t, fixture) }, 178, 600},
+		{func() { useProductionSuccessor601(t, fixture) }, 179, 601},
 	} {
 		step.use()
 		if err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(step.block)); err != nil || uint32(native.Runtime.SpecVersion) != step.spec {
@@ -62,7 +62,7 @@ func TestProductionRuntimeSuccessorCrossesRuntime601ToRuntime602(t *testing.T) {
 		}
 	}
 	useProductionSuccessor602(t, fixture)
-	if err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(181)); err != nil {
+	if err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(180)); err != nil {
 		t.Fatalf("the running validator holds on the 602 upgrade: %v", err)
 	}
 	if uint32(native.Runtime.SpecVersion) != 602 || uint32(native.Runtime.TransactionVersion) != 3 || validateReleaseNativeSigningRuntime(native, cfg) != nil {
