@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/docopt/docopt-go"
+
 	"github.com/urnetwork/connect"
 	"github.com/urnetwork/sdk"
 )
@@ -23,11 +25,31 @@ const minerPortMappingEnv = "URNETWORK_PORT_MAPPING"
 // Whether this run asks the router to forward the extender's ports: on unless
 // URNETWORK_PORT_MAPPING says off.
 func minerPortMappingEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(minerPortMappingEnv))) {
+	return minerSwitchEnabled(minerPortMappingEnv)
+}
+
+// A switch that is on unless its variable says off.
+func minerSwitchEnabled(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(env))) {
 	case "0", "false", "off", "no":
 		return false
 	}
 	return true
+}
+
+// Turns off in the environment what a provide's flags turn off. The environment
+// is what every slot of the run and every operator child of --all-operators
+// reads, and a child of an older release ignores a variable where it would
+// refuse a flag it doesn't know.
+func applyProvideSwitches(opts docopt.Opts) {
+	for flag, env := range map[string]string{
+		"--no-port-mapping":    minerPortMappingEnv,
+		"--no-fleet-auto-sign": minerFleetAutoSignEnv,
+	} {
+		if off, _ := opts.Bool(flag); off {
+			os.Setenv(env, "0")
+		}
+	}
 }
 
 // The port mapping as the extender last reported it, which the running miner

@@ -149,7 +149,17 @@ var cliCommandHelp = map[string]struct {
 		summary: "Claim each account automatically once its balance passes a threshold.",
 	},
 	"fleet": {
-		summary: "Head-tier fleet management: manifests, registration, bindings and revocation.\nRegistration is a dry run unless --apply is given. On mainnet the writes need the\nstorage declaration that provider fleet storage prepares.",
+		summary: "Head-tier fleet management: manifests, registration, bindings and revocation.\nRegistration is a dry run unless --apply is given. On mainnet the writes need the\nstorage declaration that provider fleet storage prepares.\n\nA device whose network claims its Top 200 spot in the app needs none of these: it\nsigns by itself. Two commands are for it: leave and reset.",
+		examples: []string{
+			"provider fleet leave    # this device goes back to the pool from the next epoch",
+			"provider fleet reset    # accept a changed coldkey or hotkey, or rejoin after leaving",
+		},
+	},
+	"fleet leave": {
+		summary: "Take this device out of the Top 200 fleet its network claimed in the app, from the\nnext epoch, and sign no other binding. It covers every proxy slot and every operator\nof this host. If some devices fail, run it again to finish them. Run it as the user\nthe miner runs as.",
+	},
+	"fleet reset": {
+		summary: "Forget the coldkey and hotkey this device trusts, and that it left. It trusts the\nnext payout consent of its network that it sees. Use it after your network changed its\ncoldkey or hotkey, or to let a device that left back in.",
 	},
 	"fleet storage": {
 		summary: "Prepare this machine for mainnet fleet writes: two private journal directories below\nthe state directory, and the one declaration that names them. Every\nfleet register, publish, bind and revoke takes it as --durable-volumes and\n--durable-volumes-sha256. Nothing here reads a key or touches the chain.\nEach step takes the exact file and digest the last one printed:\n\n    request  says what to prepare, from what you state about this machine\n    plan     checks that against the filesystem; the journal directories don't change\n    apply    prepares them durably; if interrupted, run the same command again",

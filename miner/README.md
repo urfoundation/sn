@@ -179,6 +179,58 @@ An operator pays a provider by precedence: the provider's own wallet consent
 (`provider wallet set`), then a network consent, then the hotkey delegation.
 
 
+## Top 200 from the app
+
+A network can claim a Top 200 spot from the URnetwork app with one tap, and its
+providers need no command for it. While the server says binding is closed, a provider
+only reads its network's payout consent and asks about once a week whether it has
+anything to do. While binding is open it asks a few times a day, at random times.
+
+The server chooses the devices that add score, one per IP prefix, up to 7 for a
+fleet. The rest stay in the pool. A chosen provider signs its binding by itself, with
+no command, using the client key it already holds. The fleet's hotkey is never on the
+host, and nobody at the host has to do anything.
+
+A provider signs only a binding that names its own client id and client key, carries
+a valid hotkey signature, and names a hotkey authorized by a signature from the
+network's coldkey. It pins that coldkey the first time it sees the network's payout
+consent, and pins the hotkey the first time it sees one authorized. A changed coldkey
+or hotkey stops it signing, and it says why in its log. It saves what it receives and
+signs under `fleet-binding/` in the provider state directory, so a restart in the
+middle sends the same signature again rather than signing twice. Keep that directory
+with the rest of the provider's state.
+
+```
+provider start --no-fleet-auto-sign   # never ask for a binding, never sign one
+provider fleet leave                  # back in the pool from the next epoch
+provider fleet reset                  # accept a changed coldkey or hotkey, or rejoin after leaving
+```
+
+`URNETWORK_FLEET_AUTO_SIGN=0` is the same as `--no-fleet-auto-sign`. A background
+service keeps it when `provider service install` runs with it, a container takes it
+with `-e`, and every operator of `--all-operators` follows it.
+
+`provider fleet leave` signs a revocation with the client key and sends it through
+URnetwork's relay, for every proxy slot and every operator on the host. URnetwork does
+not touch and is not responsible for any user funds. It needs no manifest, RPC endpoint
+or relayer key. If some devices fail, such as behind a proxy that's down, run it again
+and it finishes them. A provider that left signs nothing more until
+`provider fleet reset`. Run both as the user the provider runs as, while it runs or not.
+
+Proxy slots on one host share a client key under separate client ids. Each signs only
+for its own id. A fleet's manifest can't name one key twice, so at most one slot of a
+host is chosen.
+
+A host that loses its state directory, such as a container with no volume, gets a new
+key and can't revoke its old binding, which runs to its end. It comes back as a new
+device.
+
+Operators who hold their own hotkey keep using `provider fleet sign` and
+`provider fleet bind`. The server sends a device work only for a hotkey its network's
+coldkey authorized, so those devices never sign anything by themselves.
+[`docs/TOP200-ONE-TAP.md`](../docs/TOP200-ONE-TAP.md) has the details, and the route
+for a network whose coldkey is in a wallet.
+
 ## Subnet payout wallet (Bittensor coldkey)
 
 `provider wallet set` authenticates the retained provider credential and obtains

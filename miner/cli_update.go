@@ -328,6 +328,25 @@ func minerUpdateAvailable(release *minerRelease) (bool, string) {
 
 var errMinerUpdateLocked = errors.New("another update is running")
 
+// errFileLocked: another process, or another lock in this one, holds the file.
+var errFileLocked = errors.New("the file is locked")
+
+// lockMinerUpdate keeps two updates (the timer and a manual one) apart.
+func lockMinerUpdate() (func(), error) {
+	path, err := providerStatePath("miner-update.lock")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	unlock, err := tryLockFile(path)
+	if errors.Is(err, errFileLocked) {
+		return nil, errMinerUpdateLocked
+	}
+	return unlock, err
+}
+
 // minerUpdateTargetPath, once set, is a binary other than this one that the
 // update replaces (the installed service's).
 var minerUpdateTargetPath string
