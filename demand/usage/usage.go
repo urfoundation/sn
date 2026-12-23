@@ -238,7 +238,8 @@ func (s *Statement) Verify(signer common.Address) error {
 		return fmt.Errorf("usage: signed by %s, not %s", s.Signer, signer)
 	}
 	signature, err := hex.DecodeString(strings.TrimPrefix(s.Signature, "0x"))
-	if err != nil || len(signature) != crypto.SignatureLength {
+	// the recovery code is 0 to 3
+	if err != nil || len(signature) != crypto.SignatureLength || 3 < signature[crypto.RecoveryIDOffset] {
 		return errors.New("usage: bad signature")
 	}
 	digest, err := s.signingHash()

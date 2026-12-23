@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,6 +171,25 @@ func TestTheSignedLineNamesThePrices(t *testing.T) {
 	_ = other
 	if err := entry.Verify(testChain, testNetuid, otherSigner); err == nil {
 		t.Fatal("an entry verified under another signer")
+	}
+}
+
+// Every recovery code but the signed one is refused, those outside the allowed
+// range too. Run it with CGO_ENABLED=0 as well, as the services are built.
+func TestAnEntryVerifiesOnlyWithItsRecoveryCode(t *testing.T) {
+	key, signer := testKey(t)
+	entry := Entry{EffectiveEpoch: 9, EpochCapRao: 5_000_000_000_000, Tiers: pricedTiers()}
+	signEntry(t, key, &entry)
+	signed := entry.Signature[crypto.RecoveryIDOffset]
+	for code := range 256 {
+		changed := entry
+		changed.Signature = slices.Clone(entry.Signature)
+		changed.Signature[crypto.RecoveryIDOffset] = byte(code)
+		// a wallet returns 27 or 28, a key signs 0 or 1
+		want := byte(code) == signed || byte(code) == signed-27
+		if err := changed.Verify(testChain, testNetuid, signer); (err == nil) != want {
+			t.Errorf("recovery code %d: %v, the signed one is %d", code, err, signed)
+		}
 	}
 }
 

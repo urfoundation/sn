@@ -3,9 +3,11 @@ package operatorlist
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/crypto"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,6 +80,27 @@ func TestTamperedListsDoNotVerify(t *testing.T) {
 	}
 	if err := list.Verify(nil, MainnetChainID, MainnetNetuid, signer.address); !errors.Is(err, ErrUnsigned) {
 		t.Errorf("an unsigned list verified: %v", err)
+	}
+}
+
+// Every recovery code but the signed one is refused, those outside the allowed
+// range too. Run it with CGO_ENABLED=0 as well, as the services are built.
+func TestAListVerifiesOnlyWithItsRecoveryCode(t *testing.T) {
+	signer := newTestSigner(t)
+	list, signature, err := ParseSigned([]byte(signer.sign(t, testListTwo, 3)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := signature.Bytes[crypto.RecoveryIDOffset] % 27
+	for code := range 256 {
+		changed := *signature
+		changed.Bytes = slices.Clone(signature.Bytes)
+		changed.Bytes[crypto.RecoveryIDOffset] = byte(code)
+		// a wallet returns 27 or 28, a key signs 0 or 1
+		want := byte(code) == signed || byte(code) == signed+27
+		if err := list.Verify(&changed, MainnetChainID, MainnetNetuid, signer.address); (err == nil) != want {
+			t.Errorf("recovery code %d: %v, the signed one is %d", code, err, signed)
+		}
 	}
 }
 
