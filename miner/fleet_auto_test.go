@@ -982,7 +982,16 @@ func TestProviderRunAsksForItsSlotByDefault(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if checks != 1 || len(tokens) == 0 || slices.ContainsFunc(tokens, func(asked string) bool { return asked != token }) {
+		slotClientId, err := clientauth.ClientIdFromJwt(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// whose token it is, not its text: a new device renews its token beside its
+		// first check, in either order
+		if checks != 1 || len(tokens) == 0 || slices.ContainsFunc(tokens, func(asked string) bool {
+			clientId, err := clientauth.ClientIdFromJwt(asked)
+			return err != nil || clientId != slotClientId
+		}) {
 			t.Fatalf("%d checks asked with %d tokens, expected the slot's own", checks, len(tokens))
 		}
 	}
