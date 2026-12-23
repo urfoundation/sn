@@ -18,36 +18,42 @@ says how one comes to exist.
 | `node-subtensor` 507/3/1, `:code` `0x86a0dc0fc83da66ed325cbce1e79577504cba3aa36d7793c83c2bd70ae69506a`, source `c105acbe` | [`runtime-507.json`](runtime-507.json) | `93f024dd33d13a69b67046f1560cc8c182b5cd28cfba344c7f6229a83e315346` | 2026-12-16 |
 | `node-subtensor` 508/3/1, `:code` `0xfff89d91c8b0ad16124429cdfff864269a27cf135a4b5bd572f0890cd73ae9e9`, source `2ef149c0` | [`runtime-508.json`](runtime-508.json) | `cdfc5fe9c6eebf66412311839e69e8bed6536ffc1d8a9243f358c8c8e9bba3f8` | 2026-12-16 |
 | `node-subtensor` 600/3/1, `:code` `0x334855c0480954ea8f29ec080bf073fc6df55448b8a37c581de2983472f18a27`, source `e51a5410` | [`runtime-600.json`](runtime-600.json) | `b7eafed4b6e3c4d5059312b072e2f25638a1a61b51073d094dd122ae7b22a3df` | 2026-12-18 |
+| `node-subtensor` 602/3/1, `:code` `0x2100c33536a3970b725ffea30b93234c13348884b5276fba01dd61fb1942ec67`, source `2b776f21` | [`runtime-602.json`](runtime-602.json) | `6e68768296018c75a16f9ad10a5f2bc7932fff502ec3ba6a4da2825199020b20` | 2026-12-23 |
 
 Fetch the current document's exact bytes with
-`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-600.json`,
+`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-602.json`,
 check them with `shasum -a 256 fleet-runtime-authority.json`, and compare the digest with
 its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. A
 document works only while the chain runs a runtime it lists. Finney never ran 500: it
 went from 499 to 501 at block 9,693,957 on 2026-12-10 and to 502 at block 9,695,241
 the same day, to 506 at block 9,729,425 on 2026-12-15, to 507 at block 9,730,747
 the same evening, to 508 at block 9,737,440 on 2026-12-16, to 509 at block 9,750,433
-on 2026-12-18 and to 600 at block 9,751,811 the same evening. `runtime-600.json` lists
-600, which Finney runs, so fleet commands that use it work. Register and publish under
-600 need a provider release built from sn main at or after `966806d3`, the merge of
-`fix/runtime-600-1218`, which admits 600 at transaction version 3 and
+on 2026-12-18, to 600 at block 9,751,811 the same evening, to 601 at block 9,773,892 on
+2026-12-21 and to 602 at block 9,781,144 on 2026-12-22. `runtime-602.json` lists 602,
+which Finney runs, so fleet commands that use it work. Register and publish under 602
+need a provider release built from sn main at or after `310b437e`, the merge of
+`fix/runtime-602-1222`, which admits 602 at transaction version 3 and
 SubnetInfoRuntimeApi version 5: an older provider refuses it before signing. Finney ran
 507 (`runtime-507.json`; source `c105acbe`, the v507 tag and release published at 23:34Z
 on 2026-12-15, after the 22:21Z enactment, which carries `32715a64`, set_children
 refusing an empty childkey update below the stake threshold, beside the spec version
 that the branch `release-507` at `3b2f5daf` raised alone) until block 9,737,439, 508
 (`runtime-508.json`; source `2ef149c0`, the v508 tag and release published at 20:37:08Z
-on 2026-12-16, before the 20:40:48Z enactment) until block 9,750,432, and 509 (source
+on 2026-12-16, before the 20:40:48Z enactment) until block 9,750,432, 509 (source
 `30a3d5cd`, `:code` `0x88e1ca4c20acfa9b632874d0368cc03305d3de7bae5869fd68e63938287ead98`)
-until block 9,751,810. No document lists 509: 600 was enacted before 509's was
-published, so fleet commands refused while Finney ran 509. Upstream published the v600
-tag and release (`e51a5410`, which its `upgrade-manifest.json`, `pending-release.json`
-and srtool digest name) at 19:41:09Z on 2026-12-18, before the 20:36:24Z enactment. The
-document's source is the tag's commit; the release's `subtensor.wasm` is `:code`, and an
-independent srtool rebuild of `e51a5410` reproduces it. The documents above it stay here, but they
-no longer work: Finney runs none of their runtimes. When Finney upgrades to a runtime no
-published document lists, mainnet fleet commands refuse until one that lists it is
-published here.
+until block 9,751,810, 600 (`runtime-600.json`; source `e51a5410`, the v600 tag and
+release published at 19:41:09Z on 2026-12-18, before the 20:36:24Z enactment) until
+block 9,773,891, and 601 (source `26b0fa55`, `:code`
+`0xa98bc8fce22ffcf5217bc9dffb6a459369be1e0fc29be14467c75121b2c2bf7c`) until block
+9,781,143. No document lists 509 or 601: Finney had moved on before one was published,
+so fleet commands refused while it ran them. Upstream published the v602 tag and release
+(`2b776f21`, which its `upgrade-manifest.json`, `pending-release.json` and srtool digest
+name) at 21:37:57Z on 2026-12-22, before the 22:23:00Z enactment. The document's source
+is the tag's commit; the release's `subtensor.wasm` is `:code`, and an independent
+srtool rebuild of `2b776f21` reproduces it. The documents above it stay
+here, but they no longer work: Finney runs none of their runtimes. When Finney upgrades
+to a runtime no published document lists, mainnet fleet commands refuse until one that
+lists it is published here.
 
 ## What goes in it
 
@@ -82,8 +88,8 @@ or a matching hash is not the review.
 
 Each check prints `ok` or `FAIL`, or `NOT VERIFIED` when it could not run because
 upstream did not publish what it reads: the release, its tag, or an asset.
-Upstream published no `deployment.json` with v488, v490, v491, v497, v498, v499, v500, v501, v506, v508 or v600
-(v508's and v600's `upgrade-manifest.json` and `pending-release.json` name their commit instead), and no
+Upstream published no `deployment.json` with v488, v490, v491, v497, v498, v499, v500, v501, v506, v508, v600, v601 or v602
+(v508's, v600's, v601's and v602's `upgrade-manifest.json` and `pending-release.json` name their commit instead), and no
 release at all for v502, only its tag: there `check.py` reports the release's checks as not verified,
 and the review settles 502's `:code` from the chain and the tag. For a release without `deployment.json`
 `check.py` compares the release's `subtensor.wasm` with each endpoint's `:code`
