@@ -39,9 +39,26 @@ func runValidatorActivationCommandWithHost(ctx context.Context, args []string, s
 	currentPath := flags.String("current-approval", "", "separate independently signed current admission and custody acceptance")
 	currentHash := flags.String("accept-current-approval-hash", "", "sha256 of the exact current admission envelope; explicit policy opt-in")
 	currentKey := flags.String("current-independent-public-key", "", "independently supplied distinct current-admission Ed25519 key")
+	operatorSecretPath := flags.String("operator-secret", "", "admit-committed: a private file of this user's own (mode 0600, one link) holding the operator secret its attempt reads send to the configured operator origins")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || !repairValidatorPath(*path) || !planSha256(*digest) || !rootCanonicalHash(*key) || *execute != (operation == "start") {
 		fmt.Fprintln(stderr, "validator activation needs exact --approval, --accept-approval-hash, --independent-public-key; start also requires --execute-approved-starts")
 		return 2
+	}
+	// Once the operators close the reads of their attempt objects, they answer
+	// only their monitor, with the operator secret, and admitted validators;
+	// admit-committed opens no signing key, so it sends the secret (owner
+	// decision 58, 2026-12-12). It goes only to the configured origins.
+	var operatorSecret string
+	if *operatorSecretPath != "" {
+		if operation != "admit-committed" || !repairValidatorPath(*operatorSecretPath) {
+			fmt.Fprintln(stderr, "--operator-secret is for admit-committed only, and names an absolute canonical file")
+			return 2
+		}
+		var err error
+		if operatorSecret, err = readOperatorSecretFile(*operatorSecretPath); err != nil {
+			fmt.Fprintln(stderr, "validator activation operator secret refused:", err)
+			return 3
+		}
 	}
 	hasCurrent := *currentPath != "" || *currentHash != "" || *currentKey != ""
 	if hasCurrent && (authority != nil || operation != "start" && operation != "admit-current" || !repairValidatorPath(*currentPath) || !planSha256(*currentHash) || !rootCanonicalHash(*currentKey)) || operation == "admit-current" && !hasCurrent && authority == nil {
@@ -94,6 +111,7 @@ func runValidatorActivationCommandWithHost(ctx context.Context, args []string, s
 		fmt.Fprintln(stderr, err)
 		return 3
 	}
+	store.operatorSecret = operatorSecret
 	var current *validatorActivationCurrentAuthority
 	if hasCurrent {
 		current, err = newValidatorActivationCurrentAuthority(ctx, approval, *key, planFileReference{Path: *currentPath, Sha256: *currentHash}, *currentKey)

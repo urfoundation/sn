@@ -538,7 +538,7 @@ func (self *verifyAdversary) walk(ctx context.Context, operator int, sequence ui
 
 func (self *verifyAdversary) requireUniqueProof(ctx context.Context, operator int, trailID connect.Id) (uint64, error) {
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/verify/proofs?limit=10000", 18080+operator)
-	read := self.http.get(ctx, endpoint, "", 32*1024*1024)
+	read := self.http.getWithHeader(ctx, endpoint, "", operatorEvidenceHeader(self.cfg, operator, endpoint), 32*1024*1024)
 	status, body, err := read.Status, read.Body, read.Err
 	if err != nil || status != http.StatusOK {
 		failure := fmt.Errorf("verify proof index status=%d error=%v", status, err)

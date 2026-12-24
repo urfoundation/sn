@@ -356,3 +356,61 @@ func TestSettlementV2AuditRecoveryScansFromItsCheckpoint(t *testing.T) {
 		t.Fatalf("record %+v", record)
 	}
 }
+
+// An operator top-up (STSettlement2TopUp.topUp) reaches the chain as vault2's
+// SurplusAssigned and the proxy's OperatorTopUp of the same amount. It is the
+// operator's own alpha, ordinary funding: with a top-up of epoch 4 ahead of
+// the swept surplus of epoch 5, the validator still plans the whole recovery
+// in epoch 5 and approves the root that carries it there. The same assignment
+// without its OperatorTopUp, an owner's, would place part of the recovery in
+// epoch 4, and that root is refused.
+func TestSettlementV2AuditRecoveryKeepsOperatorTopUpsOrdinary(t *testing.T) {
+	t.Parallel()
+	const topUp = 1_000_000
+	funding := settlementV2RecoveryFunding()
+	for _, epoch := range []uint64{4, 5} {
+		value := funding[epoch]
+		funding[epoch] = *new(uint256.Int).AddUint64(&value, topUp)
+	}
+	f := settlementV2AuditTestF(t)
+	at5 := ledger.EpochInput{Epoch: 5, Rows: settlementV2AuditTestRows5(), Recovery: []ledger.RecoveryInput{*settlementV2RecoveryComponent(settlementV2RecoveryRows())}}
+	p := settlementV2AuditTestBuild(t, f, []ledger.EpochInput{{Epoch: 4, Rows: settlementV2AuditTestRows4()}, at5}, funding)
+	for _, announced := range []bool{true, false} {
+		t.Run(fmt.Sprintf("announced %v", announced), func(t *testing.T) {
+			t.Parallel()
+			fixture := newSettlementV2AuditTestFixture(t)
+			fixture.useRecovery(t, f, p, p.Objects)
+			fixture.useFunding(funding)
+			fixture.audit.reader.(*settlementV2AuditChain).settlement = settlementV2TestSettlement
+			fixture.chain.addLog(t, settlementV2VaultABI, settlementV2TestVault, "SurplusAssigned", 450, big.NewInt(settlementV2AuditTestNoID), big.NewInt(4), big.NewInt(topUp))
+			if announced {
+				fixture.chain.addLog(t, settlementV2TopUpABI, settlementV2TestSettlement, "OperatorTopUp", 450, big.NewInt(settlementV2AuditTestNoID), big.NewInt(4), [32]byte{0xde}, big.NewInt(topUp), settlementV2TestSettlement)
+			}
+			fixture.mustPass(t)
+			record := fixture.record(t, 2)
+			if announced {
+				if record.Decision != settlementV2DecisionApprove || record.Check != "none" {
+					t.Fatalf("record %+v, want an approval", record)
+				}
+				fixture.requireApproved(t, fixture.sentCalls(t), 2, p.Commit)
+				return
+			}
+			if record.Decision != settlementV2DecisionRefuse || record.Check != ledger.CheckRecovery.String() {
+				t.Fatalf("record %+v, want a recovery refusal", record)
+			}
+		})
+	}
+	// A top-up above its epoch's assigned surplus is inconsistent chain
+	// input: the audit decides nothing and retries.
+	fixture := newSettlementV2AuditTestFixture(t)
+	fixture.useRecovery(t, f, p, p.Objects)
+	fixture.useFunding(funding)
+	fixture.audit.reader.(*settlementV2AuditChain).settlement = settlementV2TestSettlement
+	fixture.chain.addLog(t, settlementV2TopUpABI, settlementV2TestSettlement, "OperatorTopUp", 450, big.NewInt(settlementV2AuditTestNoID), big.NewInt(4), [32]byte{0xde}, big.NewInt(topUp), settlementV2TestSettlement)
+	if err := fixture.pass(t); err == nil || !strings.Contains(err.Error(), "top-ups exceed") {
+		t.Fatalf("a top-up with no assignment: %v", err)
+	}
+	if len(fixture.sentCalls(t)) != 0 {
+		t.Fatal("sent over an inconsistent surplus")
+	}
+}

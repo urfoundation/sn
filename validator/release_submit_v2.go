@@ -182,6 +182,10 @@ func newReleaseSteererV2Context(ctx context.Context, cfg *ReleaseConfig, chain *
 	if err != nil {
 		return nil, err
 	}
+	self.restoreReceipt, err = loadValidatorRestoreReceipt(&ownedCfg)
+	if err != nil {
+		return nil, err
+	}
 	return self, nil
 }
 
@@ -316,6 +320,11 @@ func (self *ReleaseSteerer) checkSourceRoleV2(ctx context.Context, snapshot *Rel
 		if matches(&history[index]) {
 			return ctx.Err()
 		}
+	}
+	// A stale restore's slot holds the old home's last decision, which the
+	// owner signed; any other unretained write still stops steering.
+	if self.restoreReceipt.admitsSourceSlot(observed) {
+		return ctx.Err()
 	}
 	return errors.New("validator source native slot belongs to another role or unretained write")
 }

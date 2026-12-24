@@ -89,6 +89,12 @@ var cliCommandHelp = map[string]struct {
 			"provider update --off      # no automatic updates (provider update --on undoes it)",
 		},
 	},
+	"check-release": {
+		summary: "Check a file from a release against the release's signed SHA256SUMS, with the\nsame rule provider update uses. The install scripts run it on the installed\nprovider. Exit code: 0 checked, 3 the release isn't signed (only its digest\ncounts), 10 refused.",
+		examples: []string{
+			"provider check-release --release=2026.12.4-1112000000 --name=<file> --file=<path> --sums=SHA256SUMS --sig=SHA256SUMS.sig --sigs=SHA256SUMS.sigs",
+		},
+	},
 	"auth": {
 		summary: "Sign this device in to the network. Get an auth code from your URnetwork app or\naccount page; with no code on the command line you are asked to paste it.",
 		alias:   "login",
@@ -99,7 +105,7 @@ var cliCommandHelp = map[string]struct {
 		},
 	},
 	"provide": {
-		summary: "Run the miner in this terminal until it is stopped (Ctrl-C). On a new device,\nprovider start asks before registering it; provide and scripts need\n--allow-client-registration for that first start.",
+		summary: "Run the miner in this terminal until it is stopped (Ctrl-C). On a new device,\nprovider start in a terminal asks before registering it; otherwise the miner\nregisters a signed-in device that never registered by itself.",
 		alias:   "start",
 		examples: []string{
 			"provider start                               # in a terminal: plain progress, logs in miner.log",
@@ -149,7 +155,7 @@ var cliCommandHelp = map[string]struct {
 		summary: "Prepare this machine for mainnet fleet writes: two private journal directories below\nthe state directory, and the one declaration that names them. Every\nfleet register, publish, bind and revoke takes it as --durable-volumes and\n--durable-volumes-sha256. Nothing here reads a key or touches the chain.\nEach step takes the exact file and digest the last one printed:\n\n    request  says what to prepare, from what you state about this machine\n    plan     checks that against the filesystem; the journal directories don't change\n    apply    prepares them durably; if interrupted, run the same command again",
 	},
 	"proxy": {
-		summary: "Add or remove SOCKS5 exits. Each exit gets its own provider slot.",
+		summary: "Add or remove SOCKS5 exits. Each exit gets its own provider slot. A slot carries\nUDP through a proxy that supports UDP ASSOCIATE, and TCP only through one that doesn't.",
 		examples: []string{
 			"provider proxy add 203.0.113.7:1080:user:pass",
 			"provider proxy add --proxy_file=proxies.txt",

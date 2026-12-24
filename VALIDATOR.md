@@ -185,7 +185,8 @@ What each one is *for*:
 
 ### 3.3 The published proof
 
-When a trail reaches depth `M`, the server publishes and returns:
+When a trail reaches depth `M`, the server returns the proof to the validator that walked it, and keeps it in its
+proof index (§6.2):
 
 ```
 proof = {
@@ -203,13 +204,25 @@ preimage (the server attests the egress-IP-hash, not just the client_id), so a f
 cannot forge which IPs it routed. (The ASSIGN/FINAL canonical encodings of Appendix A
 gain this field; a hop tuple is `(client_id, time_ms, egress_ip_hash)`.)
 
-Anyone with the server's published Ed25519 public key can verify:
+Anyone who holds a proof and the server's published Ed25519 public keys (§3.5) can verify:
 
 - `final_sig` ⇒ the server attests this timed path occurred, and
 - `verifier_sig` ⇒ the holder of `vpk` walked exactly this path.
 
 Together they are a non-repudiable completed trail credited to `vpk`. (Recall from
 §1: this attests *transit*, not honest relay.)
+
+**Who reads the proof index.** A proof names providers' client ids, when each hop was confirmed and a keyed
+hash of each one's egress prefix, so the operator's indexes are not public (owner decision, 2026-12-12: "Sign-in
+only"). `GET /verify/proofs` and `GET /verify/stats` answer two readers:
+
+- the operator's own monitor, which sends the operator secret in `X-UR-Operator-Secret`;
+- an admitted validator, which sends its bearer with the validator rate class token the operator minted for that
+  client in `X-UR-Validator-Class` (`POST /sn/validator-class`).
+
+Everyone else is answered `401`. Only the monitor is served the original transitions (`originals=true`); a
+validator that asks for them is answered `403`. A validator verifies and keeps its own trails from the FINAL it is
+returned. No validator reads the indexes for scoring (§7).
 
 ### 3.4 Time
 
@@ -358,22 +371,56 @@ Draw with a CSPRNG (`crypto/rand`). Let `n = |eligible(trail)|` at the draw; rec
 `1/n` (§7.3). Without replacement guarantees each trail exercises `M` *distinct*
 providers (path diversity) and lets a failure be attributed to a single provider.
 
-**Dead-hop probation (server, owner decision 2026-11-04).** A provider with no
-confirmation of at least 50 assignments over the trailing 24 h of its §7 rollup is
-on probation. The draw skips it, except once every 4 h (a probe, an ordinary
-assignment), so a provider that comes back can confirm again. Its first
-confirmation in the window ends probation, and so does a window with no assignment
-of it. From 2026-10-28 to 11-03, 68 of 296 providers confirmed none of their
-assignments and took 20.8% of them; each such hop ends its trail. A 24 h window
-leaves providers that are only down for a few hours alone: in that week a 6 h window
-would also have caught 13 providers that confirm 60–67% of their hops, a fleet down
-together for about 7 hours. Probation reads `a_Y` and `c_Y` and never writes them,
-and a skipped draw is not an assignment or a miss. With no confirmation, a
-provider's Wilson bound (§7.3), and with it its payout reliability, is 0 at any
-exposure, so for a provider with no confirmation in the payout epoch skipping it
-moves no reward. One that confirmed earlier in the epoch keeps the reliability of
-the assignments it actually got. `n` still counts providers on probation, as the v1
-server counts members without a token (§7.4). Server: `model/verify_dead_hop.go`.
+**Removed and disconnected clients.** A removed client is never drawn. Its removal deletes
+its ProvideMode and closes its connections, and the draw also reads whether the client was
+removed, for a removal whose cleanup was lost. A client without a connection is not drawn
+once its last egress lapses, within 10 minutes. With a cohort, a member that is gone keeps
+its place until the settlement epoch ends: it isn't drawn, the draw is uniform over the
+others, and while the cohort is full nobody enters it. The next epoch's cohort admits only
+eligible providers, so it leaves the member out. A device that is created anew is another
+provider. Server: `verifyCandidateAssignable` in `model/verify_model.go`.
+
+**Dead-hop bench (server, owner decision 2026-12-02, from the operator's first server
+release after that; the probation of 2026-11-04 before it).** A provider with at least 20
+assignments over the trailing 24 h of its §7 rollup, at most a tenth of them confirmed, is
+benched:
+
+- **On the bench** the draw skips it, except once every 8 h (a probe, an ordinary
+  assignment), the first time 8 h after it was benched, so that a provider that comes back
+  can confirm again. A draw that takes the probe and records no assignment, a poison
+  trail's (§9), gives it back.
+- **Out.** Its first confirmation in a 15-minute period that began after it was benched
+  ends the bench, and its count starts afresh: only periods that began after its release
+  count toward another one. A provider that has had no assignment for 24 h leaves 30 days
+  after it was benched.
+- **Outages.** The draws of providers that confirmed in the 24 h before say whether trails
+  work at all. Two adjacent 15-minute periods with fewer than 50 such draws, or with under
+  half of them confirmed, leave every provider's count. While the last two complete
+  periods are such a pair nobody is benched and no probe is drawn, and a probe sent in one
+  is given back: the provider's next probe is due at once.
+- **Cap.** The rule benches at most half of the epoch's cohort (of the eligible set without
+  a cohort), the members with the fewest confirmations per assignment first; the others
+  stay in the draw. The cap ends no bench.
+
+Why: each hop drawn on a provider that confirms nothing ends its trail, and admission
+checks identity, egress and provide mode, never outcomes. On 2026-11-28, the first full day
+after the cohort was refilled, 629 of the 1,462 providers drawn confirmed none of their
+assignments and took 39% of them. The probation before this rule needed 50 assignments and
+no confirmation, so it caught up over four days, and a provider that confirmed a few
+percent was never on it. Replayed on that epoch's draws, the bench holds 511 of the 1,500
+members after 24 h instead of 48, and the share of trails that complete rises from 1.6% to
+34% on that first day and from 25% to 43% on the fourth. No provider that confirmed more
+than half of its draws in the 24 h before and in the 24 h after was benched. A total
+outage of 26 h would bench 84% of the working providers without the outage rule, and 1%
+with it.
+
+The bench reads `a_Y` and `c_Y` and never writes them, and a skipped draw is not an
+assignment or a miss. With no confirmation, a provider's Wilson bound (§7.3) is 0 at any
+exposure, so for a provider with no confirmation in the payout epoch skipping it moves no
+reward, and one that confirmed keeps the bound of the assignments it actually got. Pool
+pay from settlement v2 on is by verified usage alone (WHITEPAPER §8.2). `n` still counts
+benched providers, as the v1 server counts members without a token (§7.4). Server:
+`model/verify_dead_hop.go`.
 
 > **Anti-precomputation:** the ASSIGN for hop `k+1` is computed and returned **only
 > after** hop `k` is confirmed, and is bound to `server_nonce`. The validator
@@ -493,9 +540,9 @@ assignments, confirmations          // counters
 latency samples (reservoir or t-digest for percentiles)
 ```
 
-### 6.2 Published proofs (Postgres)
+### 6.2 Kept proofs (Postgres)
 
-Persist completed proofs durably for audit and point accounting:
+Persist completed and expired proofs for audit and point accounting, readable only as §3.3 says:
 ```sql
 CREATE TABLE verify_trail (
     trail_id      uuid PRIMARY KEY,
@@ -513,6 +560,13 @@ CREATE TABLE verify_trail (
 ```
 Use `server.Tx` / `server.Db` (`db.go:540` / `:376`). Points per proof are computed
 from this table; the scoring function is out of scope here.
+
+**Kept 30 days.** A trail row, and each original transition with the request index rows that name it, is kept
+30 days after it was written, then deleted by the operator's retention task alone (owner decision, 2026-12-12:
+"30 days"). A guard on each table refuses every other delete, every update and every truncate: it admits a delete
+only in a transaction that sets `urnetwork.verify_retention`, and only of a row past its 30 days
+(`server/verify_retention_schema.go`). A recovery request for an original past its 30 days (`POST
+/verify/original`) is answered with none retained.
 
 ---
 
@@ -733,6 +787,19 @@ seven days) when the mirror does not carry it. A trail's hops pin in the window 
 SEED, so one trail never mixes two windows. A poison trail's hop reads the pin but
 never sets one. A second family does not double a provider's head score. The seed hop,
 which never scores (§7.6), records its own source's hash.
+
+**The key of a window (egress hash scheme, amendment version 4).** `H` is
+`HMAC-SHA256(key, "urnetwork/egress-prefix/v1" ‖ masked_prefix)`. Before the scheme's
+amendment is in force the key is the one `egress_hash_key_id` names. From its first epoch
+each scoring window has a key of its own, 32 random bytes the server draws when the window
+starts and deletes a day after it ends, and the exact-address index above is keyed with the
+window's key too. A hop records its hash under the key of its trail's window, so two hashes
+of one prefix compare equal only within one window. Validators need nothing more than they
+do today: they compare egress hashes only within one native tempo and one settlement
+generation (`validator/stats.go` `TakeEgressIpHashes`, and the egress reset at a settlement
+advance). A trail seeded in the last moments of an epoch can bring the previous window's
+hash of a provider into the first tempo after the boundary, at most one more unit for that
+tempo.
 
 ### 8.2 Eligibility invariant: one provider ⇄ one egress IP per family
 
@@ -1005,8 +1072,13 @@ Before crediting any score to a UID, the validator independently rechecks the ca
 payload, commitment, active epoch interval and current UID. Any mismatch contributes
 zero head weight; it is never guessed. For epoch 8 only, a binding signed from epoch 9
 that landed in blocks 9,600,028 through 9,615,060 is active for epoch 8 from its block,
-for the head census, trail hops and head exclusion alike
-(`mainnet/notices/2026-11-27-epoch-8-late-binding.md`).
+for the head census, trail hops, and the extender and capture the flag censuses alike.
+Epoch 8's provider rows are the one exception: the releases that carry the window went
+live later than planned, so a device bound only through the window keeps its epoch 8
+pool share for the work measured before the validator release went live, and its
+fleet's head score counts from then on. The settlement audit holds those rows' head
+flags to the coordinator's own `bindingAt` answers, without the window
+(`protocol.Epoch8LateBindingPoolCredit`, `mainnet/notices/2026-11-27-epoch-8-late-binding.md`).
 
 The coordinator checks that the binding's client key signed it, not that the key is the
 client's: any registered hotkey can bind any `client_id` under a key it holds, and a
@@ -1026,8 +1098,11 @@ clean up an expired, deregistered or UID-reused binding.
 **Privacy.** Publishing `client_id → hotkey` (→ egress IP via §8.1) **does**
 deanonymize the provider — exactly what §9 works to prevent for the general population.
 So the binding is **opt-in self-deanonymization**, only for providers claiming a public
-top-level slot; claiming the public UID *is* the consent. The long tail stays
-`client_id`-pseudonymous inside the pools.
+top-level slot; claiming the public UID *is* the consent. The long tail publishes no
+hotkey, but it is not `client_id`-pseudonymous: the published ledger puts each paid
+provider's `client_id` beside its payout coldkey, its trail hops carry its `client_id`,
+`network_id` and keyed egress hash, and the operator holds the key behind that hash
+(`WHITEPAPER.md` §11.4).
 
 ### 11.3 The two-channel weight vector
 
@@ -1127,7 +1202,13 @@ published under the other version's kind. Two statements that verify for the sam
 different totals or extender pools, or a history of more than eight, are `artifact_equivocation`. Each of these costs only that pool its
 weight on that pass: nothing an operator controls can stop steering. From the start of each priced
 epoch until the source epoch's usage is committed on chain, its totals are published and the deposit
-has landed, the pool carries no weight. The weight prices the same usage at the conviction‑zero tier,
+has landed, the pool carries no weight. Under the cap safe harbor, settlement amendment version 5
+(`mainnet/CAP-SAFE-HARBOR.md`), a deposit of exactly the cap in force is `cap_safe_harbor` while the
+source epoch's root is not committed, inside its window or after it, weighted by the last verified
+usage: the statement of the latest earlier epoch, at most eight back, whose root was committed in its
+own window, read and retained like a source statement, under the source epoch's observation. Once the
+root is committed the cap deposit stays compliant when the statement verifies, weighted by its usage.
+The audit carries the signed entry it applied and names the epoch it read in `usage_source_epoch`. The weight prices the same usage at the conviction‑zero tier,
 so below the per‑epoch cap a NO that staked into a lower tier posts less α for the same usage and earns the same
 weight (the stake is a discount). A capped NO's demand is truncated to `cap × rate(0) / rate(tier_n)`
 with one priced component, so at the cap a lower tier raises its weight. Under the zero‑price launch

@@ -31,6 +31,7 @@ type repairRootPassiveFixture struct {
 // All signatures and generations are synthetic; the real custody owners run.
 func newRepairRootPassiveFixture(t *testing.T) *repairRootPassiveFixture {
 	t.Helper()
+	skipWithoutLinuxHostCustody(t)
 	root := newRootPassiveHostFixture(t)
 	root.host.files.host.rootGid = uint32(os.Getegid())
 	root.require("claim", "claimed")

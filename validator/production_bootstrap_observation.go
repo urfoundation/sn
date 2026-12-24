@@ -295,7 +295,7 @@ func observeProductionBootstrapClientKey(ctx context.Context, chain *ChainClient
 	if err != nil {
 		return result, err
 	}
-	if !registration.Present || registration.PublicKey != input.context.Activation.VPK {
+	if !registration.Present() || registration.PublicKey() != input.context.Activation.VPK {
 		return result, errors.New("production bootstrap current client key differs from signed activation")
 	}
 	registrationHash, err := registration.ContentHash()
@@ -316,5 +316,5 @@ func observeProductionBootstrapClientKey(ctx context.Context, chain *ChainClient
 	if err != nil {
 		return result, err
 	}
-	return ProductionBootstrapOperatorObservation{NoId: input.operator.NoID, ClientId: clientId.String(), ClientKey: attemptHex32(registration.PublicKey), ClientKeyGeneration: registration.Generation, ClientKeyRegistrationHash: attemptHex32(registrationHash), ClientKeyResponseHash: attemptHex32(sha256.Sum256(encoded)), ObservationNonce: attemptHex32(request.Nonce), RootSigner: strings.ToLower(observation.Signer.Hex())}, nil
+	return ProductionBootstrapOperatorObservation{NoId: input.operator.NoID, ClientId: clientId.String(), ClientKey: attemptHex32(registration.PublicKey()), ClientKeyGeneration: registration.Generation(), ClientKeyRegistrationHash: attemptHex32(registrationHash), ClientKeyResponseHash: attemptHex32(sha256.Sum256(encoded)), ObservationNonce: attemptHex32(request.Nonce), RootSigner: strings.ToLower(observation.Signer.Hex())}, nil
 }

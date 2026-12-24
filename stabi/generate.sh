@@ -106,14 +106,22 @@ jq -c .abi "$artifact_root/STSettlementVault2.sol/STSettlementVault2.json" > "$t
 # STSettlement2Ctf (CAPTURETHEFLAG.md §3.1), which keeps every phase A and
 # phase C function, event and error and adds the capture the flag calls.
 jq -c .abi "$artifact_root/STSettlement2Ctf.sol/STSettlement2Ctf.json" > "$temporary_dir/STSettlement2.abi.json"
+# The operator top-up implementation (evm/src/STSettlement2TopUp.sol) is
+# built on phase C and not yet scheduled. Only what it adds to the proxy's
+# surface above (topUp, topUpTarget, OperatorTopUp and their errors) is bound,
+# as a type of its own: the rest is phase C's, which that binding holds, and
+# abigen v2 would declare its multi-value outputs a second time.
+jq -c --slurpfile base "$temporary_dir/STSettlement2.abi.json" '.abi - $base[0]' \
+    "$artifact_root/STSettlement2TopUp.sol/STSettlement2TopUp.json" > "$temporary_dir/STSettlement2TopUp.abi.json"
 jq -c .abi "$artifact_root/STClaimBatcher.sol/STClaimBatcher.json" > "$temporary_dir/STClaimBatcher.abi.json"
 jq -c .abi "$artifact_root/STCtfCarry.sol/STCtfCarry.json" > "$temporary_dir/STCtfCarry.abi.json"
-# The two settlement v2 contracts, the claim batcher and the CTF carry contract
-# share struct types, so one combined pass binds all four without duplicate
-# type declarations.
+# The settlement v2 contracts, the top-up implementation, the claim batcher
+# and the CTF carry contract share struct types, so one combined pass binds
+# all five without duplicate type declarations.
 jq -n --slurpfile settlement "$temporary_dir/STSettlement2.abi.json" --slurpfile vault "$temporary_dir/STSettlementVault2.abi.json" \
     --slurpfile batcher "$temporary_dir/STClaimBatcher.abi.json" --slurpfile carry "$temporary_dir/STCtfCarry.abi.json" \
-    '{contracts: {"STSettlement2.sol:STSettlement2": {abi: $settlement[0]}, "STSettlementVault2.sol:STSettlementVault2": {abi: $vault[0]}, "STClaimBatcher.sol:STClaimBatcher": {abi: $batcher[0]}, "STCtfCarry.sol:STCtfCarry": {abi: $carry[0]}}}' \
+    --slurpfile topup "$temporary_dir/STSettlement2TopUp.abi.json" \
+    '{contracts: {"STSettlement2.sol:STSettlement2": {abi: $settlement[0]}, "STSettlementVault2.sol:STSettlementVault2": {abi: $vault[0]}, "STClaimBatcher.sol:STClaimBatcher": {abi: $batcher[0]}, "STCtfCarry.sol:STCtfCarry": {abi: $carry[0]}, "STSettlement2TopUp.sol:STSettlement2TopUp": {abi: $topup[0]}}}' \
     > "$temporary_dir/stsettlement2.combined.json"
 
 "$abigen" --v2 \
@@ -161,6 +169,7 @@ generated=(
     "STSettlement2.abi.json:../evm/abi/STSettlement2.abi.json"
     "STClaimBatcher.abi.json:../evm/abi/STClaimBatcher.abi.json"
     "STCtfCarry.abi.json:../evm/abi/STCtfCarry.abi.json"
+    "STSettlement2TopUp.abi.json:../evm/abi/STSettlement2TopUp.abi.json"
     "stsubnet.go:stsubnet.go"
     "stcoordinator.go:stcoordinator.go"
     "stsettlementvault.go:stsettlementvault.go"

@@ -77,6 +77,15 @@ func (self evidenceConsentRecoveryProductionChain) authenticate(ctx context.Cont
 	if err != nil {
 		return 0, [32]byte{}, err
 	}
+	// past the attempt object retention the operator may have deleted the
+	// public objects a recovery replays (owner decision 55, 2026-12-12)
+	snapshot, err := chain.ReleaseSnapshotContext(ctx)
+	if err != nil {
+		return 0, [32]byte{}, err
+	}
+	if snapshot == nil || snapshot.Epoch == nil || attemptObjectsPastRetention(header.Epoch, snapshot.Epoch.Uint64()) {
+		return 0, [32]byte{}, fmt.Errorf("consent recovery of epoch %d is past the attempt object retention of %d epochs", header.Epoch, attemptObjectRetentionEpochs)
+	}
 	window := options.Census.Window
 	window.FinalizedBlock = block
 	if err := header.ValidateAt(header.Domain, window); err != nil {

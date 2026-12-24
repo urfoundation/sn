@@ -158,6 +158,20 @@ func sealReleaseRuntimeAttemptCutV2(ctx context.Context, cfg *ReleaseConfig, sou
 // every api request while a token is held; without one, nothing. The returned
 // func removes it.
 func installReleaseValidatorAPIIdentity(ctx context.Context, op OperatorConfig, credential func() string, source *releaseAttemptUploadSourceV2) (func(), error) {
+	identity, err := newReleaseValidatorAPIIdentity(ctx, op, credential, source)
+	if err != nil {
+		return nil, err
+	}
+	uninstall, err := installValidatorAPIIdentity(op.APIURL, identity)
+	if err != nil && identity.class != nil {
+		identity.class.close()
+	}
+	return uninstall, err
+}
+
+// This operator api's validator identity, not yet installed: with an
+// activation to consent with, its class tokens too.
+func newReleaseValidatorAPIIdentity(ctx context.Context, op OperatorConfig, credential func() string, source *releaseAttemptUploadSourceV2) (*validatorAPIIdentity, error) {
 	identity := &validatorAPIIdentity{credential: credential}
 	if source != nil {
 		signer, err := newValidatorAttemptUploadSigner(source.activation, op.NoID, source.maximumIntentSeconds, ed25519.PrivateKey(source.privateKey[:]))
@@ -168,5 +182,5 @@ func installReleaseValidatorAPIIdentity(ctx context.Context, op OperatorConfig, 
 			return nil, err
 		}
 	}
-	return installValidatorAPIIdentity(op.APIURL, identity)
+	return identity, nil
 }

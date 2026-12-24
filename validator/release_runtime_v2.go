@@ -316,6 +316,25 @@ func (self *releaseRuntimeV2) publishWithReadHooks(ctx context.Context, snapshot
 	}
 	slices.Sort(epochs)
 	for _, epoch := range epochs {
+		// An epoch past the operator's attempt object retention is not
+		// replayed at the origins again (owner decision 55, 2026-12-12): its
+		// public objects may be deleted. One published before keeps its local
+		// manifest; one never published can no longer be, and is reported.
+		if snapshot != nil && snapshot.Epoch != nil && attemptObjectsPastRetention(epoch, snapshot.Epoch.Uint64()) {
+			manifestPath, err := ValidatorEvidencePublicationV2ManifestPath(self.cfg.StateDir, epoch)
+			if err != nil {
+				return err
+			}
+			if _, err := readValidatorEvidencePublicationV2Manifest(ctx, manifestPath, self.cfg.EvidenceV2.Bounds.MaxClosureBytes, self.cfg.EvidenceV2.Bounds.MaxParticipants, hooks); err != nil {
+				if !releaseMeasurementInputV2InitialAbsence(err) {
+					return err
+				}
+				releaseDiagnostic(ctx, "runtime", "publication_past_retention", epoch, true, 0)
+			}
+			delete(self.publications, epoch)
+			delete(self.publicationContexts, epoch)
+			continue
+		}
 		closure := self.publications[epoch]
 		if self.history.retainedStartup && epoch < self.retainedStartupEpoch {
 			retained, err := self.resumeProvisionalRetainedPublication(ctx, epoch, closure, hooks)

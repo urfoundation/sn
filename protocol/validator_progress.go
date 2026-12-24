@@ -35,11 +35,41 @@ type ValidatorProgress struct {
 	StartedAt   string                          `json:"started_at"`
 	HeartbeatAt string                          `json:"heartbeat_at"`
 	Publisher   ValidatorPublicationObservation `json:"publisher"`
+	Startup     *ValidatorStartupObservation    `json:"startup,omitempty"`
 	Intent      *ValidatorIntentObservation     `json:"intent,omitempty"`
 	Native      *ValidatorNativeObservation     `json:"native,omitempty"`
 	Settlement  *ValidatorSettlementObservation `json:"settlement,omitempty"`
 	Steering    *ValidatorSteeringObservation   `json:"steering,omitempty"`
+	Weights     *ValidatorWeightsObservation    `json:"weights,omitempty"`
 	Diagnostics *ValidatorDiagnosticObservation `json:"diagnostics,omitempty"`
+}
+
+// The process lifecycle from its first snapshot. A starting process replays
+// and verifies history in fixed stages before its steering loop runs, which
+// can take an hour. It is never retained across a restart and is not
+// protocol progress.
+type ValidatorStartupObservation struct {
+	ObservedAt string `json:"observed_at"`
+	// starting, then steering once every stage has passed.
+	Phase string `json:"phase"`
+	// 1-based index of the stage entered last, 0 before the first; steering
+	// counts every stage.
+	Stage  uint64 `json:"stage"`
+	Stages uint64 `json:"stages"`
+}
+
+// The hotkey's own on-chain weight write, read at one finalized block every
+// minute from process start, through the startup: its UID's LastUpdate and
+// the age of that write in blocks. Current is false after restart, after a
+// failed read and while the finalized head does not advance.
+type ValidatorWeightsObservation struct {
+	ObservedAt    string `json:"observed_at"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+	Current       bool   `json:"current"`
+	Uid           uint16 `json:"uid"`
+	Block         uint64 `json:"block"`
+	LastUpdate    uint64 `json:"last_update"`
+	AgeBlocks     uint64 `json:"age_blocks"`
 }
 
 // A fixed domain census reports only this producer instance's diagnostic
@@ -210,6 +240,17 @@ func (self ValidatorProgress) Validate() error {
 	default:
 		return errors.New("validator publication outcome is unknown")
 	}
+	if value := self.Startup; value != nil {
+		if !validTime(value.ObservedAt) || value.Stages == 0 || value.Stages > 64 || value.Stage > value.Stages ||
+			value.Phase == "steering" && value.Stage != value.Stages {
+			return errors.New("validator startup observation is incomplete")
+		}
+		switch value.Phase {
+		case "starting", "steering":
+		default:
+			return errors.New("validator startup phase is unknown")
+		}
+	}
 	if value := self.Intent; value != nil {
 		if !validObservation(value.ObservedAt, value.LastSuccessAt, value.Current) {
 			return errors.New("validator intent observation is incomplete")
@@ -250,6 +291,15 @@ func (self ValidatorProgress) Validate() error {
 		case "starting", "working", "epoch_wait", "reveal_wait", "receipt_pending", "receipt_transport_wait", "read_wait", "complete", "hard_error":
 		default:
 			return errors.New("validator steering outcome is unknown")
+		}
+	}
+	if value := self.Weights; value != nil {
+		// A read that never succeeded holds no numbers; one that did holds a
+		// write at or before its own block, and exactly that age.
+		if !validObservation(value.ObservedAt, value.LastSuccessAt, value.Current) ||
+			value.LastSuccessAt == "" && (value.Uid != 0 || value.Block != 0 || value.LastUpdate != 0 || value.AgeBlocks != 0) ||
+			value.LastSuccessAt != "" && (value.Block == 0 || value.LastUpdate > value.Block || value.AgeBlocks != value.Block-value.LastUpdate) {
+			return errors.New("validator weights observation is incomplete")
 		}
 	}
 	if value := self.Diagnostics; value != nil {

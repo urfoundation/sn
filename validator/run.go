@@ -83,8 +83,10 @@ The default URLs are:
 Usage:
     validator setup [<setup-arguments>...]
     validator storage-prepare <storage_arguments>...
+    validator restore <restore_arguments>...
     validator configure [<configure-options>...]
     validator storage-inspect --durable-volumes=<path> --durable-volumes-sha256=<hash> --directory=<path>...
+    validator history [<history-arguments>...]
     validator auth ([<auth_code>] | --user_auth=<user_auth> [--password=<password>] | --hotkey_seed_file=<path>) [-f]
         [--api_url=<api_url> | --operator=<domain> [--operators-url=<url>] [--state_dir=<path>]]
         [-v...]
@@ -218,7 +220,8 @@ Options:
     --measurement-only          Measure one operator using the flag options; never steers.
     --all-operators              Measure every operator in the operator list, each with its own state
                                  under <state_dir>/operators/<domain>. Never steers.
-    --operators-url=<url>        Operator list location [default: %[3]s].
+    --operators-url=<url>        Operator list location [default: %[3]s]. Only a list signed by the
+                                 subnet owner's key is taken, never one older than the list held.
     --operators-refresh=<duration>  Operator list refresh interval, a Go duration of at least 1m. Flag
                                  mode refreshes hourly without it; production mode follows the list
                                  only with it. With it, list drift is logged and written to
@@ -263,6 +266,15 @@ func Run(args []string) {
 		}
 		return
 	}
+	if len(args) != 0 && args[0] == "restore" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if code := runValidatorRestore(ctx, args[1:], os.Stdout, os.Stderr); code != 0 {
+			stop()
+			os.Exit(code)
+		}
+		return
+	}
 	if len(args) != 0 && args[0] == "setup" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
@@ -285,6 +297,15 @@ func Run(args []string) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		if code := durableinspect.Run(ctx, args[1:], os.Stdout, os.Stderr); code != 0 {
+			stop()
+			os.Exit(code)
+		}
+		return
+	}
+	if len(args) != 0 && args[0] == "history" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if code := runValidatorHistoryCommand(ctx, args[1:], os.Stdout, os.Stderr); code != 0 {
 			stop()
 			os.Exit(code)
 		}
@@ -454,9 +475,9 @@ func writeAuthJwt(ctx context.Context, opts docopt.Opts, target authTarget, outp
 		if target.expectedHotkey != ([32]byte{}) && hotkey.PublicKey() != target.expectedHotkey {
 			return errors.New("configured authentication hotkey differs from the approved production signer")
 		}
-		byJwt, err = hotkeySignInJwt(ctx, target.apiUrl, hotkey)
+		byJwt, err = hotkeySignInJwt(ctx, target.apiUrl, target.operator, hotkey)
 	} else if hotkeySeedFile := authHotkeySeedFile(opts); hotkeySeedFile != "" {
-		byJwt, err = hotkeyAuthJwt(ctx, target.apiUrl, hotkeySeedFile)
+		byJwt, err = hotkeyAuthJwt(ctx, target.apiUrl, target.operator, hotkeySeedFile)
 	} else {
 		byJwt, err = loginNetworkJwt(ctx, opts, target.apiUrl, output)
 	}

@@ -15,11 +15,11 @@ import (
 	"testing"
 )
 
-// The deployed contracts, including the settlement v2 coordinator, its phase C
-// and capture the flag upgrades, vault, claim batcher and capture the flag
-// carry contract, plus the settlement v2 ledger sum tree library, which
-// VERSION2-FINAL.md §15 adds as a root of its own.
-const solidityStaticDeployedRoots = "src/STCoordinator.sol\nsrc/STFleetBatcher.sol\nsrc/STValidatorEvidence.sol\nsrc/probe/STSubnetProbe.sol\nsrc/testnet/STCoordinatorAdversary.sol\nsrc/LedgerTree.sol\nsrc/STSettlement2.sol\nsrc/STSettlement2PhaseC.sol\nsrc/STSettlement2Ctf.sol\nsrc/STSettlementVault2.sol\nsrc/STClaimBatcher.sol\nsrc/STCtfCarry.sol"
+// The deployed contracts, including the settlement v2 coordinator, its phase
+// C, operator top-up and capture the flag upgrades, vault, claim batcher and
+// capture the flag carry contract, plus the settlement v2 ledger sum tree
+// library, which VERSION2-FINAL.md §15 adds as a root of its own.
+const solidityStaticDeployedRoots = "src/STCoordinator.sol\nsrc/STFleetBatcher.sol\nsrc/STValidatorEvidence.sol\nsrc/probe/STSubnetProbe.sol\nsrc/testnet/STCoordinatorAdversary.sol\nsrc/LedgerTree.sol\nsrc/STSettlement2.sol\nsrc/STSettlement2PhaseC.sol\nsrc/STSettlement2TopUp.sol\nsrc/STSettlement2Ctf.sol\nsrc/STSettlementVault2.sol\nsrc/STClaimBatcher.sol\nsrc/STCtfCarry.sol"
 
 // Admit the reviewed literal array only. A comment, duplicate, nondeployed
 // library or dynamic expansion cannot stand in for one actual analysis root.
@@ -112,8 +112,9 @@ func TestSolidityStaticGateRejectsOmittedOrCommentOnlyEvidenceRoot(t *testing.T)
 // account discovery, Slither, solc and forge. Slither records every analyzed
 // root and reports a medium finding for the selected root. The silent case
 // reports the finding with a successful exit. Forge prints the supplied
-// STSettlement2, STSettlement2PhaseC and STSettlement2Ctf layouts.
-func runSolidityStaticGate(t *testing.T, finding string, silent bool, layout, phaseC, ctf string) (string, []string, error) {
+// STSettlement2, STSettlement2PhaseC, STSettlement2TopUp and STSettlement2Ctf
+// layouts.
+func runSolidityStaticGate(t *testing.T, finding string, silent bool, layout, phaseC, topUp, ctf string) (string, []string, error) {
 	t.Helper()
 	bin := t.TempDir()
 	for name, body := range map[string]string{
@@ -133,6 +134,7 @@ printf '{"results":{"detectors":[]}}' > "${@: -1}"`,
 		"solc": `echo 'Version: 0.8.24+commit.e11b9ed9.Linux.g++'`,
 		"forge": `[[ "$*" == "inspect STSettlement2 storageLayout --json" ]] && cat "$FAKE_FORGE_LAYOUT"
 [[ "$*" == "inspect STSettlement2PhaseC storageLayout --json" ]] && cat "$FAKE_FORGE_LAYOUT_PHASE_C"
+[[ "$*" == "inspect STSettlement2TopUp storageLayout --json" ]] && cat "$FAKE_FORGE_LAYOUT_TOPUP"
 [[ "$*" == "inspect STSettlement2Ctf storageLayout --json" ]] && cat "$FAKE_FORGE_LAYOUT_CTF"
 true`,
 	} {
@@ -149,6 +151,10 @@ true`,
 	if err := os.WriteFile(phaseCPath, []byte(phaseC), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	topUpPath := filepath.Join(t.TempDir(), "layout-topup.json")
+	if err := os.WriteFile(topUpPath, []byte(topUp), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctfPath := filepath.Join(t.TempDir(), "layout-ctf.json")
 	if err := os.WriteFile(ctfPath, []byte(ctf), 0o600); err != nil {
 		t.Fatal(err)
@@ -162,7 +168,7 @@ true`,
 		"SLITHER_BIN="+filepath.Join(bin, "slither"), "SOLC_BIN="+filepath.Join(bin, "solc"), "FAKE_ACCOUNT_HOME="+bin,
 		"SLITHER_FOUNDRY_OUT="+t.TempDir(), "SLITHER_FOUNDRY_CACHE_PATH="+t.TempDir(),
 		"FAKE_SLITHER_ROOTS="+roots, "FAKE_SLITHER_FINDING="+finding, "FAKE_SLITHER_SILENT="+silentValue,
-		"FAKE_FORGE_LAYOUT="+layoutPath, "FAKE_FORGE_LAYOUT_PHASE_C="+phaseCPath, "FAKE_FORGE_LAYOUT_CTF="+ctfPath)
+		"FAKE_FORGE_LAYOUT="+layoutPath, "FAKE_FORGE_LAYOUT_PHASE_C="+phaseCPath, "FAKE_FORGE_LAYOUT_TOPUP="+topUpPath, "FAKE_FORGE_LAYOUT_CTF="+ctfPath)
 	output, err := command.CombinedOutput()
 	analyzed, readErr := os.ReadFile(roots)
 	if readErr != nil {
@@ -172,10 +178,10 @@ true`,
 }
 
 // A finding in one root, reported by a failing or by a successful Slither
-// exit, or a changed STSettlement2, STSettlement2PhaseC or STSettlement2Ctf
-// layout, still fails the gate naming it, and no longer stops the analysis:
-// every later root and every layout pin runs (VERSION2-FINAL.md §14 gate 1,
-// S-9, §16; CAPTURETHEFLAG.md §3.1).
+// exit, or a changed STSettlement2, STSettlement2PhaseC, STSettlement2TopUp or
+// STSettlement2Ctf layout, still fails the gate naming it, and no longer stops
+// the analysis: every later root and every layout pin runs (VERSION2-FINAL.md
+// §14 gate 1, S-9, §16; CAPTURETHEFLAG.md §3.1).
 func TestSolidityStaticGateAnalyzesEveryRootAfterAFinding(t *testing.T) {
 	pinned, err := os.ReadFile("../evm/layout/STSettlement2.json")
 	if err != nil {
@@ -185,37 +191,45 @@ func TestSolidityStaticGateAnalyzesEveryRootAfterAFinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	topUp, err := os.ReadFile("../evm/layout/STSettlement2TopUp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctf, err := os.ReadFile("../evm/layout/STSettlement2Ctf.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, analyzed, err := runSolidityStaticGate(t, "", false, string(pinned), string(phaseC), string(ctf))
+	output, analyzed, err := runSolidityStaticGate(t, "", false, string(pinned), string(phaseC), string(topUp), string(ctf))
 	if err != nil || strings.Join(analyzed, "\n") != solidityStaticDeployedRoots ||
-		!strings.Contains(output, "release Solidity static gate passed for all 12 deployable roots") {
+		!strings.Contains(output, "release Solidity static gate passed for all 13 deployable roots") {
 		t.Fatalf("clean roots: %v %q\n%s", err, analyzed, output)
 	}
 	for _, test := range []struct {
-		name, finding, layout, phaseC, ctf, failed, report string
-		silent                                             bool
+		name, finding, layout, phaseC, topUp, ctf, failed, report string
+		silent                                                    bool
 	}{
-		{name: "a failing exit", finding: "src/probe/STSubnetProbe.sol", layout: string(pinned), phaseC: string(phaseC), ctf: string(ctf),
+		{name: "a failing exit", finding: "src/probe/STSubnetProbe.sol", layout: string(pinned), phaseC: string(phaseC), topUp: string(topUp), ctf: string(ctf),
 			failed: "src/probe/STSubnetProbe.sol", report: "[Medium] locked-ether: fake finding"},
-		{name: "a successful exit", finding: "src/STCoordinator.sol", silent: true, layout: string(pinned), phaseC: string(phaseC), ctf: string(ctf),
+		{name: "a successful exit", finding: "src/STCoordinator.sol", silent: true, layout: string(pinned), phaseC: string(phaseC), topUp: string(topUp), ctf: string(ctf),
 			failed: "src/STCoordinator.sol", report: "Slither emitted a high/medium finding despite a successful exit for src/STCoordinator.sol"},
-		{name: "a finding in the carry contract", finding: "src/STCtfCarry.sol", layout: string(pinned), phaseC: string(phaseC), ctf: string(ctf),
+		{name: "a finding in the carry contract", finding: "src/STCtfCarry.sol", layout: string(pinned), phaseC: string(phaseC), topUp: string(topUp), ctf: string(ctf),
 			failed: "src/STCtfCarry.sol", report: "[Medium] locked-ether: fake finding"},
-		{name: "a changed layout", layout: strings.Replace(string(pinned), `"label": "vault"`, `"label": "vault2"`, 1), phaseC: string(phaseC), ctf: string(ctf),
+		{name: "a changed layout", layout: strings.Replace(string(pinned), `"label": "vault"`, `"label": "vault2"`, 1), phaseC: string(phaseC), topUp: string(topUp), ctf: string(ctf),
 			failed: "layout/STSettlement2.json", report: "STSettlement2 storage layout differs from layout/STSettlement2.json"},
-		{name: "a changed phase C layout", layout: string(pinned), phaseC: strings.Replace(string(phaseC), `"slot": "50"`, `"slot": "7"`, 1), ctf: string(ctf),
+		{name: "a changed phase C layout", layout: string(pinned), phaseC: strings.Replace(string(phaseC), `"slot": "50"`, `"slot": "7"`, 1), topUp: string(topUp), ctf: string(ctf),
 			failed: "layout/STSettlement2PhaseC.json", report: "STSettlement2PhaseC storage layout differs from layout/STSettlement2PhaseC.json"},
-		{name: "a failed phase C inspection", layout: string(pinned), ctf: string(ctf),
+		{name: "a failed phase C inspection", layout: string(pinned), topUp: string(topUp), ctf: string(ctf),
 			failed: "layout/STSettlement2PhaseC.json", report: "STSettlement2PhaseC storage layout differs from layout/STSettlement2PhaseC.json"},
-		{name: "a changed CTF layout", layout: string(pinned), phaseC: string(phaseC), ctf: strings.Replace(string(ctf), `"slot": "51"`, `"slot": "50"`, 1),
+		{name: "a changed CTF layout", layout: string(pinned), phaseC: string(phaseC), topUp: string(topUp), ctf: strings.Replace(string(ctf), `"slot": "51"`, `"slot": "50"`, 1),
 			failed: "layout/STSettlement2Ctf.json", report: "STSettlement2Ctf storage layout differs from layout/STSettlement2Ctf.json"},
-		{name: "a failed CTF inspection", layout: string(pinned), phaseC: string(phaseC),
+		{name: "a failed CTF inspection", layout: string(pinned), phaseC: string(phaseC), topUp: string(topUp),
 			failed: "layout/STSettlement2Ctf.json", report: "STSettlement2Ctf storage layout differs from layout/STSettlement2Ctf.json"},
+		{name: "a changed top-up layout", layout: string(pinned), phaseC: string(phaseC), topUp: strings.Replace(string(topUp), `"slot": "50"`, `"slot": "7"`, 1), ctf: string(ctf),
+			failed: "layout/STSettlement2TopUp.json", report: "STSettlement2TopUp storage layout differs from layout/STSettlement2TopUp.json"},
+		{name: "a failed top-up inspection", layout: string(pinned), phaseC: string(phaseC), ctf: string(ctf),
+			failed: "layout/STSettlement2TopUp.json", report: "STSettlement2TopUp storage layout differs from layout/STSettlement2TopUp.json"},
 	} {
-		output, analyzed, err := runSolidityStaticGate(t, test.finding, test.silent, test.layout, test.phaseC, test.ctf)
+		output, analyzed, err := runSolidityStaticGate(t, test.finding, test.silent, test.layout, test.phaseC, test.topUp, test.ctf)
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.Join(analyzed, "\n") != solidityStaticDeployedRoots ||
 			!strings.Contains(output, test.report) || !strings.Contains(output, "release Solidity static gate failed for: "+test.failed+"\n") ||
@@ -335,5 +349,44 @@ func TestSettlement2CtfLayoutExtendsPhaseC(t *testing.T) {
 	if len(census) != 2 || census[0] != (entry{Label: "censusHash", Slot: "0", Type: "t_bytes32"}) ||
 		census[1] != (entry{Label: "blockNumber", Slot: "1", Type: "t_uint64"}) {
 		t.Fatalf("CtfCensus members %+v", census)
+	}
+}
+
+// The pinned operator top-up layout is phase C's, entry for entry, slot for
+// slot and type for type, the V1Sweep struct member for member: the
+// implementation declares no storage, so its upgrade moves no live value.
+func TestSettlement2TopUpLayoutIsPhaseC(t *testing.T) {
+	type entry struct {
+		Label  string `json:"label"`
+		Offset int    `json:"offset"`
+		Slot   string `json:"slot"`
+		Type   string `json:"type"`
+	}
+	type layout struct {
+		Storage []entry `json:"storage"`
+		Types   map[string]struct {
+			Encoding      string  `json:"encoding"`
+			Label         string  `json:"label"`
+			NumberOfBytes string  `json:"numberOfBytes"`
+			Members       []entry `json:"members"`
+		} `json:"types"`
+	}
+	read := func(path string) layout {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed layout
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	phaseC, topUp := read("../evm/layout/STSettlement2PhaseC.json"), read("../evm/layout/STSettlement2TopUp.json")
+	if fmt.Sprint(topUp.Storage) != fmt.Sprint(phaseC.Storage) || len(topUp.Storage) == 0 {
+		t.Fatalf("the top-up layout %+v, phase C %+v", topUp.Storage, phaseC.Storage)
+	}
+	if fmt.Sprint(topUp.Types) != fmt.Sprint(phaseC.Types) || len(topUp.Types["t_struct(V1Sweep)_storage"].Members) != 3 {
+		t.Fatalf("the top-up layout's types %+v, phase C %+v", topUp.Types, phaseC.Types)
 	}
 }

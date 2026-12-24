@@ -403,6 +403,22 @@ type v2CtfScenario struct {
 
 func newV2CtfScenario(t *testing.T) *v2CtfScenario {
 	t.Helper()
+	return newV2CtfScenarioWith(t, nil)
+}
+
+// v2CtfTestDrawSecret is the operator's draw secret of a mixed scenario:
+// fixed bytes keep the test deterministic.
+var v2CtfTestDrawSecret = []byte("urnetwork test draw secret 32 b!")
+
+// v2CtfMix makes the scenario's epoch 9 a mixed draw under a signed version 3
+// entry from epoch 8 with an award cap of capAlpha α (CAPTURETHEFLAG-DRAW-MIX.md):
+// its census commits the draw secret, and P publishes it.
+type v2CtfMix struct {
+	capAlpha uint64
+}
+
+func newV2CtfScenarioWith(t *testing.T, mix *v2CtfMix) *v2CtfScenario {
+	t.Helper()
 	ctx := context.Background()
 	key, err := crypto.GenerateKey()
 	if err != nil {
@@ -422,18 +438,30 @@ func newV2CtfScenario(t *testing.T) *v2CtfScenario {
 		t.Fatal(err)
 	}
 	candidates := v2CtfTestCandidates(t)
-	census, err := ctf.EncodeCensus(&ctf.Census{NoID: v2CtfTestNoID, Epoch: 9, Candidates: candidates,
-		Excluded: []ctf.Exclusion{{Country: candidates[6].Country, Role: ctf.RoleProvider, Reason: ctf.ReasonPresence, Count: 2}}})
+	draft := &ctf.Census{NoID: v2CtfTestNoID, Epoch: 9, Candidates: candidates,
+		Excluded: []ctf.Exclusion{{Country: candidates[6].Country, Role: ctf.RoleProvider, Reason: ctf.ReasonPresence, Count: 2}}}
+	entry := v2CtfTestEntry(8, v2CtfTestCarry)
+	var rules ctf.Rules
+	if mix != nil {
+		draft.Secret = v2CtfTestDrawSecret
+		entry = amendment.NewCaptureTheFlagMixed(v2TestChainID, v2CtfTestNetuid, v2CtfTestNoID, 8, common.HexToAddress(v2CtfTestCarry), mix.capAlpha)
+		rules = ctf.NewRules(entry.Ctf.MixedDraw, entry.Ctf.AwardCapRao)
+	}
+	census, err := ctf.EncodeCensus(draft)
 	if err != nil {
 		t.Fatal(err)
+	}
+	objects := maps.Clone(census.Objects)
+	if census.Secret != nil {
+		objects[*census.Secret] = v2CtfTestDrawSecret
 	}
 	signature, _ := hex.DecodeString(v2CtfTestSignature)
 	p, err := ctf.Build(ctx, ctf.BuildInput{NoID: v2CtfTestNoID, ChainID: v2TestChainID, Netuid: v2CtfTestNetuid, Epoch: 10, FirstEpoch: 8,
 		CarryColdkey: v2CtfTestCarryColdkey, Previous: &ctf.Previous{Root: f.Commit, Accounts: f.Accounts, State: f.State},
 		Epochs: []ctf.EpochInput{
-			{Epoch: 9, Census: &ctf.CensusInput{Hash: census.Hash, Block: v2CtfTestCensusBlock, Time: v2CtfTestTime, Objects: census.Objects},
+			{Epoch: 9, Rules: rules, Census: &ctf.CensusInput{Hash: census.Hash, Block: v2CtfTestCensusBlock, Time: v2CtfTestTime, Objects: objects},
 				Pulse: &ctf.Pulse{Round: v2CtfTestRound, Signature: signature}, Recycled: f.Commit.Total, Coldkeys: v2CtfTestColdkeys(candidates)},
-			{Epoch: 10},
+			{Epoch: 10, Rules: rules},
 		}, FundedThrough: funded})
 	if err != nil {
 		t.Fatal(err)
@@ -460,7 +488,7 @@ func newV2CtfScenario(t *testing.T) *v2CtfScenario {
 	s.c.committed(v2TestHead-40_000, 1, f.Commit, 0)
 	s.c.finalized(v2TestHead-20_000, 1, 0, f.Commit)
 	s.setPending(2, p.Commit)
-	s.web.amendments = v2CtfTestAmendments(t, key, v2CtfTestEntry(8, v2CtfTestCarry))
+	s.web.amendments = v2CtfTestAmendments(t, key, entry)
 	s.web.pulses[v2CtfTestRound] = v2TestPulse(v2CtfTestRound, v2CtfTestSignature)
 	return s
 }
@@ -587,6 +615,49 @@ func TestV2CheckCtfRefusesWhatTheChainDoesNotReproduce(t *testing.T) {
 				t.Fatalf("%v\n%s\nwant %q", err, output, c.want)
 			}
 		})
+	}
+}
+
+// CAPTURETHEFLAG-DRAW-MIX.md: the check draws each epoch by its own signed
+// entry. Under a version 3 entry it reproduces a mixed draw from the census,
+// drand's round and the draw secret the root published, with the entry's
+// award cap, and approves. It refuses a root drawn by drand alone under a
+// version 3 entry and a mixed root under a version 2 entry, and never
+// approves a mixed root whose secret is withheld.
+func TestV2CheckCtfDrawsByTheEntrysRules(t *testing.T) {
+	s := newV2CtfScenarioWith(t, &v2CtfMix{capAlpha: 1})
+	output, err := s.c.run(s.argv("--challenge", "--demand"))
+	if err != nil || !strings.Contains(output, "drand round 1000 mixed with the operator's secret 0x"+hex.EncodeToString(v2CtfTestDrawSecret)+", 8 winners\n") ||
+		!strings.Contains(output, "                     award cap 1000000000 rao, held back 0 rao\n") || !strings.Contains(output, "  audit:             approve\n") {
+		t.Fatalf("mixed root: %v\n%s", err, output)
+	}
+
+	// Each scenario pins its own signer, so each runs before the next is made.
+	notCanonical := "  audit:             refuse (seed check: ctf: header round is not the draw's: epoch 9 lists round 1000, and its census is not canonical: ctf: census schema is not the epoch's draw rules'"
+	for _, c := range []struct {
+		name  string
+		mix   *v2CtfMix
+		entry func() *amendment.Entry
+	}{
+		{"drand alone under v3", nil, func() *amendment.Entry {
+			return amendment.NewCaptureTheFlagMixed(v2TestChainID, v2CtfTestNetuid, v2CtfTestNoID, 8, common.HexToAddress(v2CtfTestCarry), 1)
+		}},
+		{"mixed under v2", &v2CtfMix{capAlpha: 1}, func() *amendment.Entry { return v2CtfTestEntry(8, v2CtfTestCarry) }},
+	} {
+		s := newV2CtfScenarioWith(t, c.mix)
+		s.web.amendments = v2CtfTestAmendments(t, s.key, c.entry())
+		output, err := s.c.run(s.argv("--challenge", "--demand"))
+		if err == nil || !strings.Contains(output, notCanonical) || strings.Contains(output, "approve") || len(s.c.transactions()) != 0 {
+			t.Fatalf("%s: %v\n%s", c.name, err, output)
+		}
+	}
+
+	withheld := newV2CtfScenarioWith(t, &v2CtfMix{capAlpha: 1})
+	secret := ledger.RefOf(v2CtfTestDrawSecret)
+	delete(withheld.c.objects, secret)
+	output, err = withheld.c.run(withheld.argv())
+	if err == nil || strings.Contains(output, "approve") || !strings.Contains(output, secret.String()) {
+		t.Fatalf("withheld secret: %v\n%s", err, output)
 	}
 }
 

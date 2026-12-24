@@ -59,14 +59,22 @@ type providerRegistrationFixture struct {
 	refreshClients map[string]int
 	statuses       []int
 	status         int
-	malformed      bool
-	onCommit       func()
+	// the Retry-After of a 429 reply, when set
+	retryAfter string
+	malformed  bool
+	onCommit   func()
 	// the server rejects every network token renewal (401)
 	networkRefreshes int
 	// the api url the runner names this server by, when not its own url: a
 	// test that needs a dotted host maps it to the listener with its own
 	// dialer
 	apiUrl string
+	// the api runs a server from before provide intent (c5aff331d): it refuses
+	// a versioned request with any other field name at decoding, with the
+	// router's 400, before it binds or takes a status
+	olderApi bool
+	// every versioned request, in order, refused or not
+	bodies [][]byte
 }
 
 // Explicit private parents keep both positive and negative custody fixtures
@@ -274,6 +282,12 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 	var client string
 	if versioned {
 		self.posts++
+		self.bodies = append(self.bodies, bytes.Clone(body))
+		if self.olderApi && olderApiRefusesRegistrationBody(body) {
+			self.stateLock.Unlock()
+			http.Error(w, "Invalid request body.", http.StatusBadRequest)
+			return
+		}
 		key := request.ScopeSha256
 		original, exists := self.requests[key]
 		if exists && !bytes.Equal(original, body) {
@@ -297,7 +311,7 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 	if len(self.statuses) > 0 {
 		status, self.statuses = self.statuses[0], self.statuses[1:]
 	}
-	malformed, committed := self.malformed, self.onCommit
+	malformed, committed, retryAfter := self.malformed, self.onCommit, self.retryAfter
 	self.onCommit = nil
 	self.stateLock.Unlock()
 	if committed != nil {
@@ -309,6 +323,9 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 		return
 	}
 	if status != 0 {
+		if status == http.StatusTooManyRequests && retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
+		}
 		w.WriteHeader(status)
 		return
 	}
@@ -326,6 +343,9 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 
 // Both allocating commands parse explicit permission; ordinary starts keep it
 // false. The flag never supplies a validator identity or bypasses disk checks.
+// Without it, a device that isn't signed in allocates nothing; a signed-in
+// device that never registered registers by itself
+// (provider_self_registration_test.go).
 func TestProviderRegistrationCreationFlagIsExplicit(t *testing.T) {
 	for _, command := range []string{"provide", "auth-provide"} {
 		for _, mode := range []string{"none", "create", "adopt"} {
@@ -351,6 +371,9 @@ func TestProviderRegistrationCreationFlagIsExplicit(t *testing.T) {
 		}
 	}
 	fixture := newProviderRegistrationFixture(t)
+	if err := os.Remove(filepath.Join(fixture.dir, "jwt")); err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.run(t.Context(), false, providerRegistrationHooks{}); err == nil {
 		t.Fatal("provider startup created identity without explicit permission")
 	}

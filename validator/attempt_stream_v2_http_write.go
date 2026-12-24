@@ -310,9 +310,16 @@ const (
 
 // Asks the origin for the object's head: stored with its typed content and
 // exact length, absent, or no answer for heads. Anything else is absent, and
-// the object is sent again. The answer's advertisement is remembered.
+// the object is sent again. The answer's advertisement is remembered. The
+// head carries the upload's bearer and the validator's class token, as the
+// api answers it only to its monitor and admitted validators once its reads
+// close (owner decision 51, 2026-12-12); without them it is absent.
 func (self *HTTPAttemptStreamV2Writer) head(ctx context.Context, kind, contentHash string, size int) attemptObjectHead {
 	if ctx.Err() != nil {
+		return attemptObjectAbsent
+	}
+	credential := self.byJwt()
+	if credential == "" {
 		return attemptObjectAbsent
 	}
 	contentType := "application/x-ndjson"
@@ -321,10 +328,11 @@ func (self *HTTPAttemptStreamV2Writer) head(ctx context.Context, kind, contentHa
 	}
 	endpoint := self.endpoint
 	endpoint.RawQuery = url.Values{"kind": {kind}, "hash": {contentHash}}.Encode()
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, endpoint.String(), nil)
+	request, err := http.NewRequestWithContext(withValidatorAPICredentialRequired(ctx), http.MethodHead, endpoint.String(), nil)
 	if err != nil {
 		return attemptObjectAbsent
 	}
+	request.Header.Set("Authorization", "Bearer "+credential)
 	request.Header.Set("Accept", contentType)
 	request.Header.Set("Accept-Encoding", "identity")
 	response, err := doReleaseApiHttpRequest(self.client, request)

@@ -33,28 +33,30 @@ func releaseClientKeyBatchV2Queries(ctx context.Context, source releaseClientKey
 	if retained {
 		request.Nonce = observation.Request.Nonce
 	}
-	if err := request.Validate(); err != nil || observation.Request != request || observation.ClientID != request.ClientID || observation.Domain != source.domain || observation.Generation != uint64(len(response.History)) {
+	if err := request.Validate(); err != nil || observation.Request != request || observation.ClientID != request.ClientID || observation.Domain != source.domain || observation.Generation < uint64(len(response.History)) {
 		return nil, errors.Join(errors.New("client-key batch source differs from its independently owned request"), err)
 	}
 	queries := []stabi.ClientKeyAuthorityQuery{{Domain: source.domain, Boundary: request.DecisionBoundary}}
 	queryKVs := map[stabi.ClientKeyAuthorityQuery]bool{queries[0]: true}
-	var prior *protocol.ClientKeyRegistration
+	var prior *protocol.ClientKeyHistoryRegistration
 	for _, encoded := range response.History {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		envelope, err := protocol.DecodeClientKeyEvidence(encoded, source.domain, protocol.ClientKeyRegistrationEvidenceKind)
+		_, registration, err := protocol.DecodeClientKeyRegistrationEvidence(encoded, source.domain)
+		if err != nil || registration.Domain() != source.domain || registration.ClientID() != request.ClientID {
+			return nil, errors.Join(errors.New("client-key batch historical source identity differs"), err)
+		}
+		// generation one, or the v2 step whose v1 head is withheld
+		if prior == nil {
+			err = registration.StartsServedHistory()
+		} else {
+			err = registration.Follows(prior)
+		}
 		if err != nil {
 			return nil, err
 		}
-		registration, err := protocol.DecodeClientKeyRegistration(envelope.Payload)
-		if err != nil || registration.Domain != source.domain || registration.ClientID != request.ClientID {
-			return nil, errors.Join(errors.New("client-key batch historical source identity differs"), err)
-		}
-		if err := registration.Follows(prior); err != nil {
-			return nil, err
-		}
-		boundary := registration.EffectiveBoundary
+		boundary := registration.EffectiveBoundary()
 		if boundary.Block > request.DecisionBoundary.Block || boundary.Epoch > request.DecisionBoundary.Epoch || boundary.Block == request.DecisionBoundary.Block && boundary != request.DecisionBoundary {
 			return nil, errors.New("client-key batch historical source follows its decision")
 		}
@@ -65,6 +67,9 @@ func releaseClientKeyBatchV2Queries(ctx context.Context, source releaseClientKey
 		}
 		owned := registration
 		prior = &owned
+	}
+	if prior == nil || prior.Generation() != observation.Generation {
+		return nil, errors.New("client-key batch source head differs from its observed generation")
 	}
 	return queries, ctx.Err()
 }

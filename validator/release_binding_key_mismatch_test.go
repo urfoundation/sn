@@ -130,8 +130,8 @@ func releaseKeyMismatchTestRetainedRows(t *testing.T, fixture *releaseHeadV2Test
 			if err != nil {
 				t.Fatal(err)
 			}
-			if registration.Present {
-				row.LocalClientKey = releaseHex32(registration.PublicKey)
+			if registration.Present() {
+				row.LocalClientKey = releaseHex32(registration.PublicKey())
 			}
 			row.ClientKeyObservationHash = ReleaseMeasurementContentHash(encoded)
 		}
@@ -537,7 +537,7 @@ func newReleaseKeyMismatchHistoricalTestFixture(t *testing.T) *releaseKeyMismatc
 	}
 	for index, clientId := range []connect.Id{victimId, matchedId} {
 		row := &artifact.Bindings[positions[clientId]]
-		row.LocalClientKey, row.ClientKeyObservationHash = releaseHex32(captures[index].registration.PublicKey), captures[index].contentHash
+		row.LocalClientKey, row.ClientKeyObservationHash = releaseHex32(captures[index].registration.PublicKey()), captures[index].contentHash
 	}
 	if artifact.Bindings[positions[victimId]].LocalClientKey == artifact.Bindings[positions[victimId]].ClientKey {
 		t.Fatal("the foreign binding unexpectedly carries the measured client's key")

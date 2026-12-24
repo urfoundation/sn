@@ -42,11 +42,114 @@ type nativeReader interface {
 	close()
 }
 
+// A read an endpoint cannot answer because it does not hold the block or its
+// state: its chain does not reach that height yet, or Substrate answered
+// UnknownBlock (no header for the hash, or its state discarded by pruning).
+var errBlockNotHeld = errors.New("block not held")
+
 // Keys per state_getKeysPaged page and per state_queryStorageAt batch.
 const (
 	nativeKeysPage    = 512
 	nativeValuesBatch = 64
 )
+
+// A failed RPC call. Substrate reports a block it does not hold as
+// sp_blockchain's UnknownBlock ("UnknownBlock: Header was not found in the
+// database: 0x…", "UnknownBlock: State already discarded for 0x…").
+func nativeCallErr(endpoint string, method string, err error) error {
+	if strings.Contains(err.Error(), "UnknownBlock") {
+		return fmt.Errorf("%s %s: %w: %w", endpoint, method, errBlockNotHeld, err)
+	}
+	return fmt.Errorf("%s %s: %w", endpoint, method, err)
+}
+
+// A --substrate endpoint, dialed on first use and dialed again after a dial or
+// a read fails for any reason but a block it does not hold. An endpoint that is
+// down when the oracle starts or redials neither stops it nor stays unused
+// once it answers again.
+type lazyNative struct {
+	dial   func(ctx context.Context) (nativeReader, error)
+	reader nativeReader
+}
+
+func (self *lazyNative) get(ctx context.Context) (nativeReader, error) {
+	if self.reader == nil {
+		reader, err := self.dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		self.reader = reader
+	}
+	return self.reader, nil
+}
+
+func (self *lazyNative) result(err error) error {
+	if err != nil && !errors.Is(err, errBlockNotHeld) {
+		self.close()
+	}
+	return err
+}
+
+func (self *lazyNative) finalizedHead(ctx context.Context) (nativeHead, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return nativeHead{}, err
+	}
+	head, err := reader.finalizedHead(ctx)
+	return head, self.result(err)
+}
+
+func (self *lazyNative) commitments(ctx context.Context, netuid uint16, blockHash [32]byte) ([]rawCommitment, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := reader.commitments(ctx, netuid, blockHash)
+	return entries, self.result(err)
+}
+
+func (self *lazyNative) commitment(ctx context.Context, netuid uint16, hotkey [32]byte, blockHash [32]byte) ([]byte, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := reader.commitment(ctx, netuid, hotkey, blockHash)
+	return raw, self.result(err)
+}
+
+func (self *lazyNative) lastCommitment(ctx context.Context, netuid uint16, hotkey [32]byte, blockHash [32]byte) ([]byte, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := reader.lastCommitment(ctx, netuid, hotkey, blockHash)
+	return raw, self.result(err)
+}
+
+func (self *lazyNative) blockHash(ctx context.Context, number uint64) ([32]byte, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	hash, err := reader.blockHash(ctx, number)
+	return hash, self.result(err)
+}
+
+func (self *lazyNative) headerNumber(ctx context.Context, blockHash [32]byte) (uint64, error) {
+	reader, err := self.get(ctx)
+	if err != nil {
+		return 0, err
+	}
+	number, err := reader.headerNumber(ctx, blockHash)
+	return number, self.result(err)
+}
+
+func (self *lazyNative) close() {
+	if self.reader != nil {
+		self.reader.close()
+		self.reader = nil
+	}
+}
 
 // The crv4-backed reader.
 type substrateReader struct {
@@ -70,7 +173,7 @@ func (self *substrateReader) close() {
 
 func (self *substrateReader) call(ctx context.Context, result any, method string, args ...any) error {
 	if err := self.chain.API.Client.CallContext(ctx, result, method, args...); err != nil {
-		return fmt.Errorf("%s %s: %w", self.endpoint, method, err)
+		return nativeCallErr(self.endpoint, method, err)
 	}
 	return nil
 }
@@ -101,7 +204,7 @@ func (self *substrateReader) blockHash(ctx context.Context, number uint64) ([32]
 		return [32]byte{}, err
 	}
 	if encoded == nil {
-		return [32]byte{}, fmt.Errorf("%s has no block %d", self.endpoint, number)
+		return [32]byte{}, fmt.Errorf("%s has no block %d: %w", self.endpoint, number, errBlockNotHeld)
 	}
 	hash, err := types.NewHashFromHexString(*encoded)
 	if err != nil {

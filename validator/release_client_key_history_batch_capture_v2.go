@@ -18,7 +18,7 @@ import (
 
 // Each response keeps its independent registration and full capture identity.
 type releaseClientKeyBatchV2Capture struct {
-	registration protocol.ClientKeyRegistration
+	registration protocol.ClientKeyHistoryRegistration
 	contentHash  string
 }
 

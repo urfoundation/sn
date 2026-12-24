@@ -316,7 +316,7 @@ func TestProductionBootstrapCommittedCapturesAndReplaysBothOrigins(t *testing.T)
 			t.Error(err)
 		}
 	}()
-	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot)
+	options, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestProductionBootstrapCommittedRejectsFutureCutBeforeFetch(t *testing.T) {
 		}
 	}()
 	observed.Native.Epoch = 0
-	if _, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot); err == nil || reads[0].Load() != 0 || reads[1].Load() != 0 {
+	if _, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, ""); err == nil || reads[0].Load() != 0 || reads[1].Load() != 0 {
 		t.Fatal("future native cut reached origins", err)
 	}
 }
@@ -446,7 +446,7 @@ func TestProductionBootstrapCommittedRejectsReplicaSubstitution(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, captureErr := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot)
+		_, captureErr := captureProductionBootstrapCommitted(t.Context(), f.options.Config, observed, history, f.options.ScratchRoot, "")
 		if err := history.close(); err != nil {
 			t.Fatal(err)
 		}
@@ -466,7 +466,7 @@ func TestProductionBootstrapCommittedPublicScopeBeforeState(t *testing.T) {
 	}
 	scratch := productionBootstrapCommittedTestDirectory(t)
 	for _, uid := range []uint32{0, 65534} {
-		if got, err := ObserveProductionBootstrapCommittedPrefix(t.Context(), f.path, raw, ProductionBootstrapObservation{}, ProductionBootstrapPrefixObservation{}, nil, uid, scratch); err == nil || got != nil {
+		if got, err := ObserveProductionBootstrapCommittedPrefix(t.Context(), f.path, raw, ProductionBootstrapObservation{}, ProductionBootstrapPrefixObservation{}, nil, uid, scratch, ""); err == nil || got != nil {
 			t.Fatal("unscoped production observation admitted", uid)
 		}
 	}
@@ -478,5 +478,36 @@ func TestProductionBootstrapCommittedPublicScopeBeforeState(t *testing.T) {
 	entries, err := os.ReadDir(scratch)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("scope refusal created replay scratch", err)
+	}
+}
+
+// A role whose activation is 8 or more settlement epochs back may have lost
+// the attempt objects its full replay needs, so it is refused before any
+// origin is read, never admitted on a shorter replay (owner decision 58,
+// 2026-12-12: "Young roles only"). One epoch less is still read.
+func TestProductionBootstrapCommittedRefusesRolesPastTheRetention(t *testing.T) {
+	f, observed, _, reads := productionBootstrapCommittedTestFixture(t)
+	history, err := readReleaseEvidenceV2HistoryFilesForUid(t.Context(), f.options.Config.StateDir, f.options.Config.EvidenceV2.Bounds, uint32(os.Geteuid()), 8192, true, releaseMeasurementInputV2ReadHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := history.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	activation := f.startup.inputs[0].Context.InitialCut.Boundary.SettlementEpoch
+	for _, input := range f.startup.inputs {
+		activation = min(activation, input.Context.InitialCut.Boundary.SettlementEpoch)
+	}
+	old := observed
+	old.SettlementEpoch = activation + attemptObjectRetentionEpochs
+	if _, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, old, history, f.options.ScratchRoot, ""); !errors.Is(err, ErrProductionBootstrapCommittedPastRetention) || reads[0].Load() != 0 || reads[1].Load() != 0 {
+		t.Fatal("a role past the retention was read or admitted", err)
+	}
+	young := observed
+	young.SettlementEpoch = activation + attemptObjectRetentionEpochs - 1
+	if _, err := captureProductionBootstrapCommitted(t.Context(), f.options.Config, young, history, f.options.ScratchRoot, ""); errors.Is(err, ErrProductionBootstrapCommittedPastRetention) {
+		t.Fatal("a role within the retention was refused", err)
 	}
 }

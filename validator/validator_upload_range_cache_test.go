@@ -118,7 +118,8 @@ func TestValidatorUploadDiscoverySteadyStateReadsOnlyTheOpenRange(t *testing.T) 
 
 // A hotkey that gains a permit is read in every closed range once, alone in
 // the OR-list, and its activation there is found and admitted. The hotkeys
-// already read are not asked for again.
+// already read are not asked for again. Here the backfill starts at once and
+// its six ranges fit one refresh's budget.
 func TestValidatorUploadDiscoveryBackfillsANewlyPermittedHotkey(t *testing.T) {
 	t.Parallel()
 	fixture := newValidatorUploadAuthorityTestFixture(t)
@@ -129,6 +130,10 @@ func TestValidatorUploadDiscoveryBackfillsANewlyPermittedHotkey(t *testing.T) {
 	subnetOwner := common.Hash(fixture.subnetOwnerHotkey)
 	fixture.currentPermit = false
 	owner := validatorUploadRangeCacheTestOwner(t, fixture)
+	owner.backfillJitter = func() time.Duration { return 0 }
+	if len(validatorUploadRangeCacheTestClosed) > owner.discovery.BackfillRangesPerRefresh {
+		t.Fatal("prerequisite: the backfill fits one refresh")
+	}
 	for _, query := range validatorUploadRangeCacheTestRefresh(t, fixture, owner) {
 		if !slices.Equal(query.hotkeys, []common.Hash{subnetOwner}) {
 			t.Fatalf("prerequisite: the census is the subnet owner alone: %v", query.hotkeys)
@@ -235,7 +240,7 @@ func TestValidatorUploadDiscoveryColdScanReadsTwoAtATime(t *testing.T) {
 			}
 		}
 		deadline := time.Now().Add(2 * time.Second)
-		for inFlight.Load() < validatorUploadColdScanParallelism && started.Load() < int64(len(validatorUploadRangeCacheTestClosed)) && time.Now().Before(deadline) {
+		for inFlight.Load() < int64(owner.discovery.ColdScanParallelism) && started.Load() < int64(len(validatorUploadRangeCacheTestClosed)) && time.Now().Before(deadline) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -245,8 +250,8 @@ func TestValidatorUploadDiscoveryColdScanReadsTwoAtATime(t *testing.T) {
 		return nil
 	}
 	validatorUploadRangeCacheTestRefresh(t, fixture, owner)
-	if peak.Load() != validatorUploadColdScanParallelism {
-		t.Fatalf("the cold scan peaked at %d concurrent reads, not %d", peak.Load(), validatorUploadColdScanParallelism)
+	if peak.Load() != int64(owner.discovery.ColdScanParallelism) {
+		t.Fatalf("the cold scan peaked at %d concurrent reads, not %d", peak.Load(), owner.discovery.ColdScanParallelism)
 	}
 	peak.Store(0)
 	validatorUploadRangeCacheTestRefresh(t, fixture, owner)
@@ -346,7 +351,7 @@ func TestValidatorUploadDiscoveryPastTheBudgetReadsAgain(t *testing.T) {
 	t.Parallel()
 	fixture := newValidatorUploadAuthorityTestFixture(t)
 	owner := validatorUploadRangeCacheTestOwner(t, fixture)
-	owner.closedRangeRowBudget = 0
+	owner.discovery.KeptRows = 0
 	for _, want := range [][][2]uint64{
 		append(slices.Clone(validatorUploadRangeCacheTestClosed), [2]uint64{1181, 1200}),
 		{{1001, 1030}, {1181, 1200}},
@@ -498,7 +503,7 @@ func TestValidatorUploadDiscoveryKeepsPartialProgress(t *testing.T) {
 func TestValidatorUploadDiscoveryJittersOnlyLargeColdScans(t *testing.T) {
 	t.Parallel()
 	for range 1000 {
-		if delay := validatorUploadColdScanJitter(); delay < 0 || delay >= 20*time.Second {
+		if delay := validatorUploadRandomDelay(defaultValidatorUploadDiscoverySettings().MaximumColdScanJitter); delay < 0 || delay >= 20*time.Second {
 			t.Fatalf("cold scan delay %s is outside [0, 20s)", delay)
 		}
 	}

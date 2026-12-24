@@ -272,7 +272,7 @@ func TestReleaseClientKeyAuthorityV2SharesExactBoundaryWithIndependentSignatures
 			t.Fatal(err)
 		}
 		registration, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.domain, request, false)
-		if err != nil || registration.ClientID != request.ClientID || registration.PublicKey != ([32]byte{0x31}) {
+		if err != nil || registration.ClientID() != request.ClientID || registration.PublicKey() != ([32]byte{0x31}) {
 			t.Fatalf("real signed client response was not independently authenticated: %v", err)
 		}
 	}
@@ -320,7 +320,7 @@ func TestReleaseClientKeyAuthorityV2CacheHitDoesNotAuthenticateForgedClient(t *t
 		t.Fatal(err)
 	}
 	got, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, changed, releaseClientKeyHistoryTestResponseBytes, fixture.domain, fixture.request, false)
-	if err == nil || got != (protocol.ClientKeyRegistration{}) || bytes.Equal(changed, encoded) || fixture.rpc.counts()["eth_call"] != 12 {
+	if err == nil || got != (protocol.ClientKeyHistoryRegistration{}) || bytes.Equal(changed, encoded) || fixture.rpc.counts()["eth_call"] != 12 {
 		t.Fatalf("cached root authenticated changed signed bytes: %v", err)
 	}
 	if err := owner.finish(nil); err != nil {
@@ -391,7 +391,7 @@ func TestReleaseClientKeyAuthorityV2RejectsChangedDomainDecisionAndTransport(t *
 	} {
 		request := fixture.request
 		mutate(&request)
-		if got, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.domain, request, false); err == nil || got != (protocol.ClientKeyRegistration{}) {
+		if got, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.domain, request, false); err == nil || got != (protocol.ClientKeyHistoryRegistration{}) {
 			t.Fatalf("changed native decision acquired authority: %v", err)
 		}
 	}
@@ -660,7 +660,7 @@ func TestReleaseClientKeyAuthorityV2UsesOneResponseAndEntryControlBudget(t *test
 	encoded := releaseClientKeyTestResponse(t, fixture.cfg.DeploymentID, fixture.domain, fixture.request, [][32]byte{{0x31}})
 	remaining := uint64(8*len(encoded) - 1)
 	owner.budget.limit = owner.budget.used + remaining
-	if got, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.domain, fixture.request, false); err == nil || got != (protocol.ClientKeyRegistration{}) {
+	if got, err := verifyReleaseClientKeyCaptureV2(ctx, fixture.chain, encoded, releaseClientKeyHistoryTestResponseBytes, fixture.domain, fixture.request, false); err == nil || got != (protocol.ClientKeyHistoryRegistration{}) {
 		t.Fatalf("response exceeded its remaining shared control allowance: %v", err)
 	}
 	if len(fixture.rpc.counts()) != 0 {
@@ -739,7 +739,7 @@ func TestReleaseClientKeyAuthorityV2RetainedRecoveryReusesOnlyExactCapturedBytes
 		request := fixture.request
 		request.ClientID[1] = index
 		registration, hash, size, err := captureReleaseClientKeyV2(ctx, fixture.chain, reader, fixture.cfg.StateDir, fixture.domain, request, releaseClientKeyHistoryTestResponseBytes, 4*1024*1024)
-		if err != nil || registration.ClientID != request.ClientID || hash == "" || size == 0 {
+		if err != nil || registration.ClientID() != request.ClientID || hash == "" || size == 0 {
 			t.Fatalf("actual private capture failed: hash=%q size=%d error=%v", hash, size, err)
 		}
 		requests, hashes = append(requests, request), append(hashes, hash)
@@ -752,7 +752,7 @@ func TestReleaseClientKeyAuthorityV2RetainedRecoveryReusesOnlyExactCapturedBytes
 	t.Cleanup(func() { _ = custody.close() })
 	for index, request := range requests {
 		registration, err := readRetainedReleaseClientKeyV2(recoveryCtx, fixture.chain, custody, fixture.cfg.StateDir, fixture.domain, request, hashes[index], releaseClientKeyHistoryTestResponseBytes)
-		if err != nil || registration.ClientID != request.ClientID || registration.PublicKey != ([32]byte{0x31}) {
+		if err != nil || registration.ClientID() != request.ClientID || registration.PublicKey() != ([32]byte{0x31}) {
 			t.Fatalf("actual retained recovery failed: %v", err)
 		}
 	}

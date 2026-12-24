@@ -4836,6 +4836,9 @@ func RenderRuntimeConfigs(cfg *ResolvedConfig, stateDir string, roles *RoleSecre
 		if err := renderOperatorProviderEgressProbeIsolation(root); err != nil {
 			return err
 		}
+		if err := renderOperatorEvidenceSecret(cfg, i, root); err != nil {
+			return err
+		}
 		if err := renderOperatorConnectTLS(cfg, stateDir, i); err != nil {
 			return err
 		}
@@ -4883,10 +4886,12 @@ func RenderRuntimeConfigs(cfg *ResolvedConfig, stateDir string, roles *RoleSecre
 	return writeRuntimeConfigManifest(cfg, stateDir)
 }
 
-// Disable the production provider-probe fleet and remove its ingest
+// Disable the production provider-probe fleet and remove its copied ingest
 // credential. Sim-testnet exercises provider traffic through its own bounded
 // miner/validator scenarios; a background prober would be uncontrolled
 // external load and must remain inert even if the source local vault changes.
+// The simulator's own evidence secret takes the credential's place
+// (renderOperatorEvidenceSecret).
 func renderOperatorProviderEgressProbeIsolation(operatorRoot string) error {
 	secretPath := filepath.Join(operatorRoot, "vault", "provider_egress.yml")
 	if info, err := os.Lstat(secretPath); err == nil {

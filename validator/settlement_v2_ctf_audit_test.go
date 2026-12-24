@@ -514,6 +514,20 @@ func TestSettlementV2CtfChainReadsTheAuditFacts(t *testing.T) {
 	if six.Census == nil || six.Census.Hash != census || six.Census.Block != block || six.Census.Time != settlementV2CtfTestTime || six.Pulse == nil || six.Pulse.Round != 1000 || six.Recycled.Uint64() != 11 {
 		t.Fatalf("epoch 6: %+v", six)
 	}
+	// A version 2 entry draws by drand alone with no award cap; each epoch
+	// takes the rules of its own entry, so a version 3 entry from epoch 6
+	// mixes epoch 6's draw and caps its awards (CAPTURETHEFLAG-DRAW-MIX.md).
+	if five.Rules != (ctf.Rules{}) || six.Rules != (ctf.Rules{}) {
+		t.Fatalf("version 2 rules: %+v %+v", five.Rules, six.Rules)
+	}
+	reader.amendments = &releaseAmendments{file: file(amendment.NewCaptureTheFlag(chainID, netuid, 1, 5, carry), amendment.NewCaptureTheFlagMixed(chainID, netuid, 1, 6, carry, 5))}
+	if in, err = reader.ctfInput(t.Context(), state, 1); err != nil {
+		t.Fatal(err)
+	}
+	if five, six := in.Epochs[5].Rules, in.Epochs[6].Rules; five != (ctf.Rules{}) || !six.Mixed || six.AwardCap.Uint64() != 5_000_000_000 {
+		t.Fatalf("per-epoch rules: epoch 5 %+v, epoch 6 %+v", five, six)
+	}
+	reader.amendments = &releaseAmendments{file: file(amendment.NewCaptureTheFlag(chainID, netuid, 1, 6, carry))}
 	for name, test := range map[string]struct {
 		change func()
 		want   string

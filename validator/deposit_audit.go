@@ -33,6 +33,11 @@ const (
 	// state alone (no payout artifact is fetched) in every epoch, including the
 	// bootstrap epoch, whatever the operator voluntarily deposited.
 	DepositAuditZeroPrice = "zero_price"
+	// DepositAuditCapSafeHarbor is a compliant deposit of exactly the epoch cap
+	// whose source epoch's root missed its window, under the cap safe harbor
+	// (settlement amendment version 5, cap_safe_harbor.go): the pool's weight
+	// comes from the last verified usage.
+	DepositAuditCapSafeHarbor = "cap_safe_harbor"
 
 	DepositDispositionZeroPrice = "zero_price_no_deposit_required"
 )
@@ -77,6 +82,18 @@ type DepositAudit struct {
 	// component (WHITEPAPER.md §8.6.4), else usage.EvidenceKind. An audit of a
 	// payout artifact omits it, so its bytes stay as they were.
 	UsageEvidence string `json:"usage_evidence,omitempty"`
+	// CapSafeHarbor and CapSafeHarborSignature are the signed cap safe harbor entry
+	// (settlement amendment version 5) the audit applied, its line and the pinned
+	// signer's signature, set only on the audit of a source epoch whose root missed
+	// its window while the entry was in force. Every other audit omits them, so its
+	// bytes stay as they were.
+	CapSafeHarbor          string `json:"cap_safe_harbor,omitempty"`
+	CapSafeHarborSignature string `json:"cap_safe_harbor_signature,omitempty"`
+	// UsageSourceEpoch is, under the cap safe harbor, the epoch whose usage statement
+	// the audit read for the pool's weight: the latest before SourceEpoch whose root
+	// was committed in its own window. The statement, commit and boundary fields are
+	// then that epoch's. It means nothing without CapSafeHarbor.
+	UsageSourceEpoch uint64 `json:"usage_source_epoch,omitempty"`
 }
 
 // DepositArtifactExpectation pins every artifact field that does not come from

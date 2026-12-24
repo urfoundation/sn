@@ -55,6 +55,9 @@ type validatorActivationStore struct {
 	directoryInfo os.FileInfo
 	poisoned      error
 	syncDirectory func(*os.File) error
+	// admit-committed's operator secret for its attempt reads (never
+	// persisted; owner decision 58)
+	operatorSecret string
 }
 
 func (self validatorActivationRecord) validate(approval validatorActivationApproval, publicKey string) error {

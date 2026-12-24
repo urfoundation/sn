@@ -153,6 +153,7 @@ func newEconomicFundingEntitlementFixture(t *testing.T) (*economicConservationAr
 // exact. The owned capture/replay executables still reproduce the full result.
 func economicFundingIncomeJob(t *testing.T) historicalReplayJob {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv("URNETWORK_NATIVE_VAULT_CAPTURE_SEQUENCE_FIXTURE_DIR")
 	if directory == "" {
 		t.Fatal("income funding requires the actual original sequence export")

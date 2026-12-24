@@ -18,10 +18,13 @@ import (
 
 const (
 	ClientKeyRegistrationEvidenceKind = "client-key-registration-v1"
-	ClientKeyObservationEvidenceKind  = "client-key-observation-v1"
-	MaxClientKeyEvidenceBytes         = 16 * 1024
-	MaxClientKeyHistoryRegistrations  = 1024
-	MaxClientKeyHistoryResponseBytes  = 8 * 1024 * 1024
+	// The wrapper kind of a v2 registration (registration v2, owner decision
+	// 52): a v1 reader refuses it by kind before reading its payload.
+	ClientKeyRegistrationV2EvidenceKind = "client-key-registration-v2"
+	ClientKeyObservationEvidenceKind    = "client-key-observation-v1"
+	MaxClientKeyEvidenceBytes           = 16 * 1024
+	MaxClientKeyHistoryRegistrations    = 1024
+	MaxClientKeyHistoryResponseBytes    = 8 * 1024 * 1024
 )
 
 // This is the exact server/startifact evidence wire, including optional run ID.
@@ -48,7 +51,7 @@ func DecodeClientKeyEvidence(encoded []byte, domain ClientKeyHistoryDomain, kind
 	if err := domain.Validate(); err != nil {
 		return envelope, err
 	}
-	if len(encoded) == 0 || len(encoded) > MaxClientKeyEvidenceBytes || kind != ClientKeyRegistrationEvidenceKind && kind != ClientKeyObservationEvidenceKind {
+	if len(encoded) == 0 || len(encoded) > MaxClientKeyEvidenceBytes || kind != ClientKeyRegistrationEvidenceKind && kind != ClientKeyRegistrationV2EvidenceKind && kind != ClientKeyObservationEvidenceKind {
 		return envelope, errors.New("client-key evidence kind or fixed byte allowance is invalid")
 	}
 	if err := decodeCanonicalClientKeyJSON(encoded, &envelope); err != nil {
@@ -72,6 +75,44 @@ func DecodeClientKeyEvidence(encoded []byte, domain ClientKeyHistoryDomain, kind
 		return ClientKeyEvidenceEnvelope{}, err
 	}
 	return envelope, nil
+}
+
+// One registration wrapper of a served history, of either schema: the
+// wrapper's kind names its payload's schema, and a payload of the other
+// schema is refused. The registration's own domain is checked by the caller.
+func DecodeClientKeyRegistrationEvidence(encoded []byte, domain ClientKeyHistoryDomain) (ClientKeyEvidenceEnvelope, ClientKeyHistoryRegistration, error) {
+	if len(encoded) == 0 || len(encoded) > MaxClientKeyEvidenceBytes {
+		return ClientKeyEvidenceEnvelope{}, ClientKeyHistoryRegistration{}, errors.New("client-key evidence kind or fixed byte allowance is invalid")
+	}
+	var named struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(encoded)).Decode(&named); err != nil {
+		return ClientKeyEvidenceEnvelope{}, ClientKeyHistoryRegistration{}, err
+	}
+	if named.Kind != ClientKeyRegistrationEvidenceKind && named.Kind != ClientKeyRegistrationV2EvidenceKind {
+		return ClientKeyEvidenceEnvelope{}, ClientKeyHistoryRegistration{}, errors.New("client-key evidence is not a registration")
+	}
+	envelope, err := DecodeClientKeyEvidence(encoded, domain, named.Kind)
+	if err != nil {
+		return ClientKeyEvidenceEnvelope{}, ClientKeyHistoryRegistration{}, err
+	}
+	var registration ClientKeyHistoryRegistration
+	if named.Kind == ClientKeyRegistrationV2EvidenceKind {
+		var v2 ClientKeyRegistrationV2
+		if v2, err = DecodeClientKeyRegistrationV2(envelope.Payload); err == nil {
+			registration = v2.AsHistory()
+		}
+	} else {
+		var v1 ClientKeyRegistration
+		if v1, err = DecodeClientKeyRegistration(envelope.Payload); err == nil {
+			registration = v1.AsHistory()
+		}
+	}
+	if err != nil {
+		return ClientKeyEvidenceEnvelope{}, ClientKeyHistoryRegistration{}, err
+	}
+	return envelope, registration, nil
 }
 
 // Authenticated capture owns every complete wrapper; no history listing or

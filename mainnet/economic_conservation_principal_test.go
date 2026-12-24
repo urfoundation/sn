@@ -44,6 +44,7 @@ func newEconomicConservationPrincipalFixtureWithSequence(t *testing.T, name stri
 // before constructing the real native job. No admitted header is remapped.
 func economicConservationPrincipalFixtureWithSource(t *testing.T, f *economicConservationFixture, name string, parentMapping bool, change func(*historicalReplayJob), next func(historicalReplayJob, *monitorEvmFixture) []historicalReplayJob, configureVault ...func(*monitorEvmFixture)) (*economicConservationArchiveFixture, *nativeProducerPublicFixture) {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv("URNETWORK_NATIVE_PRINCIPAL_FIXTURE_DIR")
 	if strings.HasPrefix(name, "effects-") {
 		directory = os.Getenv("URNETWORK_NATIVE_PRINCIPAL_EFFECTS_FIXTURE_DIR")

@@ -126,7 +126,7 @@ func awaitProductionStartupStage(ctx context.Context, cfg *ReleaseConfig, progre
 			return errors.Join(err, ctx.Err())
 		}
 		progress.observeSteering(0, false, "read_wait", false)
-		code := map[string]string{"EVM identity": "startup_evm_identity_unavailable", "native identity": "startup_native_identity_unavailable", "activation history": "startup_activation_history_unavailable", "server-key history": "startup_server_key_history_unavailable", "disk and intent history": "startup_disk_intent_history_unavailable", "native retained owner": "startup_native_owner_unavailable"}[stage]
+		code := map[string]string{"EVM identity": "startup_evm_identity_unavailable", "native identity": "startup_native_identity_unavailable", "activation history": "startup_activation_history_unavailable", "server-key history": "startup_server_key_history_unavailable", "API sign-in": "startup_api_sign_in_unavailable", "disk and intent history": "startup_disk_intent_history_unavailable", "native retained owner": "startup_native_owner_unavailable"}[stage]
 		if code == "" {
 			code = "startup_unavailable"
 		}

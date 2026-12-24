@@ -45,6 +45,10 @@ type releaseDecisionChainV2Query struct {
 	// ctf resolves the active operators' CTF pools: for a decision that weights
 	// capture the flag. Without it none is read, as before capture the flag.
 	ctf bool
+	// capSafeHarbor is the operators whose audits apply the cap safe harbor, for whom
+	// a missed source root's last verified usage is looked for. Nil looks for none,
+	// as before the safe harbor.
+	capSafeHarbor map[uint64]bool
 }
 
 // Uint256 values retain exact owned integers; no float or candidate audit is
@@ -66,6 +70,11 @@ type releaseDecisionChainV2Operator struct {
 	// The last block the source epoch's commit window admits, from the source
 	// epoch's own policy as STSettlement2 applies it.
 	usageDeadline uint64
+	// Under the cap safe harbor, for a source epoch whose root missed its closed
+	// window: whether its last verified usage was looked for, and the epoch found,
+	// nil for none.
+	harborRead   bool
+	harborSource *capSafeHarborSourceV2
 }
 
 // LocalClientKey stays zero until a separate real key observation is owned.

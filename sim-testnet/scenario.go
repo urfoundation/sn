@@ -1209,9 +1209,20 @@ func (p *liveScenarioProbe) get(ctx context.Context, url string, limit int64) ([
 // Request owners may copy a client to select one bounded timeout. Redirect,
 // body capacity, Close and status handling stay common to ordinary reads.
 func getScenarioProbeWithClient(ctx context.Context, client *http.Client, url string, limit int64) ([]byte, int, error) {
+	return getScenarioProbeWithClientHeader(ctx, client, url, nil, limit)
+}
+
+// getScenarioProbeWithClient with header's values added to the request, as an
+// operator's evidence secret (operatorEvidenceHeader).
+func getScenarioProbeWithClientHeader(ctx context.Context, client *http.Client, url string, header http.Header, limit int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, err
+	}
+	for key, values := range header {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
 	}
 	if client == nil {
 		client = http.DefaultClient

@@ -40,6 +40,10 @@ Owner, in order:
    - The canonical copy is `sn/operators.yml`.
    - ur.xyz publishes it at `https://ur.xyz/operators.yml`, synced into the site the way `price.yml` is.
    - Clients keep the last good copy on disk and use it while ur.xyz is unreachable.
+   - **Signed (added 2026-12-09).** Clients send an operator's credentials to the endpoints the list names, so whoever
+     could change ur.xyz could otherwise collect them. The list is signed with the price sheet's key and scheme, every
+     endpoint must be its operator's domain or a name under it, clients pin each operator's endpoints at first use, and
+     hotkey sign-in challenges name the operator (sections 2, 3 and 8).
 3. **Credentials per operator, two paths.**
    - **Old path, the default:** the operator's own auth (auth code, or user and password) gives a network JWT. The
      mining key then registers through `POST /network/auth-client`, as today. No chain transaction.
@@ -96,24 +100,58 @@ operators:
     connect_url: wss://connect.bringyour.com
 ```
 
+A signed list ends with two comment lines, which readers from before signed lists skip, so one file serves both:
+
+```yaml
+# serial: 1
+# signature: 0x…
+```
+
+The signature is the price sheet's scheme (`demand/pricesheet`): an EIP-191 personal signature by the pinned key
+`0x16C372dbBb24cd8473345ab13971E40814C8658F` over one line naming everything the list binds, which the Ledger shows in
+full:
+
+```text
+UR operator list v1: chain 964, sn 25, serial 1, operator bringyour.com api https://api.bringyour.com connect wss://connect.bringyour.com
+```
+
+Each operator adds `, operator <domain> api <api_url> connect <connect_url>`, in list order. The serial orders lists: a
+client holding a signed list refuses one with a lower serial, or the same serial with other operators, so an old list
+cannot be served again to move an operator back.
+
 Package `github.com/urfoundation/sn/operatorlist` is implemented and tested:
 - **Parse:** `Parse(raw) (List, error)` is strict:
   - at most 64 KiB, one YAML document, known fields only, the exact schema;
   - 1–256 operators;
   - lowercase DNS domains;
   - https/wss URLs, with http/ws allowed only for literal loopback hosts;
-  - no credentials, query or fragment, and a canonical path;
+  - no credentials, query or fragment, and a canonical path; no space, comma or unprintable character;
+  - each endpoint's host is the operator's domain or a name under it (a literal loopback host is exempt);
   - domains and both endpoints unique.
+- **Signature:** `ParseSigned(raw) (List, *Signature, error)` reads the trailer (nil when unsigned) and refuses a
+  half-written or misplaced one; `List.Message(chain, netuid, serial)` is the line; `List.Verify(signature, chain, netuid,
+  signer)` checks it; `WithSignature(raw, signature)` writes the trailer in place of any earlier one.
 - **Lookup:** `List.Operator(domain)`.
-- **Refresh:** `NewRefresher(ctx, RefreshSettings{Url, Interval, CachePath, FetchTimeout, Client})` behaves as follows.
+- **Refresh:** `NewRefresher(ctx, RefreshSettings{Url, Interval, CachePath, FetchTimeout, Client, Signer, Log})` behaves
+  as follows.
   - Interval is at least 1 minute, with ±10% jitter.
-  - It loads the cache first, fetches immediately, and publishes a new immutable `*Snapshot{List, Sha256, FetchedAt, Cached}`
-    only when the fetched bytes change.
+  - It loads the cache first, fetches immediately, and publishes a new immutable
+    `*Snapshot{List, Sha256, FetchedAt, Cached, Signed, Serial}` only when the list changes.
+  - It takes a fetched list only when it verifies under `Signer` (the pinned key when zero) and is not older than the list
+    held. An unsigned, foreign-signed, edited, malformed or older list is refused (`*RefusedError`): the last good list
+    stays in use and in the cache, and `Log` is told once until the refusal changes.
+  - An unsigned cache is one written before lists were signed. It stays in use, `Signed: false`, until the first signed
+    list arrives; no unsigned list is ever taken from the network or written to the cache. A cache signed by another key
+    is not used.
   - It writes the cache atomically, with mode 0600 and fsync, before publishing.
   - On failure it keeps the last good list and backs off from 30s, capped at the interval.
   - Methods: `Snapshot() (*Snapshot, chan struct{})` (the channel closes at the next change), `Wait(ctx)`, `LastError()`,
     `Close()`.
-- **One-shot:** `Load(ctx, settings)` fetches once and falls back to the cache.
+- **One-shot:** `Load(ctx, settings)` fetches once and falls back to the cache, with the same checks.
+- **Pins:** `CheckPin(base, operator, signed)` keeps the endpoints a client first used for an operator in
+  `<base>/operators/<domain>/operator-endpoints.json`. A signed list moves them and says from where; an unsigned list (the
+  cache above) cannot, `ErrEndpointsMoved`, and the client sends that operator no credentials. `CheckPinIn(directory, …)`
+  is the same for another directory layout.
 - **Defaults:** `DefaultUrl` is `https://ur.xyz/operators.yml`.
 - **State:** `DomainStateDir(base, domain) = <base>/operators/<domain>`.
 
@@ -127,9 +165,17 @@ Package `github.com/urfoundation/sn/hotkeyauth` is implemented and tested:
 - It logs in with the hotkey as a TAO wallet, or creates the hotkey's network on the first sign-in.
 - The network name is `NetworkName(hotkey)` = `tao-` plus the first 24 hex characters of sha256(public key). If the
   operator refuses a name as taken, it tries `-2`, `-3`, then `-4`.
-- The hotkey signs only a challenge that passes `ValidateChallenge`: exactly the three-line `Sign in to URnetwork` format.
-  It signs that challenge wrapped in `<Bytes></Bytes>`. A hostile operator therefore cannot obtain a hotkey signature over
-  a transaction or another statement.
+- The hotkey signs only a challenge that passes `ParseChallenge`: exactly the three-line `Sign in to URnetwork` format,
+  bound to an operator. It signs that challenge wrapped in `<Bytes></Bytes>`. A hostile operator therefore cannot obtain a
+  hotkey signature over a transaction or another statement.
+- **Bound to the operator (added 2026-12-09).** `Settings.Operator` is the listed domain. The challenge request names it
+  (or the API host when there is no list entry, as for a release config), and the challenge line reads
+  `Challenge: <token> for <operator domain>`. The hotkey signs only a challenge naming exactly `Settings.Operator`, and in
+  any case a domain the API host is under; a loopback API with no domain takes any bound challenge. A challenge naming no
+  operator is refused. An operator that passes another operator's challenge on, or anyone answering at its address,
+  therefore gets no signature it could use at the other operator. The server issues bound challenges to a client that
+  names the operator and refuses a signed challenge naming another operator; from 2027-01-12 it binds every challenge and
+  refuses one naming none (server `model/wallet_auth_challenge_model.go`).
 - The hotkey seed file is loaded with `crv4.LoadSeedFile` (64 hex characters or 32 raw bytes, private file). A client
   never creates a hotkey for `--auto-register`: a missing seed file is an error that names the path.
 
@@ -245,7 +291,8 @@ provider operators [--operators-url=<url>] [-v...]
   - The supervisor forwards SIGINT/SIGTERM to every child and waits for them.
 - **Auto mode.** With `--auto-register`, every child also gets `--allow-client-registration`, so a new operator directory
   can create its first provider client. The flag never replaces a retained identity. Without `--auto-register`, a child
-  gets it only when the user passed it. The one-line auto mode is
+  gets it only when the user passed it; a signed-in operator directory that never registered registers by itself
+  anyway (2026-12-10, miner `PROVIDER-REGISTRATION.md`). The one-line auto mode is
   `provider provide --all-operators --auto-register --hotkey_seed_file=<path>`.
 - **Missing JWT** for an operator:
   - with `--auto-register`, `hotkeyauth.SignIn` runs and writes it;
@@ -535,10 +582,14 @@ Wire encodings:
 | Route | Auth | Request | Response |
 | --- | --- | --- | --- |
 | `POST /sn/wallet/hotkey-consent` | network JWT | `{originals: [HotkeyWalletMappingConsent...]}`, the complete chain from generation 1 | `{hotkey_ss58, head_hash, generation}` |
-| `POST /sn/wallet/hotkey-consent/history` | public | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-consent/history` | operator secret, or an admitted validator's bearer and class token | `{hotkey_ss58, head_hash, generation}` | `{originals}` |
 | `POST /sn/wallet/hotkey-delegation` | network JWT, no `client_id` | `{hotkey_ss58, consent_head_hash, consent_generation, from_epoch, through_epoch}` | `{message}` (the challenge) |
 | `POST /sn/wallet` (existing accept) | network JWT, no `client_id` | delegation message plus the hotkey `signature` (hex), in the same body shape as a network consent | `{mapping_hash, mapping_generation}` |
-| `POST /sn/wallet/hotkey-delegation/history` | public | `{domain, network_id, head_hash, generation}` | `{originals}` |
+| `POST /sn/wallet/hotkey-delegation/history` | operator secret, or an admitted validator's bearer and class token | `{domain, network_id, head_hash, generation}` | `{originals}` |
+
+The two history routes answer only the operator's monitor, with the operator secret (`X-UR-Operator-Secret`), and admitted
+validators, with their bearer and validator class token; everyone else is answered 401 (owner decision 53, 2026-12-12). A
+delegation names the account's user and network and the hotkey, and a history answer is the whole chain.
 
 - **`POST /sn/wallet/hotkey-consent`:**
   - verifies the lineage and that the subnet equals the operator domain's subnet;
@@ -634,12 +685,23 @@ netuid 0 if necessary.
 
 ## 8. ur.xyz
 
+- **Signing:** like `price.yml` ([DEPOSIT-PRICES.md](../mainnet/DEPOSIT-PRICES.md) step 4), with `cli/operatorlist`,
+  which holds no key:
+  1. Edit `operators.yml`.
+  2. `go run ./cli/operatorlist message --in=operators.yml --ledger-path="<the owner key's derivation path>"` prints the
+     line and the `cast wallet sign --ledger` command. The owner supplies the path, which the tool does not hold. The
+     serial defaults to one more than the file's; a lower one is refused.
+  3. Run the printed `cast` command on the Ledger that holds the pinned key. Approve only if the device shows exactly the
+     printed line.
+  4. `go run ./cli/operatorlist attach --in=operators.yml --serial=N --signature=0x…`, then
+     `go run ./cli/operatorlist verify --in=operators.yml`, and merge `operators.yml` to `main`.
 - **Publication:**
   - follows the `price.yml` model:
     - a tracked canonical copy in the site, `ur.xyz/operators/operators.yml`, lets a build without the sn checkout still
       publish the list;
     - `web/ur.xyz/scripts/sync-operators.mjs`, modeled on `sync-price.mjs` and run by hand like it, refreshes that copy
-      from `sn/operators.yml`;
+      from `sn/operators.yml`. It runs `cli/operatorlist verify` on the exact bytes and refuses an unsigned list;
+  - check the live file with `go run ./cli/operatorlist verify --url=https://ur.xyz/operators.yml`;
   - the site serves the tracked copy at `/operators.yml`, from `react/public`, which `sync-public` mirrors into
     `astro/public`;
   - the nginx ur.xyz server block serves `/operators.yml` as `application/yaml`;

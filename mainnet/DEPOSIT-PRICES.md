@@ -88,7 +88,17 @@ well before `E` begins, so that every validator and operator has read it when it
 ## What to expect
 
 Every priced epoch starts with no pool weight until the source epoch's root is committed (within the 1,200-block root
-window, about four hours on mainnet), its usage statement is published and the exact deposit has landed.
+window, about four hours on mainnet), its usage statement is published and the exact deposit has landed. Once the cap
+safe harbor is signed ([CAP-SAFE-HARBOR.md](CAP-SAFE-HARBOR.md), settlement amendment version 5), a deposit of exactly
+the cap keeps the pool's weight from the epoch's start while that root is not committed, and after a missed window.
+
+**One standing entry under the cap safe harbor.** From the first epoch of the signed version 5 line, a priced entry is
+published once and left in force: it carries forward with no expiry, and a missed, late or skipped root no longer
+costs the next epoch its weight. So no priced entry is held back until a root commits, and no zero-price bridge is
+signed after a miss. An entry is signed only to change the price. Before that epoch, an entry for epoch `e + 1` is
+published only once epoch `e`'s root is committed, because entries only increase and a bridge for `e + 1` must stay
+possible until then. A zero price is outside the safe harbor, so a zero entry in force stays in force until a priced
+entry follows it.
 
 Validators read the sheet at most every five minutes. An entry published late, after the server has already skipped an
 epoch's deposit at zero price, is picked up within about 15 minutes.

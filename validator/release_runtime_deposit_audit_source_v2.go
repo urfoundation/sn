@@ -59,6 +59,7 @@ func (self *releaseRuntimeV2) depositAuditSourcesV2(ctx context.Context, decisio
 	// would look for a v1 pool hotkey that a v2 pool no longer needs on the metagraph.
 	query := releaseDecisionChainV2Query{domain: queryDomain, boundary: AttemptBoundary{SettlementEpoch: decision.SettlementEpoch, EVMBlock: decision.EVMSnapshotBlock, EVMBlockHash: decision.EVMSnapshotHash}, policy: decisionCfg.Policy,
 		maxOperators: bounds.MaxOperators, maxProviders: bounds.MaxProviders, maxControlBytes: bounds.MaxControlBytes, settlementV2: releaseSettlementV2Addresses(decisionCfg), priceEntry: verifiedEntry}
+	query.capSafeHarbor = releaseCapSafeHarborClaims(claimed)
 	for index, participant := range self.history.participants {
 		if claimed[index].NoID != participant.NoID || self.sources[participant.NoID] == nil {
 			return nil, window, errors.New("deposit audit omitted or reordered an actual source")

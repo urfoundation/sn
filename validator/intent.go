@@ -212,7 +212,12 @@ func (self *IntentStore) verifyMeasurementEnvelopeWithHexWorkLocked(intent *Stee
 // commit if the process stopped after the intent write but before submission.
 func (s *IntentStore) MeasurementArtifact(intent *SteeringIntent) (*ReleaseMeasurementArtifact, *VerifiedReleaseMeasurement, error) {
 	if s.v2 != nil {
-		return s.measurementArtifactV2(s.v2.ctx, intent)
+		artifact, verified, err := s.measurementArtifactV2(s.v2.ctx, intent)
+		if err == nil && verified == nil {
+			// admitted locally (owner decision 57), so there is no verdict
+			return nil, nil, errors.New("V2 measurement was admitted from local bytes, not verified")
+		}
+		return artifact, verified, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

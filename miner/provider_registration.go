@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"time"
 
@@ -108,9 +109,14 @@ func providerAuthenticationRecoveryEvent(err error) providerDiagnosticEvent {
 }
 
 // Each attempt is finite. Later attempts replay the same durably retained
-// operation and never fall back to the legacy allocating endpoint.
-func authenticateProvider(ctx context.Context, api *sdk.Api, networkPath, clientPath string, keyOwner *clientauth.ProviderClientKeyOwner, slot string, allowCreate bool, output *providerDiagnostics, index uint64) (string, connect.Id, error) {
+// operation and never fall back to the legacy allocating endpoint, after the
+// waits of retrySettings (nil uses the defaults).
+func authenticateProvider(ctx context.Context, api *sdk.Api, networkPath, clientPath string, keyOwner *clientauth.ProviderClientKeyOwner, slot string, allowCreate bool, retrySettings *providerRegistrationRetrySettings, output *providerDiagnostics, index uint64) (string, connect.Id, error) {
 	hooks, _ := ctx.Value(providerRegistrationHooksKey{}).(providerRegistrationHooks)
+	if retrySettings == nil {
+		retrySettings = defaultProviderRegistrationRetrySettings()
+	}
+	failures := 0
 	for {
 		attempt, cancel := context.WithTimeout(ctx, 300*time.Second)
 		token, id, err := keyOwner.LoadOrRegisterClientJwt(attempt, api, networkPath, clientPath, slot, allowCreate)
@@ -137,13 +143,63 @@ func authenticateProvider(ctx context.Context, api *sdk.Api, networkPath, client
 		if !providerRegistrationRetryable(err, 0) {
 			return "", connect.Id{}, fmt.Errorf("provider client identity requires recovery: %w", err)
 		}
-		output.observe(providerAuthenticationWait, index, true, err, time.Second, nil)
+		failures += 1
+		wait := providerRegistrationRetryWait(retrySettings, failures, err, rand.Int64N)
+		output.observe(providerAuthenticationWait, index, true, err, wait, nil)
 		select {
 		case <-ctx.Done():
 			return "", connect.Id{}, errors.Join(err, ctx.Err())
-		case <-time.After(time.Second):
+		case <-time.After(wait):
 		}
 	}
+}
+
+// The waits between a provider's registration attempts after an availability
+// failure (providerRegistrationRetryable). They double from BaseDelay up to
+// MaxDelay with equal jitter, half fixed and half drawn at random, so slots
+// that fail together spread apart and back off rather than each asking again
+// every second; and each is at least the reply's Retry-After, held to
+// MaxRetryAfter. With a fixed second, a fleet of tens of thousands of slots
+// refused together kept the api's rate limit answering thousands of 429s a
+// second.
+type providerRegistrationRetrySettings struct {
+	// the first wait, before jitter
+	BaseDelay time.Duration
+	// the longest wait, before jitter
+	MaxDelay time.Duration
+	// the longest Retry-After waited for; a longer one is held to it
+	MaxRetryAfter time.Duration
+}
+
+// A second to start, as before, doubling to five minutes; a Retry-After of up
+// to an hour, as the sdk's own request seam allows (connect
+// net_http_rate_limit.go).
+func defaultProviderRegistrationRetrySettings() *providerRegistrationRetrySettings {
+	return &providerRegistrationRetrySettings{
+		BaseDelay:     time.Second,
+		MaxDelay:      5 * time.Minute,
+		MaxRetryAfter: time.Hour,
+	}
+}
+
+// The wait after the failures-th availability failure in a row: the doubled
+// delay, in [delay/2, delay) by draw, which returns a value in [0, n); and at
+// least the Retry-After of err's reply.
+func providerRegistrationRetryWait(settings *providerRegistrationRetrySettings, failures int, err error, draw func(n int64) int64) time.Duration {
+	delay := max(settings.BaseDelay, 1)
+	for doubled := 1; doubled < failures && delay < settings.MaxDelay; doubled += 1 {
+		delay *= 2
+	}
+	delay = min(delay, max(settings.MaxDelay, settings.BaseDelay))
+	wait := delay - delay/2
+	if spread := delay / 2; 0 < spread {
+		wait += time.Duration(draw(int64(spread)))
+	}
+	var status *connect.HttpStatusError
+	if errors.As(err, &status) && wait < status.RetryAfter {
+		wait = max(wait, min(status.RetryAfter, settings.MaxRetryAfter))
+	}
+	return wait
 }
 
 // Refresh identity is checked before the existing persistence callback. A

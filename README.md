@@ -277,7 +277,7 @@ accelerated epochs). Offsets below are mainnet values from
 | When | What |
 |---|---|
 | `t = 0` (≤ 120 blocks) | Anyone calls `closeOperatorEpoch`; the vault moves that NO's pool emission to escrow. A missed close defers the capture to the next boundary. |
-| `t ≤ +4h` (1,200 blocks) | Each NO commits its payout‑list root for the epoch. A missed root carries the funds to the same NO's next epoch. |
+| `t ≤ +4h` (1,200 blocks) | Each NO commits its payout‑list root for the epoch, within the epoch's root commit window: 1,200 blocks at launch, which the owner Safe may widen up to 14,400 ([mainnet/ROOT-WINDOW.md](mainnet/ROOT-WINDOW.md)). A missed root carries the funds to the same NO's next epoch. |
 | `t < +48h` | Audit window — committed roots and content‑addressed payout artifacts are public and reproducible. Review is off‑chain; there is no on‑chain challenge. |
 | `+48h` (14,400 blocks) | Anyone calls `finalizeOperatorEpoch`: the vault fixes the per‑NO entitlement and **claims open**. |
 | end of epoch `e+9` | Claims expire (TTL 8 epochs + 1 grace). Unclaimed shares carry to the same NO. |

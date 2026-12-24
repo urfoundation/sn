@@ -29,6 +29,9 @@ type validatorUploadRuntimeAuthority struct {
 	nativeChain  string
 	nativeRoutes []string
 	current      validatorUploadRuntimeWindow
+	// The approval's last native epoch, copied for ApprovalWindow only; the
+	// block window above is what admission checks.
+	throughEpoch uint64
 	history      []validatorUploadRuntimeWindow
 	// Approved anchors whose signed configs opted in to successor admission.
 	successors []crv4.RuntimeArtifactIdentity
@@ -79,7 +82,8 @@ func loadValidatorUploadRuntimeContext(ctx context.Context, deployment Validator
 	}
 	deployment.productionRuntime = nil
 	owner := &validatorUploadRuntimeAuthority{deployment: deployment, nativeChain: approved.Approval.NativeChain, nativeRoutes: slices.Clone(cfg.Substrate),
-		current: validatorUploadRuntimeWindow{from: approved.Approval.ValidFromNativeBlock, through: approved.Approval.ValidThroughNativeBlock, artifact: deployment.NativeRuntime}}
+		current:      validatorUploadRuntimeWindow{from: approved.Approval.ValidFromNativeBlock, through: approved.Approval.ValidThroughNativeBlock, artifact: deployment.NativeRuntime},
+		throughEpoch: approved.Approval.Production.ValidThroughNativeEpoch}
 	windows, err := productionHistoricalRuntimeWindows(cfg)
 	if err != nil {
 		return ValidatorUploadDeployment{}, err
@@ -110,6 +114,29 @@ func (self ValidatorUploadDeployment) runtimeAuthority() (*validatorUploadRuntim
 		return nil, errors.New("validator staging deployment changed after runtime authentication")
 	}
 	return owner, nil
+}
+
+// ValidatorUploadApprovalWindow is the native window of the production
+// approval a mainnet upload admission loaded: the signed approval's own values,
+// copied when its signature and config were authenticated at load. Past the
+// last block the admission refuses every upload, and past either bound the
+// validator stops steering, until a renewed approval is installed and loaded.
+type ValidatorUploadApprovalWindow struct {
+	ValidFromNativeBlock    uint64
+	ValidThroughNativeBlock uint64
+	ValidThroughNativeEpoch uint64
+}
+
+// ApprovalWindow reports the window of the production approval this deployment
+// was loaded with, so an operator can see weeks ahead when it ends. It reads
+// only the loaded copy, grants nothing and retains no signer state. False for
+// a deployment without one: any chain but mainnet, or a copy changed after load.
+func (self ValidatorUploadDeployment) ApprovalWindow() (ValidatorUploadApprovalWindow, bool) {
+	owner, err := self.runtimeAuthority()
+	if err != nil {
+		return ValidatorUploadApprovalWindow{}, false
+	}
+	return ValidatorUploadApprovalWindow{ValidFromNativeBlock: owner.current.from, ValidThroughNativeBlock: owner.current.through, ValidThroughNativeEpoch: owner.throughEpoch}, true
 }
 
 // Ordinary testnet readers keep their existing exact compiled history. Mainnet

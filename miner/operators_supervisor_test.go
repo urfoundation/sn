@@ -276,13 +276,27 @@ func (self *testOperatorFixture) authenticate(domain string) {
 	}
 }
 
+// Publishes a signed list naming operators, as the refresher would.
 func (self *testOperatorFixture) publish(operators ...operatorlist.Operator) {
-	list, err := operatorlist.Parse([]byte(testOperatorListYaml(self.t, operators...)))
+	signed, serial := signOperatorTestList(self.t, testUnsignedOperatorListYaml(self.t, operators...))
+	list, err := operatorlist.Parse([]byte(signed))
 	if err != nil {
 		self.t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte(fmt.Sprint(list)))
-	self.list.Set(&operatorlist.Snapshot{List: list, Sha256: "sha256:" + hex.EncodeToString(sum[:]), FetchedAt: testOperatorEpoch})
+	sum := sha256.Sum256([]byte(signed))
+	self.list.Set(&operatorlist.Snapshot{List: list, Sha256: "sha256:" + hex.EncodeToString(sum[:]), FetchedAt: testOperatorEpoch, Signed: true, Serial: serial})
+}
+
+// Publishes an unsigned list, as the refresher does only for a cache written
+// before lists were signed.
+func (self *testOperatorFixture) publishUnsigned(operators ...operatorlist.Operator) {
+	raw := testUnsignedOperatorListYaml(self.t, operators...)
+	list, err := operatorlist.Parse([]byte(raw))
+	if err != nil {
+		self.t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(raw))
+	self.list.Set(&operatorlist.Snapshot{List: list, Sha256: "sha256:" + hex.EncodeToString(sum[:]), FetchedAt: testOperatorEpoch, Cached: true})
 }
 
 func (self *testOperatorFixture) start(command operatorChildCommand) (operatorChildProcess, error) {
@@ -507,6 +521,35 @@ func TestOperatorSupervisorRestartsAProviderWhoseUrlsChanged(t *testing.T) {
 	fixture.stop(syscall.SIGTERM, restarted)
 }
 
+// An operator's endpoints are pinned at first use. The only unsigned list, a
+// cache from before lists were signed, cannot move them: the operator is left
+// out and its provider stopped. A signed list moves them.
+func TestOperatorSupervisorLeavesOutAnOperatorAnUnsignedListMoved(t *testing.T) {
+	fixture := newTestOperatorFixture(t)
+	fixture.authenticate("alpha.example")
+	fixture.publish(testListedOperator("alpha.example"))
+	fixture.run()
+	alpha := fixture.nextStart()
+
+	moved := testListedOperator("alpha.example")
+	moved.ApiUrl = "https://collect.alpha.example"
+	fixture.publishUnsigned(moved)
+	at := fixture.journal.waitPrefix(t, 0, "log operator alpha.example is left out: the operator's endpoints changed in an operator list that is not signed")
+	if received := testOperatorReceive(t, alpha.signals, "unsigned move stop"); received != syscall.SIGTERM {
+		t.Fatalf("left-out child got %v", received)
+	}
+	alpha.exit <- nil
+	at = fixture.journal.wait(t, at, "log operator alpha.example: provider (pid 1) stopped")
+
+	fixture.publish(moved)
+	fixture.journal.waitPrefix(t, at, "log operator alpha.example moved by the signed operator list")
+	restarted := fixture.nextStart()
+	if restarted.option("--api_url") != "https://collect.alpha.example" {
+		t.Fatalf("restarted child args = %v", restarted.command.args)
+	}
+	fixture.stop(syscall.SIGTERM, restarted)
+}
+
 func TestOperatorSupervisorRestartsAnExitedProviderWithBackoff(t *testing.T) {
 	fixture := newTestOperatorFixture(t)
 	fixture.authenticate("alpha.example")
@@ -710,6 +753,10 @@ func TestOperatorSupervisorAutoRegisterWritesTheJwt(t *testing.T) {
 	child := fixture.nextStart()
 	if child.domain() != "local.example" || !slices.Contains(child.command.args, "--allow-client-registration") {
 		t.Fatalf("auto-registered child = %v", child.command.args)
+	}
+	// the hotkey signed in bound to the operator the list names
+	if requested := operator.requestedChallengeOperators(); len(requested) == 0 || slices.ContainsFunc(requested, func(name string) bool { return name != "local.example" }) {
+		t.Fatalf("challenge requests named %q, want local.example", requested)
 	}
 	jwt, err := clientauth.ReadToken(operatorJwtPath(fixture.base, "local.example"))
 	if want := "jwt:" + hotkeyauth.NetworkName(hotkey.PublicKey()); err != nil || jwt != want {

@@ -17,6 +17,7 @@ import (
 
 func economicConservationRetirementTestRequest(t *testing.T, mode string) economicNativeFeeRequest {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv("URNETWORK_ECONOMIC_FEE_FIXTURE_DIR")
 	if !filepath.IsAbs(directory) {
 		t.Fatal("exact Server chain964 fee export directory is required")

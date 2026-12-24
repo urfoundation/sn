@@ -121,7 +121,7 @@ type settlement2OwnerCallReview struct {
 }
 
 func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--retry-window 60s..15m]"
+	const usage = "usage: owner-call-settlement2 review --rpc URL --settlement2 ADDRESS --safe ADDRESS --no-id N --epoch E (--function assignSurplus --amount RAO | --function recordV1Sweep --artifact-hash 0xHASH) [--timelock ADDRESS [--timelock-salt 0xSALT] [--execute | --allow-unfunded]] [--sender ADDRESS [--signature OWNER:0xSIGNATURE ...] | --signing-request] [--retry-window 60s..15m]"
 	if len(args) == 0 || args[0] != "review" {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -141,6 +141,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	flags.StringVar(&artifactHash, "artifact-hash", "", "recordV1Sweep: the committed artifact hash, 0x and 32 bytes of hex")
 	flags.BoolVar(&call.allowUnfunded, "allow-unfunded", false, "assignSurplus with --timelock, schedule step only: schedule while vault2's surplus is short of the amount; the shortfall is recorded, and the call's preflight accepts only the revert InvalidSurplus()")
 	timelocked := settlement2TimelockFlags(flags)
+	signed := settlement2SafeSigningFlags(flags)
 	parsed := flags.Parse(args[1:]) == nil && flags.NArg() == 0
 	set := map[string]bool{}
 	flags.Visit(func(given *flag.Flag) { set[given.Name] = true })
@@ -148,7 +149,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 	var settlementOk, safeOk bool
 	call.settlement, settlementOk = poolAddress(settlement)
 	call.governance.safe, safeOk = poolAddress(safe)
-	complete = complete && timelocked(set, &call.governance)
+	complete = complete && timelocked(set, &call.governance) && signed(set, &call.governance)
 	complete = complete && (!call.allowUnfunded || call.function == "assignSurplus" && set["timelock"] && !call.governance.execute)
 	switch call.function {
 	case "assignSurplus":
@@ -162,7 +163,7 @@ func runSettlement2OwnerCallCommand(ctx context.Context, args []string, stdout, 
 		complete = false
 	}
 	if !complete || !settlementOk || !safeOk || call.noId == 0 || call.epoch == 0 || *retryWindow < 60*time.Second || *retryWindow > 15*time.Minute {
-		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --retry-window 60s through 15m")
+		fmt.Fprintln(stderr, "owner-call-settlement2 review requires nonzero 0x addresses, a no_id and epoch, and either --function assignSurplus with a positive decimal --amount or --function recordV1Sweep with a 0x 32-byte --artifact-hash; --timelock-salt (0x and 32 bytes) and --execute only with --timelock, another nonzero 0x address; --allow-unfunded only for assignSurplus with --timelock, without --execute; --sender a nonzero 0x address, each --signature OWNER:0x and 65 bytes of hex, and --signing-request with neither; --retry-window 60s through 15m")
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -196,34 +197,52 @@ var settlement2RecoverySchedule = ledger.ScheduledRecovery
 // an assignment must place all of it in one call, to an epoch the schedule
 // still covers: a short or split one would spread it across roots, and one
 // after the schedule's last epoch would be ordinary funding. The pool's
-// SurplusAssigned logs are read from the schedule's first block to the head.
-// A pool without a schedule, or whose recovery is placed, is not limited.
+// SurplusAssigned logs, and STSettlement2's OperatorTopUp logs of the pool
+// (an operator top-up is ordinary funding, ledger.RecoverySurplus), are read
+// in one query per span from the schedule's first block to the head. A pool
+// without a schedule, or whose recovery is placed, is not limited.
 func reviewSettlement2Recovery(ctx context.Context, chain *upgradeChain, head uint64, vault2 common.Address, call settlement2OwnerCall, firstEpoch uint64, facts map[string]string) error {
 	schedule := settlement2RecoverySchedule(vault2, call.noId)
 	if schedule == nil {
 		return nil
 	}
-	surplus := map[uint64]uint256.Int{}
-	topics := []any{[]common.Hash{settlement2SurplusAssignedTopic}, []common.Hash{common.BigToHash(new(big.Int).SetUint64(call.noId))}}
-	vaultAbi := stabi.NewSTSettlementVault2()
+	assigned, topUps := map[uint64]uint256.Int{}, map[uint64]uint256.Int{}
+	topics := []any{[]common.Hash{settlement2SurplusAssignedTopic, settlement2OperatorTopUpTopic}, []common.Hash{common.BigToHash(new(big.Int).SetUint64(call.noId))}}
+	addresses := []string{vault2.Hex(), call.settlement.Hex()}
+	vaultAbi, topUpAbi := stabi.NewSTSettlementVault2(), stabi.NewSTSettlement2TopUp()
 	for from := schedule.FromBlock; from <= head; from += settlement2LogChunkBlocks {
 		var logs []types.Log
-		filter := map[string]any{"address": vault2.Hex(), "fromBlock": hexutil.EncodeUint64(from), "toBlock": hexutil.EncodeUint64(min(from+settlement2LogChunkBlocks-1, head)), "topics": topics}
+		filter := map[string]any{"address": addresses, "fromBlock": hexutil.EncodeUint64(from), "toBlock": hexutil.EncodeUint64(min(from+settlement2LogChunkBlocks-1, head)), "topics": topics}
 		if err := chain.client.callUpgradeRead(ctx, "eth_getLogs", []any{filter}, &logs); err != nil {
-			return fmt.Errorf("vault2 SurplusAssigned logs from block %d: %w", from, err)
+			return fmt.Errorf("vault2 SurplusAssigned and settlement2 OperatorTopUp logs from block %d: %w", from, err)
 		}
 		for i := range logs {
-			event, err := vaultAbi.UnpackSurplusAssignedEvent(&logs[i])
-			if err != nil || logs[i].Address != vault2 || !event.NoId.IsUint64() || event.NoId.Uint64() != call.noId || !event.Epoch.IsUint64() {
-				return upgradeRefusal(fmt.Sprintf("vault2 log %d of block %d is not a SurplusAssigned of pool %d", logs[i].Index, logs[i].BlockNumber, call.noId))
+			var noId, epoch, value *big.Int
+			totals := assigned
+			switch {
+			case logs[i].Address == vault2 && len(logs[i].Topics) > 0 && logs[i].Topics[0] == settlement2SurplusAssignedTopic:
+				if event, err := vaultAbi.UnpackSurplusAssignedEvent(&logs[i]); err == nil {
+					noId, epoch, value = event.NoId, event.Epoch, event.Amount
+				}
+			case logs[i].Address == call.settlement && len(logs[i].Topics) > 0 && logs[i].Topics[0] == settlement2OperatorTopUpTopic:
+				if event, err := topUpAbi.UnpackOperatorTopUpEvent(&logs[i]); err == nil {
+					noId, epoch, value, totals = event.NoId, event.Epoch, event.Amount, topUps
+				}
 			}
-			amount, overflow := uint256.FromBig(event.Amount)
+			if noId == nil || !noId.IsUint64() || noId.Uint64() != call.noId || !epoch.IsUint64() {
+				return upgradeRefusal(fmt.Sprintf("log %d of block %d from %s is not a vault2 SurplusAssigned or a settlement2 OperatorTopUp of pool %d", logs[i].Index, logs[i].BlockNumber, logs[i].Address.Hex(), call.noId))
+			}
+			amount, overflow := uint256.FromBig(value)
 			if overflow {
-				return upgradeRefusal(fmt.Sprintf("vault2 log %d of block %d assigns 2^256 or more", logs[i].Index, logs[i].BlockNumber))
+				return upgradeRefusal(fmt.Sprintf("log %d of block %d adds 2^256 or more", logs[i].Index, logs[i].BlockNumber))
 			}
-			total := surplus[event.Epoch.Uint64()]
-			surplus[event.Epoch.Uint64()] = *total.Add(&total, amount)
+			total := totals[epoch.Uint64()]
+			totals[epoch.Uint64()] = *total.Add(&total, amount)
 		}
+	}
+	surplus, err := ledger.RecoverySurplus(assigned, topUps)
+	if err != nil {
+		return upgradeRefusal(err.Error())
 	}
 	unplaced := ledger.RecoveryRemaining(schedule, surplus, firstEpoch, call.epoch)
 	facts["recovery_unplaced"], facts["recovery_through_epoch"] = unplaced.Dec(), fmt.Sprint(schedule.ThroughEpoch)
@@ -254,6 +273,16 @@ var settlement2SurplusAssignedTopic = func() common.Hash {
 		panic(err)
 	}
 	return parsed.Events["SurplusAssigned"].ID
+}()
+
+// settlement2OperatorTopUpTopic is the top-up implementation's OperatorTopUp
+// event ID (evm/src/STSettlement2TopUp.sol).
+var settlement2OperatorTopUpTopic = func() common.Hash {
+	parsed, err := stabi.STSettlement2TopUpMetaData.ParseABI()
+	if err != nil {
+		panic(err)
+	}
+	return parsed.Events["OperatorTopUp"].ID
 }()
 
 // ownerCallView is upgradeView for a contract binding's packed call.
@@ -410,18 +439,13 @@ func reviewSettlement2OwnerCall(ctx context.Context, client *rpcClient, call set
 		return review, ctx.Err()
 	}
 
-	safe, owner, nonce, err := readUpgradeSafe(ctx, chain, call.governance.safe)
+	step, err := reviewSettlement2SafeStep(ctx, chain, call.governance, call.settlement, data, function, args)
 	if err != nil {
 		return result, err
 	}
-	safeTx, ownerTx, execData, err := buildOwnerSafeCall(ctx, chain, call.governance.safe, owner, nonce, call.settlement, data, function, args)
-	if err != nil {
+	if review.Preflight, err = step.preflight(ctx, chain, call.governance.safe); err != nil {
 		return result, err
 	}
-	if err := preflightOwnerCall(ctx, chain, owner, call.governance.safe, execData); err != nil {
-		return result, err
-	}
-	review.Safe, review.SafeTx, review.OwnerTx = &safe, &safeTx, &ownerTx
-	review.Preflight = settlement2UpgradePreflight{Ran: true, Result: "execTransaction from the owner returns true at the head"}
+	review.Safe, review.SafeTx, review.OwnerTx = &step.safe, &step.safeTx, step.ownerTx
 	return review, ctx.Err()
 }

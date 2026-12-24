@@ -36,6 +36,7 @@ import (
 // An absent producer result is a setup refusal, never a skipped passing body.
 func economicProviderCompleteOriginal(t *testing.T, variable, name string) []byte {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	directory := os.Getenv(variable)
 	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
 		t.Fatal("complete provider consumer requires actual original export", variable)
@@ -55,6 +56,7 @@ func economicProviderCompleteOriginal(t *testing.T, variable, name string) []byt
 // that original before writing its exact bytes to the private policy reference.
 func economicProviderCompleteAttemptReference(t *testing.T) validator.ReleaseEvidenceV2File {
 	t.Helper()
+	skipWithoutQualificationExports(t)
 	const variable = "URNETWORK_PROVIDER_ATTEMPT_COMPLETED_FIXTURE_DIR"
 	const name = "authority.json"
 	const maximum = 16 * 1024 * 1024

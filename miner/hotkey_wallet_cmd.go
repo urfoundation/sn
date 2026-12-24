@@ -80,11 +80,18 @@ type hotkeyWalletTarget struct {
 	byJwt  string
 }
 
-// The listed operators with a network jwt, and the domains of the others.
-func hotkeyWalletTargets(snapshot *operatorlist.Snapshot, base string) ([]hotkeyWalletTarget, []string) {
+// The listed operators with a network jwt, the domains of the others, and
+// why any operator was left out: one whose pinned endpoints the list cannot
+// move (operatorlist.CheckPin) gets none of its credentials sent.
+func hotkeyWalletTargets(snapshot *operatorlist.Snapshot, base string) ([]hotkeyWalletTarget, []string, []error) {
 	var targets []hotkeyWalletTarget
 	var awaiting []string
+	var leftOut []error
 	for _, operator := range snapshot.List.Operators {
+		if _, err := operatorlist.CheckPin(base, operator, snapshot.Signed); err != nil {
+			leftOut = append(leftOut, fmt.Errorf("operator %s: left out: %w", operator.Domain, err))
+			continue
+		}
 		byJwt, err := clientauth.ReadToken(operatorJwtPath(base, operator.Domain))
 		if err != nil {
 			awaiting = append(awaiting, operator.Domain)
@@ -92,7 +99,7 @@ func hotkeyWalletTargets(snapshot *operatorlist.Snapshot, base string) ([]hotkey
 		}
 		targets = append(targets, hotkeyWalletTarget{domain: operator.Domain, apiUrl: operator.ApiUrl, byJwt: byJwt})
 	}
-	return targets, awaiting
+	return targets, awaiting, leftOut
 }
 
 // One request the way hotkeywallet calls an operator: the network jwt as
@@ -493,7 +500,10 @@ func hotkeyWalletChallenge(ctx context.Context, opts docopt.Opts, out io.Writer)
 	if err != nil {
 		return err
 	}
-	targets, _ := hotkeyWalletTargets(snapshot, base)
+	targets, _, leftOut := hotkeyWalletTargets(snapshot, base)
+	for _, err := range leftOut {
+		fmt.Fprintln(out, err)
+	}
 	store := hotkeyWalletStore(base)
 	statement, err := hotkeyWalletNextStatement(ctx, store, targets, hotkey, coldkey, coldkeySs58, epochs, out)
 	if err != nil {
@@ -571,7 +581,10 @@ func hotkeyWalletSet(ctx context.Context, opts docopt.Opts, out io.Writer) error
 	if err != nil {
 		return err
 	}
-	targets, awaiting := hotkeyWalletTargets(snapshot, base)
+	targets, awaiting, leftOut := hotkeyWalletTargets(snapshot, base)
+	for _, err := range leftOut {
+		fmt.Fprintln(out, err)
+	}
 	store := hotkeyWalletStore(base)
 	chain, err := store.Chain()
 	if err != nil {
@@ -724,7 +737,10 @@ func hotkeyWalletStatus(ctx context.Context, opts docopt.Opts, out io.Writer) er
 	if err != nil {
 		return err
 	}
-	targets, awaiting := hotkeyWalletTargets(snapshot, base)
+	targets, awaiting, leftOut := hotkeyWalletTargets(snapshot, base)
+	for _, err := range leftOut {
+		fmt.Fprintln(out, err)
+	}
 	for _, target := range targets {
 		_, entry, err := hotkeyWalletEntries(ctx, target)
 		switch {

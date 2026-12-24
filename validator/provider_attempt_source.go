@@ -459,7 +459,7 @@ func (self *ProviderAttemptAuthoritySource) verify(ctx context.Context, artifact
 		}
 		replicas := make([]ValidatorEvidenceRetainedReplicaV2, len(validator.Publication.Origins))
 		for replica, origin := range validator.Publication.Origins {
-			reader, err := newHttpAttemptStreamV2Reader(origin, validator.Publication.Bounds.Cut, validator.MaxClosureBytes)
+			reader, err := self.attemptReader(origin, validator.Publication.Bounds.Cut, validator.MaxClosureBytes)
 			if err != nil {
 				return nil, err
 			}
@@ -500,7 +500,7 @@ func (self *ProviderAttemptAuthoritySource) verify(ctx context.Context, artifact
 				keys[key.Id] = bytes.Clone(key.Key[:])
 			}
 			origin := validator.Publication.Origins[0]
-			reader, err := newHttpAttemptStreamV2Reader(origin, operator.Bounds, self.authority.MaxMetadataBytes)
+			reader, err := self.attemptReader(origin, operator.Bounds, self.authority.MaxMetadataBytes)
 			if err != nil {
 				return nil, err
 			}

@@ -12,19 +12,37 @@
 //
 //	UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
 //	UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the flag, ctf pool 4294967297, carry 0x…, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census
+//	UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x…, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+//	UR settlement amendment v4: chain 964, sn 25, no 1, from epoch 15, egress hash scheme mainnet-epoch-v1, one random key per settlement epoch, units egress prefix, key deleted one day after its epoch
 //
 // Version 1 is the extender pool (WHITEPAPER.md §8.6.7), version 2 capture the flag
-// (CAPTURETHEFLAG.md §2.4). A line states every term it binds, and the terms the
-// owner decided are part of its version: a line that differs in any of them is not a
-// line of that version, so a change to one is a new version, with readers built for
-// it. What a line varies is its deployment (chain, sn), its network operator (no),
-// its first epoch (from epoch) and, in version 2, the carry contract.
+// (CAPTURETHEFLAG.md §2.4), and version 3 capture the flag whose draw mixes the
+// operator's draw secret with drand and whose awards are capped
+// (CAPTURETHEFLAG-DRAW-MIX.md). Versions 2 and 3 are one kind, so a version 3 entry
+// replaces a version 2 entry from its first epoch. Version 4 is the egress hash scheme
+// (WHITEPAPER.md §8.4, VALIDATOR.md §8.1): from its first epoch the operator keys each
+// settlement epoch's egress hashes with a random key of that epoch's own, which it
+// deletes a day after the epoch, and the policy's egress_hash_key_id names the scheme
+// rather than one key. It changes no settlement value, but every reader must read it,
+// as a reader refuses a file with a line it does not read.
+//
+// A line states every term it binds, and the terms the owner decided are part of its
+// version: a line that differs in any of them is not a line of that version, so a
+// change to one is a new version, with readers built for it. What a line varies is
+// its deployment (chain, sn), its network operator (no), its first epoch (from epoch),
+// in versions 2 and 3 the carry contract, and in version 3 the award cap, whole α or
+// none ("no award cap").
 //
 // An entry applies from its first epoch until a later entry of the same kind for the
 // same operator takes effect. Where no signed entry of a kind is in force, the
 // deployment's configuration may stand in, and only there: configuration is the
 // fallback for an amendment whose signing cannot happen before its first epoch
 // starts (WHITEPAPER.md §8.6.7).
+//
+// Version 5 is the cap safe harbor (cap_safe_harbor.go, mainnet/CAP-SAFE-HARBOR.md):
+// a deposit of exactly the epoch cap is compliant while its source epoch's root is not
+// committed, and once that epoch's statement verifies. Only a signed entry puts it in
+// force.
 package amendment
 
 import (
@@ -57,6 +75,12 @@ const (
 	// ctfPoolBase puts an operator's CTF pool above every operator id, which stays
 	// below 2^32 (CAPTURETHEFLAG.md §3.1).
 	ctfPoolBase uint64 = 1 << 32
+
+	// raoPerAlpha is the rao in one α, the unit of a version 3 award cap.
+	raoPerAlpha = 1_000_000_000
+	// MaxAwardCapAlpha bounds a version 3 award cap, in whole α, so that its rao
+	// fit 64 bits.
+	MaxAwardCapAlpha = 1_000_000_000
 )
 
 // SignerFor is the pinned signer of a deployment's amendments: the price sheet's,
@@ -91,8 +115,16 @@ type Version uint8
 const (
 	// V1 amends settlement with the extender pool (WHITEPAPER.md §8.6).
 	V1 Version = 1
-	// V2 amends it with capture the flag (CAPTURETHEFLAG.md).
+	// V2 amends it with capture the flag (CAPTURETHEFLAG.md), drawn by drand alone.
 	V2 Version = 2
+	// V3 amends capture the flag: its draw mixes the operator's draw secret,
+	// committed in the census, with drand's round, and each award is at most its
+	// cap (CAPTURETHEFLAG-DRAW-MIX.md). It replaces version 2, which the signing
+	// tool no longer signs.
+	V3 Version = 3
+	// V4 states the egress hash scheme: one random key per settlement epoch,
+	// deleted a day after its epoch (WHITEPAPER.md §8.4).
+	V4 Version = 4
 )
 
 // Kind is what an amendment changes. An entry stays in force until a later entry of
@@ -102,16 +134,23 @@ type Kind uint8
 const (
 	// KindExtenders is the extender pool, stated by version 1 lines.
 	KindExtenders Kind = 1
-	// KindCaptureTheFlag is capture the flag, stated by version 2 lines.
+	// KindCaptureTheFlag is capture the flag, stated by version 2 and 3 lines.
 	KindCaptureTheFlag Kind = 2
+	// KindEgressHash is the egress hash scheme, stated by version 4 lines.
+	KindEgressHash Kind = 3
 )
 
 func (k Kind) String() string {
+	if k == KindCapSafeHarbor {
+		return "the cap safe harbor"
+	}
 	switch k {
 	case KindExtenders:
 		return "the extender pool"
 	case KindCaptureTheFlag:
 		return "capture the flag"
+	case KindEgressHash:
+		return "the egress hash scheme"
 	}
 	return fmt.Sprintf("kind %d", uint8(k))
 }
@@ -152,8 +191,9 @@ type Shares struct {
 	Pool, Ctf, Head Ratio
 }
 
-// CtfTerms are what a version 2 line binds: capture the flag as CAPTURETHEFLAG.md
-// designs it under the owner's decisions of §12.1.
+// CtfTerms are what a version 2 or 3 line binds: capture the flag as
+// CAPTURETHEFLAG.md designs it under the owner's decisions of §12.1, and for
+// version 3 its mixed draw and award cap (CAPTURETHEFLAG-DRAW-MIX.md).
 type CtfTerms struct {
 	// CtfPool is the operator's CTF pool, the vault2 pool 2^32 + no (§3.1).
 	CtfPool uint64
@@ -179,6 +219,39 @@ type CtfTerms struct {
 	// DrawDelay is how long after the census commitment's block the draw's drand
 	// quicknet round must be (§4.4).
 	DrawDelay time.Duration
+	// MixedDraw seeds the draw from the drand round and the operator's draw secret
+	// together, the secret committed in the census before the round exists
+	// (version 3). Without it, as in version 2, drand alone seeds it.
+	MixedDraw bool
+	// AwardCapRao is the most one winner takes from one draw, its slot amount and
+	// its pot share together, in rao; zero for no cap. What the cap holds back stays
+	// in the pot. A version 3 line states it in whole α; version 2 has none.
+	AwardCapRao uint64
+}
+
+// EgressHashScheme names the scheme of a version 4 line. From the line's first epoch
+// the policy's egress_hash_key_id names this scheme rather than one key, and the
+// operator publishes it beside that id (GET /verify/stats egress_hash_scheme_id).
+const EgressHashScheme = "mainnet-epoch-v1"
+
+// EgressHashTerms are what a version 4 line binds: how the operator keys the egress
+// hashes of WHITEPAPER.md §8.4 from its first epoch. The hash stays
+// HMAC-SHA256(key, "urnetwork/egress-prefix/v1" ‖ masked_prefix) at the policy's
+// granularity; what changes is the key, so hashes compare only within one settlement
+// epoch, as validators already compare them (within a tempo and a settlement
+// generation).
+type EgressHashTerms struct {
+	// Scheme is EgressHashScheme.
+	Scheme string
+	// KeyPerSettlementEpoch keys each settlement epoch's hashes with 32 random bytes
+	// of its own (an hour's when the operator's epoch mirror is unknown).
+	KeyPerSettlementEpoch bool
+	// Units are what is hashed: the /29 of an IPv4 address, else the /48 of an IPv6
+	// one.
+	Units Units
+	// KeyDeletedAfter is how long after its epoch ends the operator deletes an
+	// epoch's key, which no archive keeps.
+	KeyDeletedAfter time.Duration
 }
 
 // The words each version states after its operator and first epoch, and the terms
@@ -202,6 +275,26 @@ var (
 		"units egress prefix",
 		"draw drand quicknet 60s after census",
 	}
+	// The clauses of a version 3 line after its carry contract, before its award
+	// cap: version 2's, with the draw mixed.
+	ctfMixedClauses = append(slices.Clone(ctfClauses[:len(ctfClauses)-1]),
+		"draw drand quicknet 60s after census mixed with operator secret committed in census",
+	)
+	// The clauses of a version 4 line after its first epoch.
+	egressHashClauses = []string{
+		"egress hash scheme " + EgressHashScheme,
+		"one random key per settlement epoch",
+		"units egress prefix",
+		"key deleted one day after its epoch",
+	}
+)
+
+// The award cap clause of a version 3 line: "award cap N alpha", N whole α from 1 to
+// MaxAwardCapAlpha, or noAwardCap.
+const (
+	awardCapPrefix = "award cap "
+	awardCapSuffix = " alpha"
+	noAwardCap     = "no award cap"
 )
 
 func extenderTerms() ExtenderTerms {
@@ -223,6 +316,23 @@ func ctfTerms(noID uint64, carry common.Address) CtfTerms {
 	}
 }
 
+func egressHashTerms() EgressHashTerms {
+	return EgressHashTerms{Scheme: EgressHashScheme, KeyPerSettlementEpoch: true, Units: UnitsEgressPrefix, KeyDeletedAfter: 24 * time.Hour}
+}
+
+// ctfMixedTerms are a version 3 line's terms: version 2's, the mixed draw and the
+// award cap, awardCapAlpha whole α or 0 for none.
+func ctfMixedTerms(noID uint64, carry common.Address, awardCapAlpha uint64) CtfTerms {
+	terms := ctfTerms(noID, carry)
+	terms.MixedDraw, terms.AwardCapRao = true, awardCapAlpha*raoPerAlpha
+	return terms
+}
+
+// AwardCapAlpha is the award cap in whole α, 0 for none.
+func (t *CtfTerms) AwardCapAlpha() uint64 {
+	return t.AwardCapRao / raoPerAlpha
+}
+
 // Entry is one amendment: the terms its line states and, once signed, the signature
 // over that line.
 type Entry struct {
@@ -235,8 +345,10 @@ type Entry struct {
 	FromEpoch uint64
 	// Extender holds a version 1 line's terms, and is nil for any other.
 	Extender *ExtenderTerms
-	// Ctf holds a version 2 line's terms, and is nil for any other.
+	// Ctf holds a version 2 or 3 line's terms, and is nil for any other.
 	Ctf *CtfTerms
+	// EgressHash holds a version 4 line's terms, and is nil for any other.
+	EgressHash *EgressHashTerms
 	// Signature is the pinned signer's EIP-191 signature of the line, as a hardware
 	// wallet returns it. A configured entry has none.
 	Signature []byte
@@ -250,19 +362,40 @@ func NewExtenders(chainID uint64, netuid uint16, noID, fromEpoch uint64) *Entry 
 	return &Entry{Version: V1, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Extender: &terms}
 }
 
-// NewCaptureTheFlag is a version 2 entry, unsigned.
+// NewCaptureTheFlag is a version 2 entry, unsigned: drawn by drand alone, with no
+// award cap. Version 3 replaces it (NewCaptureTheFlagMixed).
 func NewCaptureTheFlag(chainID uint64, netuid uint16, noID, fromEpoch uint64, carry common.Address) *Entry {
 	terms := ctfTerms(noID, carry)
 	return &Entry{Version: V2, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Ctf: &terms}
 }
 
+// NewCaptureTheFlagMixed is a version 3 entry, unsigned: drawn from drand and the
+// operator's draw secret together, each award at most awardCapAlpha whole α, or
+// uncapped for 0.
+func NewCaptureTheFlagMixed(chainID uint64, netuid uint16, noID, fromEpoch uint64, carry common.Address, awardCapAlpha uint64) *Entry {
+	terms := ctfMixedTerms(noID, carry, awardCapAlpha)
+	return &Entry{Version: V3, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, Ctf: &terms}
+}
+
+// NewEgressHashScheme is a version 4 entry, unsigned: from fromEpoch the operator keys
+// each settlement epoch's egress hashes with a random key of that epoch's own.
+func NewEgressHashScheme(chainID uint64, netuid uint16, noID, fromEpoch uint64) *Entry {
+	terms := egressHashTerms()
+	return &Entry{Version: V4, ChainID: chainID, Netuid: netuid, NoID: noID, FromEpoch: fromEpoch, EgressHash: &terms}
+}
+
 // Kind is what the entry amends, zero for a version this package does not read.
 func (e *Entry) Kind() Kind {
+	if e.Version == V5 {
+		return KindCapSafeHarbor
+	}
 	switch e.Version {
 	case V1:
 		return KindExtenders
-	case V2:
+	case V2, V3:
 		return KindCaptureTheFlag
+	case V4:
+		return KindEgressHash
 	}
 	return 0
 }
@@ -289,6 +422,10 @@ func (e *Entry) clone() *Entry {
 		terms := *e.Ctf
 		out.Ctf = &terms
 	}
+	if e.EgressHash != nil {
+		terms := *e.EgressHash
+		out.EgressHash = &terms
+	}
 	out.Signature = slices.Clone(e.Signature)
 	return &out
 }
@@ -302,16 +439,19 @@ func (e *Entry) validate() error {
 	case e.NoID == 0 || e.NoID >= ctfPoolBase:
 		return fmt.Errorf("amendment: operator %d is not an operator id, which is 1 to %d", e.NoID, ctfPoolBase-1)
 	}
+	if e.Version == V5 {
+		return e.validateCapSafeHarbor()
+	}
 	switch e.Version {
 	case V1:
-		if e.Extender == nil || e.Ctf != nil {
+		if e.Extender == nil || e.Ctf != nil || e.EgressHash != nil {
 			return fmt.Errorf("amendment: %s holds other terms than the extender pool's", e)
 		}
 		if *e.Extender != extenderTerms() {
 			return fmt.Errorf("amendment: %s has terms a v1 line does not state: %+v", e, *e.Extender)
 		}
 	case V2:
-		if e.Ctf == nil || e.Extender != nil {
+		if e.Ctf == nil || e.Extender != nil || e.EgressHash != nil {
 			return fmt.Errorf("amendment: %s holds other terms than capture the flag's", e)
 		}
 		if e.Ctf.Carry == (common.Address{}) {
@@ -319,6 +459,24 @@ func (e *Entry) validate() error {
 		}
 		if *e.Ctf != ctfTerms(e.NoID, e.Ctf.Carry) {
 			return fmt.Errorf("amendment: %s has terms a v2 line does not state: %+v", e, *e.Ctf)
+		}
+	case V3:
+		if e.Ctf == nil || e.Extender != nil || e.EgressHash != nil {
+			return fmt.Errorf("amendment: %s holds other terms than capture the flag's", e)
+		}
+		if e.Ctf.Carry == (common.Address{}) {
+			return fmt.Errorf("amendment: %s names no carry contract", e)
+		}
+		capAlpha := e.Ctf.AwardCapAlpha()
+		if capAlpha > MaxAwardCapAlpha || *e.Ctf != ctfMixedTerms(e.NoID, e.Ctf.Carry, capAlpha) {
+			return fmt.Errorf("amendment: %s has terms a v3 line does not state: %+v", e, *e.Ctf)
+		}
+	case V4:
+		if e.EgressHash == nil || e.Extender != nil || e.Ctf != nil {
+			return fmt.Errorf("amendment: %s holds other terms than the egress hash scheme's", e)
+		}
+		if *e.EgressHash != egressHashTerms() {
+			return fmt.Errorf("amendment: %s has terms a v4 line does not state: %+v", e, *e.EgressHash)
 		}
 	default:
 		return fmt.Errorf("amendment: version %d is not a line format this release reads", e.Version)
@@ -328,21 +486,34 @@ func (e *Entry) validate() error {
 
 // clauses are the entry's line after its version, one clause per term.
 func (e *Entry) clauses() []string {
+	if e.Version == V5 {
+		return e.capSafeHarborClausesOf()
+	}
 	clauses := []string{
 		"chain " + strconv.FormatUint(e.ChainID, 10),
 		"sn " + strconv.FormatUint(uint64(e.Netuid), 10),
 		"no " + strconv.FormatUint(e.NoID, 10),
 		"from epoch " + strconv.FormatUint(e.FromEpoch, 10),
 	}
-	if e.Version == V1 {
+	switch e.Version {
+	case V1:
 		return append(clauses, extenderClauses...)
+	case V4:
+		return append(clauses, egressHashClauses...)
 	}
 	clauses = append(clauses,
 		"capture the flag",
 		"ctf pool "+strconv.FormatUint(e.Ctf.CtfPool, 10),
 		"carry "+e.Ctf.Carry.Hex(),
 	)
-	return append(clauses, ctfClauses...)
+	if e.Version == V2 {
+		return append(clauses, ctfClauses...)
+	}
+	clauses = append(clauses, ctfMixedClauses...)
+	if capAlpha := e.Ctf.AwardCapAlpha(); capAlpha != 0 {
+		return append(clauses, awardCapPrefix+strconv.FormatUint(capAlpha, 10)+awardCapSuffix)
+	}
+	return append(clauses, noAwardCap)
 }
 
 // Line is the exact line the signer approves. It names everything the entry binds,
@@ -413,12 +584,19 @@ func ParseLine(line string) (*Entry, error) {
 		return nil, fmt.Errorf("amendment: the version: %w", err)
 	}
 	entry := &Entry{Version: Version(min(version, 255))}
+	if entry.Version == V5 {
+		return parseCapSafeHarbor(line, rest)
+	}
 	var count int
 	switch entry.Version {
 	case V1:
 		count = 4 + len(extenderClauses)
 	case V2:
 		count = 7 + len(ctfClauses)
+	case V3:
+		count = 7 + len(ctfMixedClauses) + 1
+	case V4:
+		count = 4 + len(egressHashClauses)
 	default:
 		return nil, fmt.Errorf("amendment: version %s is not a line format this release reads", versionText)
 	}
@@ -459,10 +637,21 @@ func ParseLine(line string) (*Entry, error) {
 		value(3, "from epoch ", whole(&entry.FromEpoch, 0, ^uint64(0))),
 	}
 	entry.Netuid = uint16(netuid)
-	if entry.Version == V2 {
+	if entry.Version == V2 || entry.Version == V3 {
 		reads = append(reads, value(6, "carry ", func(text string) (err error) {
 			carry, err = parseCarry(text)
 			return err
+		}))
+	}
+	// A version 3 line ends with its award cap: whole α, or none.
+	var capAlpha uint64
+	if last := count - 1; entry.Version == V3 && clauses[last] != noAwardCap {
+		reads = append(reads, value(last, awardCapPrefix, func(text string) error {
+			number, ok := strings.CutSuffix(text, awardCapSuffix)
+			if !ok {
+				return fmt.Errorf("want %q, a whole number of α from 1 to %d, or %q", awardCapPrefix+"N"+awardCapSuffix, MaxAwardCapAlpha, noAwardCap)
+			}
+			return whole(&capAlpha, 1, MaxAwardCapAlpha)(number)
 		}))
 	}
 	if err := errors.Join(reads...); err != nil {
@@ -475,6 +664,12 @@ func ParseLine(line string) (*Entry, error) {
 	case V2:
 		terms := ctfTerms(entry.NoID, carry)
 		entry.Ctf = &terms
+	case V3:
+		terms := ctfMixedTerms(entry.NoID, carry, capAlpha)
+		entry.Ctf = &terms
+	case V4:
+		terms := egressHashTerms()
+		entry.EgressHash = &terms
 	}
 	// Every other clause is words the version fixes, or the operator's own CTF pool.
 	// Line writes all of it, so the line must be what Line writes.
