@@ -243,8 +243,9 @@ const fleetDefaultFeeLimitRao = uint64(10_000_000)
 // (WHITEPAPER §16.1: top-level miners self-register_limit their UIDs), signed
 // by the fleet coldkey through the shared sn/chain flow. It authenticates the
 // finalized runtime against the reviewed pin, reads and prints the live burn
-// economics, refuses a burn above the ceiling, and is a dry run unless
-// --apply is given. Every broadcast is journaled under the provider state.
+// economics, refuses a burn above the ceiling, warns of devices bound to
+// another hotkey, and is a dry run unless --apply is given. Every broadcast is
+// journaled under the provider state.
 func fleetRegister(ctx context.Context, opts docopt.Opts, manifest *protocol.FleetManifest) error {
 	authority, err := loadFleetMainnetRuntimeAuthority(opts, manifest)
 	if err != nil {
@@ -292,11 +293,13 @@ func fleetRegister(ctx context.Context, opts docopt.Opts, manifest *protocol.Fle
 	}
 	defer chain.API.Client.Close()
 	fmt.Printf("fleet register: netuid %d hotkey 0x%x via %s\n", manifest.Netuid, manifest.Hotkey, endpoint)
+	apply := mustBoolOpt(opts, "--apply")
 	_, err = snchain.RegisterHotkey(ctx, chain, snchain.RegisterRequest{
 		Command: "provider fleet register", Netuid: manifest.Netuid, Hotkey: manifest.Hotkey, Coldkey: coldkey,
 		BurnLimitRao: burnLimit, FeeLimitRao: feeLimit, Allowed: []crv4.RuntimeArtifactIdentity{authority.artifactIdentity()},
 		RuntimeAdmission: authority.nativeAdmission(chain),
-		Journal:          journal, Apply: mustBoolOpt(opts, "--apply"), Output: os.Stdout,
+		Journal:          journal, Apply: apply, Output: os.Stdout,
+		Admission: fleetRegisterAdmission(chain, manifest, apply, mustBoolOpt(opts, "--register-anyway"), os.Stdout),
 	})
 	return err
 }
@@ -424,6 +427,17 @@ func fleetBind(ctx context.Context, opts docopt.Opts, manifest *protocol.FleetMa
 	defer cancel()
 	rpcs, err := authority.prepareEvm(ctx, fleetOpts(opts, "--rpc"))
 	if err != nil {
+		return err
+	}
+	clientId, err := parseClientID16(fleetOpt(opts, "--client_id"))
+	if err != nil {
+		return err
+	}
+	from, err := parseFleetEpoch(opts, "--valid_from_epoch")
+	if err != nil {
+		return err
+	}
+	if err := checkFleetBindingStartAt(ctx, rpcs, manifest, clientId, from); err != nil {
 		return err
 	}
 	binding, clientSignature, hotkeySignature, err := fleetBindingAndSign(opts, manifest)
