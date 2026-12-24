@@ -111,8 +111,8 @@ every slot carries forward into its country's pot, and the first winners are dra
 
 ## What you need to do
 
-**Miners:** nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the payout wallet
-they already use.
+**Miners:** nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the
+payout wallet they already use.
 
 **Validators:** run the sn release v2026.12.22-1131888770 or later. It reads the version 3 entry and weights the
 capture the flag pool unless your configuration sets `ctf: off`.

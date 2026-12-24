@@ -2293,7 +2293,8 @@ epoch whose carry is back.
 
 - **Server** (CAPTURETHEFLAG.md §11.1). A quarter-hour presence sampler for
   providers and extenders; the census at the end boundary, committed with
-  `commitCtfCensus` within 600 blocks, its objects published first and
+  `commitCtfCensus` within half the root window (600 blocks, and 7,200 from
+  epoch 12), its objects published first and
   kept; the wait for the drand round; the draw and the build (`ctf.Build`);
   the commit and finalize with the provider pool; then `recycle`.
   `GET /sn/ledger/account` (§8.3) serves both pools, and each entry gains
