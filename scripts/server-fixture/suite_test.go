@@ -54,6 +54,13 @@ func suiteFixtureTestInputs(t *testing.T) (string, string) {
 	if err := os.WriteFile(filepath.Join(server, "local", "suite-resource-manifest.txt"), manifest, 0600); err != nil {
 		t.Fatal(err)
 	}
+	pairKey := filepath.Join(server, filepath.FromSlash(suiteFixturePairKeySource))
+	if err := os.MkdirAll(filepath.Dir(pairKey), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pairKey, []byte("synthetic pair key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	contract := "test_env_tls_tree_complete() {\n    for host_name in fixture.example connect.fixture.example; do\n        :\n    done\n}\n"
 	if err := os.WriteFile(filepath.Join(server, "test-env.sh"), []byte(contract), 0600); err != nil {
 		t.Fatal(err)
@@ -97,8 +104,30 @@ func TestServerFixtureSuiteSatisfiesActualResourceCensus(t *testing.T) {
 	if !strings.Contains(string(manifest), "\nvault=idempotency.yml\n") {
 		wantCount--
 	}
+	// a server with the pair of signing keys names one more, and its jwt.yml signs with it
+	pairKey := strings.Contains(string(manifest), "\nvault=jwt-local-evaluator-pair.pem\n")
+	if pairKey {
+		wantCount++
+	}
 	if count != wantCount {
 		t.Fatalf("independent suite census changed: %d", count)
+	}
+	jwtConfig, err := os.ReadFile(filepath.Join(report.Workspace, "vault", "jwt.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if named := strings.Contains(string(jwtConfig), "pair_key_paths:\n  - jwt-local-evaluator-pair.pem\n"); named != pairKey {
+		t.Fatalf("jwt.yml names the pair key: %v, want %v", named, pairKey)
+	}
+	if pairKey {
+		source, err := os.ReadFile(filepath.Join(server, "local", "testdata", "vault", "local", "jwt-local-evaluator-pair.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		written, err := os.ReadFile(filepath.Join(report.Workspace, "vault", "jwt-local-evaluator-pair.pem"))
+		if err != nil || !bytes.Equal(source, written) {
+			t.Fatalf("the pair key isn't the server's: %v", err)
+		}
 	}
 	err = filepath.Walk(report.Workspace, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -159,7 +188,7 @@ func TestServerFixtureSuiteSelectsExactGeographyProfile(t *testing.T) {
 		if err := os.WriteFile(path, manifest, 0600); err != nil {
 			t.Fatal(err)
 		}
-		selectedLegacy, err := validateSuiteFixtureManifest(manifest)
+		selectedLegacy, _, err := validateSuiteFixtureManifest(manifest)
 		if err != nil || selectedLegacy != legacy {
 			t.Fatalf("geography profile differs: legacy=%v selected=%v error=%v", legacy, selectedLegacy, err)
 		}

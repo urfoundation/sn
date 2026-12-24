@@ -31,10 +31,19 @@ import (
 // The generator owns this exact typed census. A changed upstream manifest
 // requires an explicit resource implementation, never a generic empty file.
 var suiteFixtureResourceKindNames = map[string][]string{
-	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "idempotency.yml", "jwt.yml", "jwt-local-evaluator.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
+	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "idempotency.yml", "jwt.yml", "jwt-local-evaluator.pem", suiteFixturePairKeyName, "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
 	"vault_tree": {"tls"},
 	"config":     {"apple_roots.pem", "brevo.yml", "db.yml", "email.yml", "mmdb/places.yml", "pro.yml", "redis.yml", "settings.yml", "subsidy.yml", "tls.yml"},
 }
+
+// The second signing key of a client minted admin_refused (RSA-3072 then
+// ML-DSA-65). The server commits it as public, throwaway material, so the
+// fixture copies the server's own file and names it in jwt.yml.
+const (
+	suiteFixturePairKeyName   = "jwt-local-evaluator-pair.pem"
+	suiteFixturePairKeySource = "local/testdata/vault/local/" + suiteFixturePairKeyName
+	suiteFixturePairJwtConfig = fixtureJwtConfig + "pair_key_paths:\n  - " + suiteFixturePairKeyName + "\n"
+)
 
 // The Authorization the fixture's Helius webhook expects. The server refuses
 // every Helius webhook without a configured value, so the fixture carries one,
@@ -163,23 +172,24 @@ func readSuiteFixtureSource(server, relative string) ([]byte, error) {
 
 // Each supported geography profile is an exact resource set. A frozen legacy
 // server still needs disabled ipinfo/country/city resources; mixed profiles fail.
-func validateSuiteFixtureManifest(encoded []byte) (bool, error) {
+// The second answer is whether the server has the pair of signing keys.
+func validateSuiteFixtureManifest(encoded []byte) (legacyGeography bool, pairKey bool, returnErr error) {
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(bytes.NewReader(encoded))
 	if !scanner.Scan() || scanner.Text() != "format=urnetwork-server-suite-resources-v1" {
-		return false, errors.New("suite fixture manifest format differs")
+		return false, false, errors.New("suite fixture manifest format differs")
 	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if seen[line] {
-			return false, fmt.Errorf("suite fixture manifest contains duplicate resource %q", line)
+			return false, false, fmt.Errorf("suite fixture manifest contains duplicate resource %q", line)
 		}
 		seen[line] = true
 	}
 	if err := scanner.Err(); err != nil {
-		return false, err
+		return false, false, err
 	}
-	legacyGeography := !seen["config=mmdb/places.yml"]
+	legacyGeography = !seen["config=mmdb/places.yml"]
 	want := map[string]bool{}
 	for kind, names := range suiteFixtureResourceKindNames {
 		for _, name := range names {
@@ -198,16 +208,21 @@ func validateSuiteFixtureManifest(encoded []byte) (bool, error) {
 	if !seen["vault=idempotency.yml"] {
 		delete(want, "vault=idempotency.yml")
 	}
+	// A server from before the pair (server b692c3a40) names no pair key.
+	pairKey = seen["vault="+suiteFixturePairKeyName]
+	if !pairKey {
+		delete(want, "vault="+suiteFixturePairKeyName)
+	}
 	for line := range seen {
 		if !want[line] {
-			return false, fmt.Errorf("suite fixture manifest contains unknown resource %q", line)
+			return false, false, fmt.Errorf("suite fixture manifest contains unknown resource %q", line)
 		}
 		delete(want, line)
 	}
 	if len(want) != 0 {
-		return false, errors.New("suite fixture manifest is incomplete")
+		return false, false, errors.New("suite fixture manifest is incomplete")
 	}
-	return legacyGeography, nil
+	return legacyGeography, pairKey, nil
 }
 
 // The existing shell contract chooses resource aliases, not certificate
@@ -278,9 +293,16 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	legacyGeography, err := validateSuiteFixtureManifest(manifest)
+	legacyGeography, pairKey, err := validateSuiteFixtureManifest(manifest)
 	if err != nil {
 		return report, err
+	}
+	var pairKeyPem []byte
+	if pairKey {
+		pairKeyPem, err = readSuiteFixtureSource(server, suiteFixturePairKeySource)
+		if err != nil {
+			return report, err
+		}
 	}
 	contract, err := readSuiteFixtureSource(server, "test-env.sh")
 	if err != nil {
@@ -390,6 +412,13 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 		resources["vault/ipinfo.yml"] = []byte("token: ''\n")
 		resources["config/city-list.yml"] = []byte("{}\n")
 		resources["config/iso-country-list.yml"] = []byte("{}\n")
+	}
+	if pairKey {
+		resources["vault/"+suiteFixturePairKeyName] = pairKeyPem
+		// createFixture wrote jwt.yml with the first key alone
+		if err := os.WriteFile(filepath.Join(report.Workspace, "vault", "jwt.yml"), []byte(suiteFixturePairJwtConfig), 0600); err != nil {
+			return report, err
+		}
 	}
 	// the place list's directory, private like every other fixture directory
 	if err := os.MkdirAll(filepath.Join(report.Workspace, "config", "mmdb"), 0700); err != nil {
