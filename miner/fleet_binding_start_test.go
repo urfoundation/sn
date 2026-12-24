@@ -3,6 +3,7 @@
 package miner
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,5 +66,35 @@ func TestFleetBindRefusesAFarStart(t *testing.T) {
 				t.Errorf("%s: a refused binding was signed and tried", name)
 			}
 		}
+	}
+}
+
+// A bind that was sent and whose answer was lost is taken up again, also when
+// its binding is on chain and its first epoch has started, so that the same
+// epoch would be refused for a new one.
+func TestFleetBindResumesPastItsStart(t *testing.T) {
+	fixture := newFleetMainnetTestFixture(t)
+	fixture.opts["--dry-run"] = false
+	fixture.rpcFailure = func(method string) error {
+		if method == "eth_sendRawTransaction" {
+			return errors.New("synthetic accepted but acknowledgment lost")
+		}
+		return nil
+	}
+	if err := fleetBind(fixture.durable.Context, fixture.opts, fixture.manifest); err == nil {
+		t.Fatal("a send without an answer reported success")
+	}
+	fixture.stateLock.Lock()
+	fixture.evmEpoch = 10
+	fixture.evmBindings = []stabi.STCoordinatorBindingRecord{{Generation: 2, ValidFromEpoch: 10, ValidToEpoch: 20}}
+	fixture.stateLock.Unlock()
+	// resumed, then read back from the finished record
+	for range 2 {
+		if err := fleetBind(fixture.durable.Context, fixture.opts, fixture.manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := fixture.count("eth_sendRawTransaction"); got != 1 {
+		t.Fatalf("the bind was sent %d times", got)
 	}
 }
