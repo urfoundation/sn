@@ -426,6 +426,17 @@ func fleetBind(ctx context.Context, opts docopt.Opts, manifest *protocol.FleetMa
 	if err != nil {
 		return err
 	}
+	clientId, err := parseClientID16(fleetOpt(opts, "--client_id"))
+	if err != nil {
+		return err
+	}
+	from, err := parseFleetEpoch(opts, "--valid_from_epoch")
+	if err != nil {
+		return err
+	}
+	if err := checkFleetBindingStartAt(ctx, rpcs, manifest, clientId, from); err != nil {
+		return err
+	}
 	binding, clientSignature, hotkeySignature, err := fleetBindingAndSign(opts, manifest)
 	if err != nil {
 		return err

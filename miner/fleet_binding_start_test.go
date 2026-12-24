@@ -1,0 +1,69 @@
+// `provider fleet bind` must not sign or send a binding whose first epoch
+// nobody meant, such as the chain's own epoch number: it would never count.
+package miner
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/urfoundation/sn/stabi"
+)
+
+func TestFleetBindRefusesAFarStart(t *testing.T) {
+	binding := func(from uint64, to uint64) stabi.STCoordinatorBindingRecord {
+		return stabi.STCoordinatorBindingRecord{Generation: 1, ValidFromEpoch: from, ValidToEpoch: to}
+	}
+	cleaned := binding(8, 19)
+	cleaned.Cleaned = true
+	early, late := fleetBindingRunwayBlocks, fleetBindingRunwayBlocks-1
+	// the current epoch is 9
+	for _, test := range []struct {
+		name       string
+		nextBlocks uint64
+		bindings   []stabi.STCoordinatorBindingRecord
+		from       uint64
+		// the epoch the refusal names, 0 when the binding is taken
+		want uint64
+	}{
+		{name: "the next epoch", nextBlocks: early, from: 10},
+		{name: "the chain's own epoch number", nextBlocks: early, from: 40_001, want: 10},
+		{name: "the epoch after the next", nextBlocks: early, from: 11, want: 10},
+		{name: "the epoch after the next, close to the next", nextBlocks: late, from: 11},
+		{name: "two epochs after the next, close to the next", nextBlocks: late, from: 12, want: 10},
+		{name: "the current epoch", nextBlocks: early, from: 9, want: 10},
+		{name: "after its binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19)}, from: 20},
+		{name: "later than after its binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19)}, from: 21, want: 20},
+		{name: "after its renewal", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19), binding(20, 31)}, from: 32},
+		{name: "past its renewal", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19), binding(20, 31)}, from: 33, want: 32},
+		{name: "after a binding that ended", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(1, 8)}, from: 10},
+		{name: "after a cleaned binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{cleaned}, from: 20, want: 10},
+		{name: "after a far binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(40_001, 40_012)}, from: 40_013, want: 10},
+	} {
+		for _, mainnet := range []bool{true, false} {
+			name := test.name + ", mainnet " + strconv.FormatBool(mainnet)
+			fixture := newFleetMainnetTestFixture(t)
+			if !mainnet {
+				fixture.manifest.ChainID, fixture.evmChainId = 945, 945
+				delete(fixture.opts, "--mainnet-runtime-authority")
+				delete(fixture.opts, "--mainnet-runtime-authority-sha256")
+			}
+			fixture.evmNextEpochBlocks, fixture.evmBindings = test.nextBlocks, test.bindings
+			fixture.opts["--valid_from_epoch"] = strconv.FormatUint(test.from, 10)
+			fixture.opts["--valid_to_epoch"] = strconv.FormatUint(test.from+11, 10)
+			err := fleetBind(fixture.durable.Context, fixture.opts, fixture.manifest)
+			if test.want == 0 {
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+				continue
+			}
+			if want := "it has to be " + strconv.FormatUint(test.want, 10) + ", which begins around "; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v, want %q", name, err, want)
+			}
+			if fixture.count("eth_estimateGas") != 0 {
+				t.Errorf("%s: a refused binding was signed and tried", name)
+			}
+		}
+	}
+}

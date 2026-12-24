@@ -378,7 +378,8 @@ Options:
 	                                   client, so every provider also gets --allow-client-registration.
 	--operator=<domain>                auth: authenticate to this operator from the operator list and write its
 	                                   jwt in operators/<domain> below the provider state directory.
-	--valid_from_epoch=<e>             First settlement epoch in which a binding is active.
+	--valid_from_epoch=<e>             First settlement epoch in which a binding is active: the next one, or the one
+	                                   after the client's binding. It is not the chain's own epoch number.
 	--valid_to_epoch=<e>               Last settlement epoch in which a binding is active.
 	--effective_epoch=<e>              Future epoch at which a fleet revocation takes effect.
 	--relayer_key_file=<path>          EVM transaction relayer key; it receives no binding ownership.

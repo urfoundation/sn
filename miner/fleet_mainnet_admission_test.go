@@ -134,7 +134,9 @@ func TestFleetMainnetBindCommandRequiresActualEvmRuntime(t *testing.T) {
 	if err := fleetBind(fixture.durable.Context, fixture.opts, fixture.manifest); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.count("eth_call") != 1 || fixture.count("eth_estimateGas") != 1 || fixture.count("eth_sendRawTransaction") != 0 || fixture.count("state_getStorageHash") < 2 {
+	// the preflight, and the current epoch, the client's binding and the next
+	// epoch's first block
+	if fixture.count("eth_call") != 4 || fixture.count("eth_estimateGas") != 1 || fixture.count("eth_sendRawTransaction") != 0 || fixture.count("state_getStorageHash") < 2 {
 		t.Fatal("binding lost its mainnet admission or dry-run boundary")
 	}
 }
