@@ -25,6 +25,8 @@ type RegisterRequest struct {
 	Journal      *Journal
 	Apply        bool
 	Output       io.Writer
+	// Optional last check of a registration that is due, before it is signed.
+	Admission func(context.Context) error
 	// Optional owner approval repeated before signing/broadcast and at receipt.
 	RuntimeAdmission func(context.Context, types.Hash) error
 	ExecutionRuntime func(context.Context, types.Hash) (crv4.AuthenticatedRuntimeArtifact, error)
@@ -120,6 +122,11 @@ func RegisterHotkey(ctx context.Context, chain *crv4.Chain, req RegisterRequest)
 		return result, nil
 	}
 	fmt.Fprintf(req.Output, "burn limit: %d rao (register_limit refuses a higher live burn)\n", limit)
+	if req.Admission != nil {
+		if err := req.Admission(ctx); err != nil {
+			return result, err
+		}
+	}
 	call, err := BurnRegisterLimitCall(bound.Meta, req.Netuid, req.Hotkey, limit)
 	if err != nil {
 		return result, err

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/urfoundation/sn/evmrpc"
 	"github.com/urfoundation/sn/miner/onchain"
 	"github.com/urfoundation/sn/protocol"
+	"github.com/urfoundation/sn/stabi"
 )
 
 const (
@@ -30,6 +32,65 @@ const (
 	fleetBindingBlockTime = 12 * time.Second
 )
 
+// fleetCoordinatorView reads the coordinator at one block, over the native or
+// the EVM endpoint of the chain: both answer eth_call.
+type fleetCoordinatorView struct {
+	rpc interface {
+		CallContext(ctx context.Context, result any, method string, args ...any) error
+	}
+	coordinator [20]byte
+	block       string
+}
+
+func (self fleetCoordinatorView) call(ctx context.Context, calldata []byte) ([]byte, error) {
+	var result hexutil.Bytes
+	err := self.rpc.CallContext(ctx, &result, "eth_call", map[string]any{"to": common.Address(self.coordinator).Hex(), "data": hexutil.Encode(calldata)}, self.block)
+	return result, err
+}
+
+func (self fleetCoordinatorView) currentEpoch(ctx context.Context) (uint64, error) {
+	result, err := self.call(ctx, stCoordinator.PackCurrentEpoch())
+	if err != nil {
+		return 0, err
+	}
+	epoch, err := stCoordinator.UnpackCurrentEpoch(result)
+	if err != nil {
+		return 0, err
+	}
+	if !epoch.IsUint64() {
+		return 0, errors.New("coordinator epoch exceeds uint64")
+	}
+	return epoch.Uint64(), nil
+}
+
+// bindingAt is the client's binding that covers the epoch, nil without one.
+func (self fleetCoordinatorView) bindingAt(ctx context.Context, clientId [16]byte, epoch uint64) (*stabi.STCoordinatorBindingRecord, error) {
+	return self.binding(ctx, clientId, epoch, epoch)
+}
+
+// lastBinding is the client's last binding, whenever it begins, nil without
+// one or when it ends before the epoch. The next binding has to begin after it.
+func (self fleetCoordinatorView) lastBinding(ctx context.Context, clientId [16]byte, epoch uint64) (*stabi.STCoordinatorBindingRecord, error) {
+	return self.binding(ctx, clientId, math.MaxUint64, epoch)
+}
+
+// binding is the last of the client's bindings that begin no later than the
+// epoch latest, nil when there is none, or it was cleaned or ends before until.
+func (self fleetCoordinatorView) binding(ctx context.Context, clientId [16]byte, latest uint64, until uint64) (*stabi.STCoordinatorBindingRecord, error) {
+	result, err := self.call(ctx, stCoordinator.PackBindingAt(clientId, new(big.Int).SetUint64(latest)))
+	if err != nil {
+		return nil, err
+	}
+	binding, err := stCoordinator.UnpackBindingAt(result)
+	if err != nil {
+		return nil, err
+	}
+	if record := binding.Record; record.Generation != 0 && !record.Cleaned && until <= record.ValidToEpoch {
+		return &record, nil
+	}
+	return nil, nil
+}
+
 // fleetBindingStarts is what one client's next binding may start with.
 type fleetBindingStarts struct {
 	// the epoch after the current one
@@ -39,10 +100,24 @@ type fleetBindingStarts struct {
 	start uint64
 	// from the head to the first block of next, and of start
 	nextBlocks, startBlocks uint64
+	// the client's last binding when it begins later than start: no other can
+	// be made before it is revoked
+	far *stabi.STCoordinatorBindingRecord
 }
 
 // refusal says why a binding can't start with the epoch from, nil when it can.
 func (self fleetBindingStarts) refusal(from uint64, now time.Time) error {
+	if self.far != nil {
+		advice := ""
+		if self.far.ValidFromEpoch == self.next+1 {
+			// made when the next epoch was too close
+			advice = "there is nothing more to do; to replace it, "
+		}
+		return fmt.Errorf(
+			"the client already has a binding, which begins with epoch %d: %sfirst revoke it with its own manifest, of generation %d, and --effective_epoch=%d, then publish a manifest of a higher generation and bind with --valid_from_epoch=%d; nothing was signed or sent",
+			self.far.ValidFromEpoch, advice, self.far.Generation, self.next, self.start,
+		)
+	}
 	if from == self.start || from == self.next || from == self.next+1 && self.nextBlocks < fleetBindingRunwayBlocks {
 		return nil
 	}
@@ -59,13 +134,9 @@ func readFleetBindingStarts(ctx context.Context, client *ethclient.Client, manif
 	if err != nil {
 		return fleetBindingStarts{}, err
 	}
-	view := func(calldata []byte) ([]byte, error) {
-		var result hexutil.Bytes
-		err := client.Client().CallContext(ctx, &result, "eth_call", map[string]any{"to": common.Address(manifest.Coordinator).Hex(), "data": hexutil.Encode(calldata)}, hexutil.EncodeUint64(head.Number))
-		return result, err
-	}
+	view := fleetCoordinatorView{rpc: client.Client(), coordinator: manifest.Coordinator, block: hexutil.EncodeUint64(head.Number)}
 	blocksTo := func(epoch uint64) (uint64, error) {
-		result, err := view(stCoordinator.PackEpochStartBlock(new(big.Int).SetUint64(epoch)))
+		result, err := view.call(ctx, stCoordinator.PackEpochStartBlock(new(big.Int).SetUint64(epoch)))
 		if err != nil {
 			return 0, err
 		}
@@ -79,32 +150,23 @@ func readFleetBindingStarts(ctx context.Context, client *ethclient.Client, manif
 		return block.Uint64() - min(block.Uint64(), head.Number), nil
 	}
 
-	result, err := view(stCoordinator.PackCurrentEpoch())
+	epoch, err := view.currentEpoch(ctx)
 	if err != nil {
 		return fleetBindingStarts{}, err
 	}
-	epoch, err := stCoordinator.UnpackCurrentEpoch(result)
-	if err != nil {
-		return fleetBindingStarts{}, err
-	}
-	if !epoch.IsUint64() {
-		return fleetBindingStarts{}, errors.New("coordinator epoch exceeds uint64")
-	}
-	starts := fleetBindingStarts{next: epoch.Uint64() + 1, start: epoch.Uint64() + 1}
+	starts := fleetBindingStarts{next: epoch + 1, start: epoch + 1}
 	for {
-		result, err := view(stCoordinator.PackBindingAt(clientId, new(big.Int).SetUint64(starts.start)))
+		record, err := view.bindingAt(ctx, clientId, starts.start)
 		if err != nil {
 			return fleetBindingStarts{}, err
 		}
-		binding, err := stCoordinator.UnpackBindingAt(result)
-		if err != nil {
-			return fleetBindingStarts{}, err
-		}
-		// Record is the last binding from the epoch or before it, also one that ended
-		if record := binding.Record; record.Generation == 0 || record.Cleaned || record.ValidToEpoch < starts.start {
+		if record == nil {
 			break
 		}
-		starts.start = binding.Record.ValidToEpoch + 1
+		starts.start = record.ValidToEpoch + 1
+	}
+	if starts.far, err = view.lastBinding(ctx, clientId, starts.start); err != nil {
+		return fleetBindingStarts{}, err
 	}
 	if starts.nextBlocks, err = blocksTo(starts.next); err != nil {
 		return fleetBindingStarts{}, err

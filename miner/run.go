@@ -159,7 +159,7 @@ Usage:
     provider fleet manifest --manifest=<path>
         [-v...]
     provider fleet register --manifest=<path> --hotkey_seed_file=<path> --coldkey_seed_file=<path> --substrate=<ws_url>...
-        [--burn_limit_rao=<n>] [--fee_limit_rao=<n>] [--apply | --dry-run]
+        [--burn_limit_rao=<n>] [--fee_limit_rao=<n>] [--register-anyway] [--apply | --dry-run]
         [--provisional-runtime-compatibility=<profile> --runtime-observation-dir=<path>]
         [--mainnet-runtime-authority=<path> --mainnet-runtime-authority-sha256=<hex>]
         [--durable-volumes=<path> --durable-volumes-sha256=<hash>]
@@ -311,6 +311,10 @@ Options:
                                      the runtime rejects a higher live burn. Omitted: the burn observed at the read.
     --fee_limit_rao=<n>              fleet register: maximum native transaction fee in rao, checked with
                                      payment_queryInfo before broadcast [default: 10000000].
+    --register-anyway                fleet register: with --apply, register this hotkey although a device of the
+                                     fleet has a binding to another one, or that couldn't be checked. The burn
+                                     isn't refunded, and such a device can't be bound to this hotkey until its
+                                     binding ends or is revoked.
     --apply                          fleet register: sign, journal and broadcast. Without it the command is a dry
                                      run that reads the live burn economics and quotes the signed extrinsic.
 	--no-fleet-auto-sign                 provide: this device never signs a Top 200 fleet binding by itself, and

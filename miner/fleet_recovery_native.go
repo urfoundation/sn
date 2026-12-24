@@ -229,7 +229,8 @@ func fleetRecoverableNative(ctx context.Context, opts docopt.Opts, manifest *pro
 		receiptRuntime := func(readCtx context.Context, block types.Hash) (crv4.AuthenticatedRuntimeArtifact, error) {
 			return authority.authenticateFor(readCtx, chain, block, crv4.FleetRegistrationRead)
 		}
-		result, err := snchain.RegisterHotkey(ctx, view, snchain.RegisterRequest{Command: "provider fleet register", Netuid: manifest.Netuid, Hotkey: manifest.Hotkey, Coldkey: key, BurnLimitRao: burnLimit, FeeLimitRao: feeLimit, Allowed: authority.artifactIdentities(), RuntimeAdmission: admission, ExecutionRuntime: authority.executionAdmission(chain, start, purpose), ReceiptRuntime: receiptRuntime, Journal: journal, Apply: mustBoolOpt(opts, "--apply"), Output: os.Stdout, Prepared: prepare, BeforeBroadcast: before})
+		apply := mustBoolOpt(opts, "--apply")
+		result, err := snchain.RegisterHotkey(ctx, view, snchain.RegisterRequest{Command: "provider fleet register", Netuid: manifest.Netuid, Hotkey: manifest.Hotkey, Coldkey: key, BurnLimitRao: burnLimit, FeeLimitRao: feeLimit, Allowed: authority.artifactIdentities(), RuntimeAdmission: admission, ExecutionRuntime: authority.executionAdmission(chain, start, purpose), ReceiptRuntime: receiptRuntime, Journal: journal, Apply: apply, Output: os.Stdout, Admission: fleetRegisterAdmission(view, manifest, apply, mustBoolOpt(opts, "--register-anyway"), os.Stdout), Prepared: prepare, BeforeBroadcast: before})
 		if err != nil {
 			if record != nil {
 				return fleetRecoveryUnresolved(record, err)

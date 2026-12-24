@@ -26,6 +26,8 @@ func TestFleetBindRefusesAFarStart(t *testing.T) {
 		from       uint64
 		// the epoch the refusal names, 0 when the binding is taken
 		want uint64
+		// how the refusal begins that says to revoke the binding on record
+		revoke string
 	}{
 		{name: "the next epoch", nextBlocks: early, from: 10},
 		{name: "the chain's own epoch number", nextBlocks: early, from: 40_001, want: 10},
@@ -39,7 +41,12 @@ func TestFleetBindRefusesAFarStart(t *testing.T) {
 		{name: "past its renewal", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19), binding(20, 31)}, from: 33, want: 32},
 		{name: "after a binding that ended", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(1, 8)}, from: 10},
 		{name: "after a cleaned binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{cleaned}, from: 20, want: 10},
-		{name: "after a far binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(40_001, 40_012)}, from: 40_013, want: 10},
+		{name: "after a far binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(40_001, 40_012)}, from: 40_013, want: 10, revoke: "epoch 40001: "},
+		{name: "the next epoch before a far binding", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(40_001, 40_012)}, from: 10, want: 10, revoke: "epoch 40001: "},
+		{name: "between its binding and a far one", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(8, 19), binding(40_001, 40_012)}, from: 20, want: 20, revoke: "epoch 40001: "},
+		{name: "the next epoch, with a binding made close to it", nextBlocks: late, bindings: []stabi.STCoordinatorBindingRecord{binding(11, 22)}, from: 10, want: 10, revoke: "epoch 11: there is nothing more to do; to replace it, "},
+		{name: "a binding made close to the next epoch, once more", nextBlocks: late, bindings: []stabi.STCoordinatorBindingRecord{binding(11, 22)}, from: 11, want: 10, revoke: "epoch 11: there is nothing more to do; to replace it, "},
+		{name: "the next epoch after a far binding was revoked", nextBlocks: early, bindings: []stabi.STCoordinatorBindingRecord{binding(40_001, 9)}, from: 10},
 	} {
 		for _, mainnet := range []bool{true, false} {
 			name := test.name + ", mainnet " + strconv.FormatBool(mainnet)
@@ -59,7 +66,11 @@ func TestFleetBindRefusesAFarStart(t *testing.T) {
 				}
 				continue
 			}
-			if want := "it has to be " + strconv.FormatUint(test.want, 10) + ", which begins around "; err == nil || !strings.Contains(err.Error(), want) {
+			want := "it has to be " + strconv.FormatUint(test.want, 10) + ", which begins around "
+			if test.revoke != "" {
+				want = "which begins with " + test.revoke + "first revoke it with its own manifest, of generation 1, and --effective_epoch=10, then publish a manifest of a higher generation and bind with --valid_from_epoch=" + strconv.FormatUint(test.want, 10) + ";"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: %v, want %q", name, err, want)
 			}
 			if fixture.count("eth_estimateGas") != 0 {
