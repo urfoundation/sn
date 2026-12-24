@@ -67,9 +67,13 @@ share itself does not change: it is a tenth of the miners' allocation, as before
 
 | Channel | Until epoch 12 ends | From epoch 13 |
 | --- | ---: | ---: |
-| Provider pools | 7/10, and all of it while no top-level miner is weighted | 4/10, and 9/10 while no top-level miner is weighted |
+| Provider pools | 7/10 | 4/10 |
 | Capture the flag | none | 1/10 |
 | Top-level miners | 3/10 | 5/10 |
+
+So from epoch 13 the provider pools' part becomes smaller, and the top-level miners' part larger. While no top-level
+miner is weighted, the provider pools also get the top-level miners' share: the whole providers' share through epoch
+12, and 9/10 of it from epoch 13.
 
 At epoch 4's scale, the providers' share was 1,195.84 α. Capture the flag then gets about 119.58 α an epoch, and a
 slot is worth about 0.048 α; a country with no eligible miners adds about 0.48 α to its two pots each epoch. These
@@ -94,17 +98,24 @@ pool account it never expires. URnetwork does not touch and is not responsible f
 | Epoch 12 | 9,801,628 to 9,852,027 | December 25, 18:40 to January 1, 18:40 |
 | Epoch 13 starts; presence counts from here | 9,852,028 | January 1, 18:40 |
 | Epoch 13 ends | 9,902,428 | January 8, 18:40 |
-| Its list committed by | 9,903,028 | January 8, 20:40 |
-| Its root committed by, with the provider pool's | 9,903,628 | January 8, 22:40 |
-| Its claims open, after the validator's approval and the 14,400-block challenge period | | around January 10 |
+| Its list committed by, at the latest; the draw follows | 9,909,628 | January 9, 18:40 |
+| Its root committed by, at the latest, with the provider pool's | 9,916,828 | January 10, 18:40 |
+| Its claims open, after the validator's approval and the 14,400-block challenge period | | January 10 to 12 |
+
+Since epoch 12, a root can be committed up to 14,400 blocks after its epoch's end, and the operator's list up to half
+of that, 7,200 blocks. The 14,400-block challenge period starts when the root is committed, so the day claims open
+depends on that day.
 
 If the operator's draw is not ready when epoch 13 ends, it commits no list for epoch 13. No winners are drawn for it,
 every slot carries forward into its country's pot, and the first winners are drawn in epoch 14.
 
 ## What you need to do
 
-Nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the payout wallet
+**Miners:** nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the payout wallet
 they already use.
+
+**Validators:** run the sn release v2026.12.22-1131888770 or later. It reads the version 3 entry and weights the
+capture the flag pool unless your configuration sets `ctf: off`.
 
 Every country's slots and pots are at [ur.xyz/ctf](https://ur.xyz/ctf), which counts down to the start. The milestones
 are on the [mainnet timeline](https://ur.xyz/mainnet#capture-the-flag-starts). The design is
