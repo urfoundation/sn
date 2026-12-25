@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 // Transaction is a parsed legacy or v0 transaction: the signature slots and
@@ -154,7 +156,7 @@ func (t *Transaction) Sign(key ed25519.PrivateKey) error {
 // SignedBy reports whether pub's slot holds a valid signature of the message.
 func (t *Transaction) SignedBy(pub PublicKey) bool {
 	i := t.slot(pub)
-	return i >= 0 && ed25519.Verify(ed25519.PublicKey(pub[:]), t.Message, t.Signatures[i][:])
+	return i >= 0 && connectprotocol.VerifyEd25519(pub[:], t.Message, t.Signatures[i][:])
 }
 
 // Serialize is the wire format ParseTransaction reads.
@@ -195,12 +197,17 @@ func (r *reader) take(n int) []byte {
 }
 
 // compactU16 reads Solana's shortvec: 7 bits per byte, little-endian, at most
-// three bytes.
+// three bytes, in the shortest form only. A last byte of zero after the first
+// would write the same value again in a longer form, which Solana refuses.
 func (r *reader) compactU16() int {
 	value := 0
 	for shift := 0; shift < 21; shift += 7 {
 		b := r.take(1)
 		if b == nil {
+			return 0
+		}
+		if 0 < shift && b[0] == 0 {
+			r.err = errors.New("solana: compact-u16 not in its shortest form")
 			return 0
 		}
 		value |= int(b[0]&0x7f) << shift

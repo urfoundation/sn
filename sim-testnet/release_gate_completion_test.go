@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Bash assigns partial data even when read times out. Consume real FIFO bytes
@@ -121,6 +122,123 @@ exit 0
 	second, err := os.ReadFile(filepath.Join(self.root, "second-fragment-state"))
 	if err != nil || string(second) != "7 0 1 0\n" {
 		t.Fatalf("next completion lost real failure or final cleanup: %q error=%v", second, err)
+	}
+}
+
+// A lost owner and a held survivor beside one joined owner. Taking the lost
+// owner's own completion and acknowledging it ends that owner with its slot
+// pending, as a completion that never arrived does. The survivor's completion is
+// still to come, so its real FIFO orders both parts of a cut record.
+const releaseGateLostOwnerFixture = `
+phase_done() { true; }
+phase_lost() { true; }
+phase_survivor() { read -r release < "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/control-b"; return 23; }
+release_gate_start done phase_done
+release_gate_wait_one
+if (( lost_index == 1 )); then
+  release_gate_start lost phase_lost
+  release_gate_start survivor phase_survivor
+else
+  release_gate_start survivor phase_survivor
+  release_gate_start lost phase_lost
+fi
+survivor_index=$((3 - lost_index))
+IFS=' ' read -r index status extra <&"$release_gate_completion_fd"
+[[ "$index" == "$lost_index" && "$status" == 0 && -z "$extra" ]]
+printf 'joined\n' >&"${release_gate_ack_fds[lost_index]}"
+wait "${release_gate_pids[lost_index]}"
+fixture_fragment_parts=1
+` + releaseGateTimedFragmentReadFixture + `
+# Record every call's result with the pending slots it leaves.
+fixture_wait_one() {
+  local result=0
+  release_gate_wait_one || result=$?
+  printf '%s:%s:%s ' "$result" "${release_gate_pending[lost_index]}" "${release_gate_pending[survivor_index]}" >> "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/partial-state"
+}
+# Join a survivor that the queue could not, without changing what was recorded.
+fixture_compensate() {
+  unset -f read
+  if [[ "${release_gate_pending[survivor_index]}" == 1 ]]; then
+    printf 'joined\n' >&"${release_gate_ack_fds[survivor_index]}"
+    release_gate_reap_job "$survivor_index"
+  fi
+}
+`
+
+// A call that returns for a lost owner has already taken the first bytes of the
+// survivor's completion. The next call must read the record they begin.
+func TestReleaseGateJobsKeepPartialCompletionAcrossLostOwner(t *testing.T) {
+	for _, lostIndex := range []int{1, 2} {
+		// The survivor's record is its index, a space, 23 and the newline.
+		for _, bytes := range []int{1, 2, 3, 4} {
+			self := newReleaseGateJobsFixture(t, `
+lost_index=`+strconv.Itoa(lostIndex)+`
+fixture_fragment_bytes=`+strconv.Itoa(bytes)+`
+`+releaseGateLostOwnerFixture+`
+printf 'release\n' > "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/control-b"
+fixture_wait_one
+fixture_wait_one
+printf '%s\n' "${release_gate_exits[survivor_index]:-none}" >> "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/partial-state"
+fixture_compensate
+exit 0
+`)
+			// The lost owner's slot stays unproven whatever the survivor reports.
+			select {
+			case <-self.finished:
+			case <-time.After(20 * time.Second):
+				t.Fatalf("queue did not join\n%s", self.state())
+			}
+			state, err := os.ReadFile(filepath.Join(self.root, "partial-state"))
+			if err != nil || string(state) != "1:1:1 0:1:0 23\n" {
+				t.Fatalf("a lost owner discarded %d bytes of the survivor's completion (lost index=%d): %q error=%v\n%s", bytes, lostIndex, state, err, self.output.String())
+			}
+			self.join(t, 23)
+			output := self.output.String()
+			if !strings.Contains(output, "child owner disappeared without completion") || !strings.Contains(output, "joined survivor (exit 23)") || !strings.Contains(output, "private services retained") {
+				t.Fatalf("survivor join or unproven cleanup lost attribution:\n%s", output)
+			}
+			if _, err := os.Stat(filepath.Join(self.root, "cleaned")); !os.IsNotExist(err) {
+				t.Fatalf("unproven pending owner permitted service mutation: %v", err)
+			}
+		}
+	}
+}
+
+// A record that a lost owner's return cut in two gets the refusal it would get
+// whole, and leaves nothing behind for the survivor's genuine completion.
+func TestReleaseGateJobsRefusePartialCompletionAcrossLostOwner(t *testing.T) {
+	for _, item := range []struct {
+		name    string
+		data    string
+		bytes   int
+		message string
+	}{
+		{name: "one over", data: "123456789 255", bytes: 6, message: "completion record exceeds 12 data bytes"},
+		{name: "extra field", data: "0 0 extra", bytes: 3, message: "completion has malformed index/status fields"},
+		{name: "outside the census", data: "12345678 255", bytes: 4, message: "completion index is outside the admitted census"},
+		{name: "already joined", data: "0 0", bytes: 1, message: "completion names an inactive or already joined owner"},
+	} {
+		self := newReleaseGateJobsFixture(t, `
+lost_index=1
+fixture_fragment_bytes=`+strconv.Itoa(item.bytes)+`
+`+releaseGateLostOwnerFixture+`
+printf '%s\n' '`+item.data+`' >&"$release_gate_completion_fd"
+fixture_wait_one
+fixture_wait_one
+printf 'release\n' > "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/control-b"
+fixture_wait_one
+printf '\n' >> "$RELEASE_GATE_QUEUE_FIXTURE_ROOT/partial-state"
+fixture_compensate
+exit 0
+`)
+		self.join(t, 23)
+		state, err := os.ReadFile(filepath.Join(self.root, "partial-state"))
+		if err != nil || string(state) != "1:1:1 1:1:1 0:1:0 \n" {
+			t.Fatalf("%s: a record cut by a lost owner was accepted or left a residue: %q error=%v\n%s", item.name, state, err, self.output.String())
+		}
+		if strings.Count(self.output.String(), item.message) != 1 {
+			t.Fatalf("%s: cut record lost its diagnostic %q:\n%s", item.name, item.message, self.output.String())
+		}
 	}
 }
 

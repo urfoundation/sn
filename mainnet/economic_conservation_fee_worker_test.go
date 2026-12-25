@@ -272,7 +272,7 @@ func TestEconomicConservationPublicCancelJoinsHeldFeeReplayAfterHealthyPublicati
 	if code != 0 || publications != 1 || !joined.Load() {
 		t.Fatal("owner returned before joining its held fee verifier", code, publications, joined.Load(), diagnostic.String())
 	}
-	if err := <-completed; !errors.Is(err, context.Canceled) || !monitorOnlyCancellationCauses(err, 0) {
+	if err := <-completed; !errors.Is(err, context.Canceled) || !monitorOnlyCancellationCauses(err) {
 		t.Fatal("owned fee cancellation gained an invented integrity failure", err)
 	}
 	state := f.observer.state(t)

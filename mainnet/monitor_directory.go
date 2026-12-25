@@ -50,7 +50,7 @@ func monitorNamedObservation(err error) error {
 	}
 	// Cancellation is a caller outcome, not an unavailable physical fact.
 	// Mixed independent causes still follow the ordinary hard-error rules.
-	if monitorOnlyCancellationCauses(err, 0) {
+	if monitorOnlyCancellationCauses(err) {
 		return err
 	}
 	if errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EBADF) {

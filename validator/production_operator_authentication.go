@@ -76,7 +76,6 @@ func (self *releaseRuntimeV2) authenticationPending(intent *SteeringIntent) erro
 // These are completed application refusals or the dedicated idempotent route's
 // unresolved physical reply. Arbitrary decoder/custody errors remain hard.
 func productionRegistrationWait(err error) (bool, bool) {
-	remaining := 512
 	blocked := false
 	wait := releaseErrorGraph(err, func(cause error) bool {
 		switch value := cause.(type) {
@@ -90,7 +89,7 @@ func productionRegistrationWait(err error) (bool, bool) {
 			return true
 		}
 		return false
-	}, 0, &remaining)
+	})
 	return wait, wait && blocked
 }
 
@@ -108,7 +107,6 @@ func productionRegistrationRecoveryCode(err error) string {
 // alive. A local descriptor/ledger/intent error joined to them remains shared
 // failure; no arbitrary error text or generic hard leaf is downgraded here.
 func productionRegistrationLocalFailure(err error) bool {
-	remaining := 512
 	return releaseErrorGraph(err, func(cause error) bool {
 		if cause == context.DeadlineExceeded {
 			return true
@@ -122,7 +120,7 @@ func productionRegistrationLocalFailure(err error) bool {
 			return 400 <= value.StatusCode && value.StatusCode <= 599
 		}
 		return false
-	}, 0, &remaining)
+	})
 }
 
 func observeProductionAuthenticationWait(ctx context.Context, progress *releaseProgress, wait *productionOperatorAuthenticationPending) {

@@ -523,7 +523,7 @@ func sampleEconomicConservationWithNativeWorker(ctx context.Context, policy econ
 // input policy, with bounded reads and no signing or transaction submission.
 func runEconomicConservationCommand(ctx context.Context, args []string, stdout, stderr io.Writer, now func() time.Time, hooks monitorServiceHooks) (code int) {
 	refuse := func(err error) int {
-		if ctx.Err() != nil && monitorOnlyCancellationCauses(err, 0) {
+		if ctx.Err() != nil && monitorOnlyCancellationCauses(err) {
 			return 0
 		}
 		fmt.Fprintln(stderr, err)
@@ -710,7 +710,7 @@ func runEconomicConservationCommand(ctx context.Context, args []string, stdout, 
 		entitlementWorker.start(state)
 		next, nativeCurrent, vaultCurrent, err := sampleEconomicConservationWithNativeWorker(ctx, policy, state, native, vault, now().UTC(), hooks, nativeWorker)
 		if err != nil {
-			if ctx.Err() != nil && monitorOnlyCancellationCauses(err, 0) {
+			if ctx.Err() != nil && monitorOnlyCancellationCauses(err) {
 				return 0
 			}
 			fmt.Fprintln(stderr, err)
@@ -729,7 +729,7 @@ func runEconomicConservationCommand(ctx context.Context, args []string, stdout, 
 		for _, result := range entitlementWorker.take(!*follow) {
 			next, err = applyEconomicEntitlementResult(ctx, policy, next, result)
 			if err != nil {
-				if ctx.Err() != nil && monitorOnlyCancellationCauses(err, 0) {
+				if ctx.Err() != nil && monitorOnlyCancellationCauses(err) {
 					return 0
 				}
 				fmt.Fprintln(stderr, err)

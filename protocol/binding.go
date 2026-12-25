@@ -8,6 +8,8 @@ import (
 
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/vedhavyas/go-subkey/v2/sr25519"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 const FleetBindingDomain = "urnetwork/fleet-binding/v1"
@@ -108,7 +110,7 @@ func (self FleetRevoke) SignClient(privateKey ed25519.PrivateKey) ([]byte, error
 // Verifies consent against the key stored in the prior binding record.
 func (self FleetRevoke) VerifyClient(publicKey ed25519.PublicKey, signature []byte) bool {
 	digest, err := self.Digest()
-	return err == nil && len(publicKey) == ed25519.PublicKeySize && ed25519.Verify(publicKey, digest[:], signature)
+	return err == nil && connectprotocol.VerifyEd25519(publicKey, digest[:], signature)
 }
 
 func (b FleetBinding) Validate() error {
@@ -179,7 +181,7 @@ func (b FleetBinding) SignClient(privateKey ed25519.PrivateKey) ([]byte, error) 
 
 func (b FleetBinding) VerifyClient(signature []byte) bool {
 	digest, err := b.Digest()
-	return err == nil && ed25519.Verify(ed25519.PublicKey(b.ClientKey[:]), digest[:], signature)
+	return err == nil && connectprotocol.VerifyEd25519(b.ClientKey[:], digest[:], signature)
 }
 
 func (b FleetBinding) VerifyHotkey(signature []byte) bool {

@@ -11,6 +11,7 @@ CheckMetadataHash's digest exactly as on the device.
 
 import asyncio
 import hashlib
+import json
 import os
 import secrets
 import sys
@@ -73,6 +74,51 @@ class Unit(unittest.TestCase):
                 ga.parse(base + extra)
 
 
+class Parity(unittest.TestCase):
+    """The encodings against the vectors of testdata/guardian_associate_vectors.json.
+
+    go-subkey, gsrpc's SCALE codec, golang.org/x/crypto and pierrec's xxhash give the answers;
+    tools/parityvectors writes the file and says what each kind holds.
+    """
+
+    def of_kind(self, kind, at_least):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "guardian_associate_vectors.json")
+        with open(path, encoding="utf-8") as file:
+            vectors = [vector for vector in json.load(file) if vector["kind"] == kind]
+        self.assertGreaterEqual(len(vectors), at_least, kind)
+        return vectors
+
+    def test_storage_keys(self):
+        for vector in self.of_kind("valuekey", 7):
+            self.assertEqual(ga.value_key(*vector["in"]), "0x" + vector["out"][0])
+        for vector in self.of_kind("mapkey", 50):
+            pallet, item, account, hasher = vector["in"]
+            self.assertEqual(ga.map_key(pallet, item, bytes.fromhex(account), hasher), "0x" + vector["out"][0])
+
+    def test_swap_commitments(self):
+        for vector in self.of_kind("swap", 14):
+            self.assertEqual(ga.legacy_swap_hash(bytes.fromhex(vector["in"][0])).hex(), vector["out"][0])
+        for vector in self.of_kind("swapv2", 28):
+            account, import_policies = vector["in"]
+            self.assertEqual(ga.v2_swap_hash(bytes.fromhex(account), import_policies == "true").hex(), vector["out"][0])
+
+    def test_compact_lengths(self):
+        for vector in self.of_kind("compact", 10):
+            raw = bytes.fromhex(vector["in"][0])
+            if vector["out"][0] == "refused":
+                with self.assertRaises(ValueError):
+                    ga.compact_length(raw)
+            else:
+                self.assertEqual(ga.compact_length(raw), int(vector["out"][0]))
+
+    def test_addresses(self):
+        for vector in self.of_kind("ss58", 14):
+            account, address = bytes.fromhex(vector["in"][0]), vector["out"][0]
+            self.assertEqual(ga.ss58(account), address)
+            if account != bytes(32):
+                self.assertEqual(ga.account_bytes(address, "x"), account)
+
+
 class SoftLedger:
     """An ed25519 key behind the Ledger signer's interface: metadata digest, RFC-0078 proof, clear signing."""
 
@@ -131,7 +177,19 @@ class Rejecting:
         raise RuntimeError("the generic app does not blind-sign")
 
 
-class StaleFirstKey(ga.Hooks):
+class KeyedBlock(ga.Hooks):
+    """Waits before each encryption for a block whose MevShield.NextKey is set. Upstream's v600 localnet
+    leaves it unset in about one block in four, where the tool stops with the inner signed and unsent
+    (Finney's was set in every block sampled on 2026-12-21)."""
+
+    async def before_encrypt(self, attempt, chain):
+        for _ in range(40):
+            if await chain.substrate.mev_next_key():
+                return
+            await asyncio.sleep(0.25)
+
+
+class StaleFirstKey(KeyedBlock):
     """Holds the first carrier back until its key has expired, as a slow approval would."""
 
     def __init__(self, blocks):
@@ -158,6 +216,10 @@ class Node(unittest.TestCase):
         genesis = run(cls.read(lambda chain: chain.rpc("chain_getBlockHash", [0])))
         if genesis == FINNEY_GENESIS:
             raise unittest.SkipTest("refusing to run against Finney")
+        version = run(cls.read(lambda chain: chain.rpc("state_getRuntimeVersion", [])))
+        # From runtime 600 coldkey swaps happen at once (SubtensorModule.swap_coldkey), and both
+        # announcements, which reserved a destination for a swap days later, answer Deprecated.
+        cls.immediate_swaps = version["specVersion"] >= 600
         cls.guardian = SoftLedger()
         cls.carrier_wallet = "carrier-" + secrets.token_hex(4)
         from bittensor import wallets
@@ -222,9 +284,17 @@ class Node(unittest.TestCase):
     def tool(self, hotkey, *extra, signer=None, hooks=None):
         argv = ["associate", "--rpc", NODE, "--hotkey", ga.hex0x(hotkey), "--guardian", self.guardian.ss58_address,
                 "--carrier-wallet", self.carrier_wallet, "--wallet-path", self.tmp, "--ledger-account", "0", *extra]
-        args = ga.parse(argv)
         signer = signer or self.guardian
-        return run(ga.associate(args, signer_factory=lambda: signer, hooks=hooks))
+        hooks = hooks or KeyedBlock()
+        # Upstream's v600 localnet leaves MevShield.NextKey unset in about one block in four (Finney's was
+        # set in every block sampled on 2026-12-21). The tool then refuses before anything is signed or sent,
+        # so the case runs again a block later.
+        for _ in range(8):
+            status, report = run(ga.associate(ga.parse(argv), signer_factory=lambda: signer, hooks=hooks))
+            if status != 3 or not report.get("reason", "").startswith("MevShield.NextKey is unset"):
+                break
+            self.wait_blocks(1)
+        return status, report
 
     # -- cases --------------------------------------------------------------------------------------------
 
@@ -287,6 +357,21 @@ class Node(unittest.TestCase):
     def test_a_coldkey_swap_into_the_guardians_hotkey_is_refused(self):
         hotkey = self.mirror()
         swapper = self.keypair()
+        if self.immediate_swaps:
+            # No announcement is taken, so none can name the account first.
+            announced = self.submit(swapper, "SubtensorModule", "announce_coldkey_swap",
+                                    {"new_coldkey_hash": ga.hex0x(ga.legacy_swap_hash(hotkey))})
+            self.assertFalse(announced.success)
+            self.assertEqual(announced.error.name, "Deprecated", announced.message)
+            status, report = self.tool(hotkey, "--send")
+            self.assertEqual(status, 0, report)
+            self.assertEqual(report["announcements"], [])
+            # The immediate swap into the guardian's hotkey is refused.
+            swapped = self.submit(swapper, "SubtensorModule", "swap_coldkey", {"destination_coldkey": ga.ss58(hotkey)})
+            self.assertFalse(swapped.success)
+            self.assertEqual(swapped.error.name, "NewColdKeyIsHotkey", swapped.message)
+            self.assertEqual(self.owner(hotkey), self.guardian.public_key)
+            return
         # A legacy announcement made before the association commits only to a hash and reserves nothing.
         announced = self.submit(swapper, "SubtensorModule", "announce_coldkey_swap",
                                 {"new_coldkey_hash": ga.hex0x(ga.legacy_swap_hash(hotkey))})
@@ -329,6 +414,15 @@ class Node(unittest.TestCase):
     def test_a_reserved_destination_is_refused(self):
         hotkey = self.mirror()
         announcer = self.keypair()
+        if self.immediate_swaps:
+            # No announcement reserves a destination any more, so none can stand in the association's way.
+            reserved = self.submit(announcer, "SubtensorModule", "announce_coldkey_swap_v2", {"new_coldkey": ga.ss58(hotkey)})
+            self.assertFalse(reserved.success)
+            self.assertEqual(reserved.error.name, "Deprecated", reserved.message)
+            status, report = self.tool(hotkey)
+            self.assertEqual(status, 0, report)
+            self.assertIsNone(report["reservation"])
+            return
         reserved = self.submit(announcer, "SubtensorModule", "announce_coldkey_swap_v2", {"new_coldkey": ga.ss58(hotkey)})
         self.assertTrue(reserved.success, reserved.message)
         status, report = self.tool(hotkey, "--send")

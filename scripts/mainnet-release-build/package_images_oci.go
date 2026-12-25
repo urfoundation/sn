@@ -19,6 +19,12 @@ import (
 )
 
 const maximumPackageArchiveBytes int64 = 1024 * 1024 * 1024
+const maximumImageBinaryBytes int64 = 512 * 1024 * 1024
+const maximumImageMetadataBytes int64 = 1024 * 1024
+const ociIndexMediaType = "application/vnd.oci.image.index.v1+json"
+const ociManifestMediaType = "application/vnd.oci.image.manifest.v1+json"
+const ociConfigMediaType = "application/vnd.oci.image.config.v1+json"
+const ociLayerMediaType = "application/vnd.oci.image.layer.v1.tar+gzip"
 
 var imageDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -140,10 +146,10 @@ func readPackageBase(directory, indexDigest string) (packageBase, error) {
 		if file.Bytes > maximumPackageArchiveBytes {
 			return nil, errors.New("base blob exceeds bound")
 		}
-		if file.Bytes > maximumScratchMetadataBytes {
+		if file.Bytes > maximumImageMetadataBytes {
 			return nil, nil
 		}
-		return readBuildInput(path, maximumScratchMetadataBytes)
+		return readBuildInput(path, maximumImageMetadataBytes)
 	}
 	raw, err := read(indexDigest, 0)
 	if err != nil {
@@ -273,7 +279,7 @@ func readPackageArchive(file *os.File) (map[string]packageBlob, []byte, error) {
 			return nil, nil, errors.New("OCI archive requires regular files")
 		}
 		if header.Name == "index.json" || header.Name == "oci-layout" {
-			if header.Size > maximumScratchMetadataBytes {
+			if header.Size > maximumImageMetadataBytes {
 				return nil, nil, errors.New("OCI metadata bound")
 			}
 			raw, err := io.ReadAll(reader)
@@ -298,7 +304,7 @@ func readPackageArchive(file *os.File) (map[string]packageBlob, []byte, error) {
 		hash := sha256.New()
 		var raw bytes.Buffer
 		writer := io.Writer(hash)
-		if header.Size <= maximumScratchMetadataBytes {
+		if header.Size <= maximumImageMetadataBytes {
 			writer = io.MultiWriter(hash, &raw)
 		}
 		n, err := io.Copy(writer, reader)
@@ -348,7 +354,7 @@ func inspectPackageImage(path string, binary buildArtifact, base packageBase, pa
 	if err != nil {
 		return result, err
 	}
-	if archive.Bytes > maximumPackageArchiveBytes || binary.Bytes <= 0 || binary.Bytes > maximumScratchArchiveBytes {
+	if archive.Bytes > maximumPackageArchiveBytes || binary.Bytes <= 0 || binary.Bytes > maximumImageBinaryBytes {
 		return result, errors.New("package image size bound")
 	}
 	file, err := os.Open(path)

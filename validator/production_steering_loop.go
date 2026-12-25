@@ -160,6 +160,16 @@ func runReleaseProductionSteeringLoopWithCutWait(ctx context.Context, submit fun
 			if cutWaits == 1 {
 				releaseDiagnosticCauses(ctx, "steering", "preparation_pending", uint64(cutWaits), err)
 			}
+		case releaseLoadRefused(err) && retryableProductionSteeringRead(err):
+			// An upstream refused for load (a 429, or a 503 naming its
+			// Retry-After) and every other cause is a retryable read: the
+			// attempt was paced (paceReleaseSteeringAttempt) and waits, in
+			// whatever phase met the refusal. Like the drain, the wait neither
+			// spends nor restores the failure budget; a hard cause beside the
+			// refusal still counts.
+			progress.observeSteering(0, false, "read_wait", false)
+			releaseDiagnostic(ctx, "steering", "rate_limit_wait", 0, false, 0, releaseDiagnosticFacts{})
+			releaseDiagnosticCauses(ctx, "steering", "rate_limit_wait", 0, err)
 		default:
 			failures++
 			pendingErr = errors.Join(pendingErr, err)

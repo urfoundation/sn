@@ -143,6 +143,9 @@ func fleetRecoverableEvm(ctx context.Context, opts docopt.Opts, manifest *protoc
 	}
 	var calldata []byte
 	if action == "bind" {
+		if err := checkFleetBindingStart(ctx, client, manifest, intent.ClientId, intent.FromEpoch); err != nil {
+			return err
+		}
 		binding, clientSignature, hotkeySignature, err := fleetBindingAndSign(opts, manifest)
 		if err != nil {
 			return err

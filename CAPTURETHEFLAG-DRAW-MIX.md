@@ -55,6 +55,8 @@ So the draw mixes in a second source that does not depend on drand, and until th
   holds back stays in the winner's pot and carries, as an unfilled slot does. A pending award (§4.5) is capped when it is
   made. Every rao is still allocated: the root's total stays `fundedThrough[e]`.
 - The auditor recomputes the cap, so it refuses a root that pays more, or less.
+- The operator's routes estimate with it too: `win_estimate` (GET /sn/ctf, `api/operator.yml`) is at most the cap of the
+  entry in force for the current epoch, whose draw is the next, and null while the server cannot read that entry.
 
 ## 5. Options considered
 

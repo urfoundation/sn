@@ -1056,9 +1056,10 @@ Before any read, it rejects with exit 2:
 - an artifact that does not declare `assignSurplus(uint256,uint256,uint256)`,
   `recordV1Sweep(uint256,uint256,bytes32)` and `v1Sweep(uint256)`;
 - an artifact that declares some of the capture the flag functions but not
-  all of them. One that declares them all is `STSettlement2Ctf`'s, reviewed
-  as in [Capture the flag upgrade](#capture-the-flag-upgrade), and only it
-  takes `--no-id`, `--maximum-burn-rao` and `--first-epoch`;
+  all of them. One that declares them all is `STSettlement2Ctf`'s or
+  `STSettlement2CtfTopUp`'s, reviewed as in
+  [Capture the flag upgrade](#capture-the-flag-upgrade), and only those take
+  `--no-id`, `--maximum-burn-rao` and `--first-epoch`;
 - an artifact with an immutable other than UUPS's `__self`, or with code
   past the EIP-170/3860 limits.
 
@@ -1307,8 +1308,19 @@ four steps:
    value, call, 0x0, salt)`. It must land before the first epoch starts:
    `registerCtfPool` requires `firstEpoch > currentEpoch()`.
 
+Since 2026-12-19 the proxy runs the operator top-up implementation,
+`STSettlement2TopUp`, and `STSettlement2Ctf` would replace it and drop
+`topUp`: review refuses that artifact there. The upgrade therefore goes out as
+`STSettlement2CtfTopUp` (`evm/src/STSettlement2CtfTopUp.sol`):
+`STSettlement2Ctf`, inherited unchanged, with `topUp` and `topUpTarget`
+restated from the top-up implementation, its layout `STSettlement2Ctf`'s
+(`evm/layout/STSettlement2CtfTopUp.json`). Review takes its artifact exactly
+as the capture the flag one, with the same flags and folded call, and lets it
+replace the top-up implementation (`sn/CTF-SUMMARY.md`).
+
 `upgrade-settlement2 review` covers steps 1, 3 and 4 from the artifact of
-`STSettlement2Ctf`. With it, `--no-id`, `--maximum-burn-rao`,
+`STSettlement2CtfTopUp`, or of `STSettlement2Ctf` on a proxy that runs phase
+C. With either, `--no-id`, `--maximum-burn-rao`,
 `--first-epoch` and `--timelock` are all required; `--timelock-salt` stays
 optional. `--maximum-burn-rao` must leave headroom over the live burn: vault2
 refunds the surplus, and a burn above the ceiling reverts the execution.
@@ -1316,18 +1328,18 @@ refunds the surplus, and a burn above the ceiling reverts the execution.
 ```sh
 sn-mainnet upgrade-settlement2 review --rpc "$EVM_RPC" --settlement2 "$SETTLEMENT2_PROXY" \
   --safe "$GOVERNANCE_SAFE" --salt 0x0000000000000000000000000000000000000000000000000000000000000000 \
-  --artifact evm/out/STSettlement2Ctf.sol/STSettlement2Ctf.json --timelock "$SETTLEMENT2_TIMELOCK" \
+  --artifact evm/out/STSettlement2CtfTopUp.sol/STSettlement2CtfTopUp.json --timelock "$SETTLEMENT2_TIMELOCK" \
   --no-id 1 --maximum-burn-rao "$MAXIMUM_BURN_RAO" --first-epoch 8
 # once the operation is ready:
 sn-mainnet upgrade-settlement2 review --rpc "$EVM_RPC" --settlement2 "$SETTLEMENT2_PROXY" \
   --safe "$GOVERNANCE_SAFE" --salt 0x0000000000000000000000000000000000000000000000000000000000000000 \
-  --artifact evm/out/STSettlement2Ctf.sol/STSettlement2Ctf.json --timelock "$SETTLEMENT2_TIMELOCK" \
+  --artifact evm/out/STSettlement2CtfTopUp.sol/STSettlement2CtfTopUp.json --timelock "$SETTLEMENT2_TIMELOCK" \
   --no-id 1 --maximum-burn-rao "$MAXIMUM_BURN_RAO" --first-epoch 8 --execute
 ```
 
 Before any read, it rejects with exit 2:
 
-- the `STSettlement2Ctf` artifact without `--no-id`, `--maximum-burn-rao`,
+- the `STSettlement2Ctf` or `STSettlement2CtfTopUp` artifact without `--no-id`, `--maximum-burn-rao`,
   `--first-epoch` or `--timelock`;
 - any of those three flags with the phase C artifact;
 - a `--no-id` of 0 or from 2^32, and a zero `--maximum-burn-rao` or

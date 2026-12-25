@@ -171,7 +171,7 @@ func TestProductionRuntime502DoesNotHoldSteering(t *testing.T) {
 
 // What the review did not admit is still refused, and the refusal keeps the
 // type and text the hold and the operators rely on: the signed opt-in, the
-// unreviewed 509, transaction version 2 or 4, another state version, 501 or
+// unreviewed 510, transaction version 2 or 4, another state version, 501 or
 // 502 at the earlier API declaration, and 497 at version4.
 func TestProductionRuntime502RetainsAuthorityAndInterfaceRefusals(t *testing.T) {
 	for _, spec := range []int{501, 502} {
@@ -188,7 +188,7 @@ func TestProductionRuntime502RetainsAuthorityAndInterfaceRefusals(t *testing.T) 
 				want := ""
 				switch fault {
 				case "unreviewed-spec":
-					fixture.successorVersion["specVersion"], want = 509, "not a successor"
+					fixture.successorVersion["specVersion"], want = 510, "not a successor"
 				case "transaction-version-2":
 					fixture.successorVersion["transactionVersion"], want = 2, "not a successor"
 				case "transaction-version-4":

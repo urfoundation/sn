@@ -204,16 +204,20 @@ func TestRuntimeObservationRetryRequiresBoundedPureExpiry(t *testing.T) {
 	for index := range wide.causes {
 		wide.causes[index] = expired
 	}
-	var deep error = expired
+	// Depth is no evidence against a cause: a caller adds one wrapper for each
+	// resource it closes. This graph was once refused for its 34 levels. A hard
+	// cause is refused at the same depth.
+	var deep, deepHard error = expired, errors.Join(expired, errors.New("actual identity conflict"))
 	for index := 0; index < 34; index++ {
 		deep = &runtimeObservationCauseTest{causes: []error{deep}}
+		deepHard = &runtimeObservationCauseTest{causes: []error{deepHard}}
 	}
-	for _, err := range []error{nil, cycle, wide, deep, &runtimeObservationCauseTest{causes: []error{nil, nil}}, errors.Join(expired, errors.New("actual identity conflict")), errors.Join(expired, context.Canceled)} {
+	for _, err := range []error{nil, cycle, wide, deepHard, &runtimeObservationCauseTest{causes: []error{nil, nil}}, errors.Join(expired, errors.New("actual identity conflict")), errors.Join(expired, context.Canceled)} {
 		if runtimeObservationMayRepeat(err) {
 			t.Fatalf("incomplete or hard graph acquired observation retry: %T", err)
 		}
 	}
-	if !runtimeObservationMayRepeat(&runtimeObservationCauseTest{causes: []error{expired, expired}}) {
+	if !runtimeObservationMayRepeat(&runtimeObservationCauseTest{causes: []error{expired, expired}}) || !runtimeObservationMayRepeat(deep) {
 		t.Fatal("complete pure expiry lost retry")
 	}
 }

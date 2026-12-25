@@ -12,9 +12,34 @@ import (
 	"testing"
 )
 
+// Explicit headers expose rootfs path, ownership and replacement attacks.
+type imageTestEntry struct {
+	Header tar.Header
+	Raw    []byte
+}
+
+// Archive/tar writes test-owned bytes only; no filesystem extraction is used.
+func imageTestTar(t *testing.T, entries []imageTestEntry) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	for _, entry := range entries {
+		if err := writer.WriteHeader(&entry.Header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(entry.Raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
 // Mutations are resealed so tests reach the intended inner verification boundary.
 type packageTestImage struct {
-	Layers        [][]scratchTestEntry
+	Layers        [][]imageTestEntry
 	Runtime       map[string]any
 	WrongDiff     bool
 	WrongSize     bool
@@ -25,18 +50,18 @@ type packageTestImage struct {
 // Generate a tiny package-bearing image with the same runtime and layer grammar.
 func packageTestArchive(t *testing.T, mutate func(*packageTestImage)) (string, buildArtifact, packageBase, []imagePackage) {
 	t.Helper()
-	file := func(name string, raw []byte, mode int64) scratchTestEntry {
-		return scratchTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeReg, Size: int64(len(raw)), Mode: mode}, Raw: raw}
+	file := func(name string, raw []byte, mode int64) imageTestEntry {
+		return imageTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeReg, Size: int64(len(raw)), Mode: mode}, Raw: raw}
 	}
 	executable := []byte("synthetic package service executable")
 	expectedBinary := buildArtifact{Id: "server-api", Bytes: int64(len(executable)), Sha256: digestImageBytes(executable)}
-	baseEntries := []scratchTestEntry{}
+	baseEntries := []imageTestEntry{}
 	for _, name := range []string{"etc", "etc/ssl", "etc/ssl/certs", "usr", "usr/bin", "usr/local", "usr/local/sbin", "var", "var/lib", "var/lib/dpkg", "var/log", "var/cache", "var/cache/ldconfig", "root"} {
-		baseEntries = append(baseEntries, scratchTestEntry{Header: tar.Header{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0755}})
+		baseEntries = append(baseEntries, imageTestEntry{Header: tar.Header{Name: name + "/", Typeflag: tar.TypeDir, Mode: 0755}})
 	}
 	baseEntries = append(baseEntries, file("usr/bin/openssl", []byte("synthetic openssl"), 0755))
 	status := []byte("Package: synthetic\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nConffiles:\n\n")
-	fixture := packageTestImage{Layers: [][]scratchTestEntry{baseEntries, {file("var/lib/dpkg/status", status, 0644), file("etc/ld.so.cache", []byte("synthetic linker cache"), 0644), file("etc/ssl/certs/ca-certificates.crt", []byte("synthetic CA bundle"), 0644)}, {file("usr/local/sbin/bringyour-api", executable, 0755)}, {{Header: tar.Header{Name: "root/.aws", Typeflag: tar.TypeSymlink, Mode: 0777, Linkname: "/srv/warp/vault/.aws"}}}}, Runtime: map[string]any{"Env": []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "WARP_ENV=mainnet-candidate"}, "Cmd": []string{"/usr/local/sbin/bringyour-api", "-p", "80"}, "Labels": map[string]string{"org.opencontainers.image.version": "24.04"}, "StopSignal": "SIGTERM", "ArgsEscaped": true}}
+	fixture := packageTestImage{Layers: [][]imageTestEntry{baseEntries, {file("var/lib/dpkg/status", status, 0644), file("etc/ld.so.cache", []byte("synthetic linker cache"), 0644), file("etc/ssl/certs/ca-certificates.crt", []byte("synthetic CA bundle"), 0644)}, {file("usr/local/sbin/bringyour-api", executable, 0755)}, {{Header: tar.Header{Name: "root/.aws", Typeflag: tar.TypeSymlink, Mode: 0777, Linkname: "/srv/warp/vault/.aws"}}}}, Runtime: map[string]any{"Env": []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "WARP_ENV=mainnet-candidate"}, "Cmd": []string{"/usr/local/sbin/bringyour-api", "-p", "80"}, "Labels": map[string]string{"org.opencontainers.image.version": "24.04"}, "StopSignal": "SIGTERM", "ArgsEscaped": true}}
 	if mutate != nil {
 		mutate(&fixture)
 	}
@@ -47,7 +72,7 @@ func packageTestArchive(t *testing.T, mutate func(*packageTestImage)) (string, b
 		}
 		return raw
 	}
-	entries := []scratchTestEntry{file("oci-layout", []byte(`{"imageLayoutVersion":"1.0.0"}`), 0644)}
+	entries := []imageTestEntry{file("oci-layout", []byte(`{"imageLayoutVersion":"1.0.0"}`), 0644)}
 	blob := func(raw []byte, media string) packageDescriptor {
 		digest := digestImageBytes(raw)
 		entries = append(entries, file("blobs/sha256/"+strings.TrimPrefix(digest, "sha256:"), raw, 0644))
@@ -56,7 +81,7 @@ func packageTestArchive(t *testing.T, mutate func(*packageTestImage)) (string, b
 	descriptors := []packageDescriptor{}
 	diffs := []string{}
 	for _, layer := range fixture.Layers {
-		raw := scratchTestTar(t, layer)
+		raw := imageTestTar(t, layer)
 		diffs = append(diffs, digestImageBytes(raw))
 		var compressed bytes.Buffer
 		g := gzip.NewWriter(&compressed)
@@ -86,7 +111,7 @@ func packageTestArchive(t *testing.T, mutate func(*packageTestImage)) (string, b
 		blob([]byte("unreferenced payload"), ociLayerMediaType)
 	}
 	path := filepath.Join(t.TempDir(), "synthetic.oci.tar")
-	if err := os.WriteFile(path, scratchTestTar(t, entries), 0600); err != nil {
+	if err := os.WriteFile(path, imageTestTar(t, entries), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return path, expectedBinary, base, []imagePackage{{Id: "synthetic_all", Name: "synthetic", Architecture: "all", Version: "1.0"}}
@@ -146,10 +171,10 @@ func TestPackageImageRejectsFinalBinaryShadowingAndWhiteouts(t *testing.T) {
 		func(f *packageTestImage) { f.Layers[2][0].Header.Uid = 9 },
 		func(f *packageTestImage) { f.Layers[2][0].Header.Mode = 0644 },
 		func(f *packageTestImage) {
-			f.Layers[3] = append(f.Layers[3], scratchTestEntry{Header: tar.Header{Name: "usr/local/sbin/.wh.bringyour-api", Typeflag: tar.TypeReg}})
+			f.Layers[3] = append(f.Layers[3], imageTestEntry{Header: tar.Header{Name: "usr/local/sbin/.wh.bringyour-api", Typeflag: tar.TypeReg}})
 		},
 		func(f *packageTestImage) {
-			f.Layers[3] = append(f.Layers[3], scratchTestEntry{Header: tar.Header{Name: "usr/local/sbin/bringyour-api", Typeflag: tar.TypeSymlink, Linkname: "other"}})
+			f.Layers[3] = append(f.Layers[3], imageTestEntry{Header: tar.Header{Name: "usr/local/sbin/bringyour-api", Typeflag: tar.TypeSymlink, Linkname: "other"}})
 		},
 		func(f *packageTestImage) { f.Layers[3][0].Header.Linkname = "/other" },
 	} {
@@ -170,9 +195,9 @@ func TestPackageImageRejectsInstalledVersionAndRetainedBuildInputs(t *testing.T)
 	for _, name := range []string{"runtime-packages", "var/log/dpkg.log", "var/cache/ldconfig/aux-cache"} {
 		path, binary, base, packages := packageTestArchive(t, func(f *packageTestImage) {
 			if name == "runtime-packages" {
-				f.Layers[3] = append(f.Layers[3], scratchTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0755}})
+				f.Layers[3] = append(f.Layers[3], imageTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0755}})
 			} else {
-				f.Layers[3] = append(f.Layers[3], scratchTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeReg}})
+				f.Layers[3] = append(f.Layers[3], imageTestEntry{Header: tar.Header{Name: name, Typeflag: tar.TypeReg}})
 			}
 		})
 		if _, err := inspectPackageImage(path, binary, base, packages); err == nil || !strings.Contains(err.Error(), "build-only") {

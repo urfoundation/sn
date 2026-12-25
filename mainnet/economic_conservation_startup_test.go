@@ -38,6 +38,8 @@ func TestEconomicConservationStartupOnlyCompleteTransientGraphsCanRetry(t *testi
 	cycle := &economicStartupCause{calls: &calls}
 	cycle.child = cycle
 	var typedNil *economicStartupCause
+	// Depth is no evidence against a cause: owners add one wrapper for each
+	// resource they close. This graph was once refused for its 40 levels.
 	deep := error(syscall.EIO)
 	for range 40 {
 		deep = &economicStartupCause{child: deep, calls: &calls}
@@ -66,11 +68,12 @@ func TestEconomicConservationStartupOnlyCompleteTransientGraphsCanRetry(t *testi
 		{name: "typed-nil", cause: typedNil},
 		{name: "all-nil", cause: economicStartupMany{children: []error{nil, nil}}},
 		{name: "cycle", cause: cycle},
-		{name: "deep", cause: deep},
+		{name: "deep", cause: deep, want: true},
+		{name: "deep-hard", cause: errors.Join(deep, durablevolume.ErrIdentity)},
 		{name: "wide", cause: economicStartupMany{children: wide}},
 	} {
 		before := calls
-		if got := economicConservationStartupPending(test.cause); got != test.want || calls-before > 32 {
+		if got := economicConservationStartupPending(test.cause); got != test.want || calls-before > 40 {
 			t.Fatal("startup retry converted unknown or hard evidence", test.name, got, test.want, calls-before)
 		}
 	}

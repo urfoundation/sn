@@ -333,8 +333,8 @@ func TestSubstrateReadDnsPublicClientDoesNotReplayWrites(t *testing.T) {
 	}
 }
 
-// A concrete optional-child exception cannot reset the existing shared graph
-// allowance or turn a typed nil/foreign child into observed transport evidence.
+// A concrete optional-child exception cannot end a cycle, admit a malformed
+// join or turn a typed nil/foreign child into observed transport evidence.
 func TestSubstrateReadDnsExplicitChildKeepsBoundedGraph(t *testing.T) {
 	var nilDns *net.DNSError
 	cycle := &net.DNSError{Err: "synthetic cyclic resolver timeout", Name: "rpc.example", IsTimeout: true}
@@ -343,14 +343,20 @@ func TestSubstrateReadDnsExplicitChildKeepsBoundedGraph(t *testing.T) {
 	for index := range wide.children {
 		wide.children[index] = context.DeadlineExceeded
 	}
-	deep := error(context.DeadlineExceeded)
+	// Depth alone refuses nothing: 40 nested timeouts, once past the allowance of
+	// 32, are still a timeout, and a hard cause below them is still hard.
+	deep, deepHard := error(context.DeadlineExceeded), errors.New("synthetic contradiction")
 	for index := 0; index < 40; index++ {
 		deep = &net.DNSError{Err: "synthetic nested resolver timeout", Name: "rpc.example", IsTimeout: true, UnwrapErr: deep}
+		deepHard = &net.DNSError{Err: "synthetic nested resolver timeout", Name: "rpc.example", IsTimeout: true, UnwrapErr: deepHard}
 	}
-	for _, child := range []error{nilDns, cycle, wide, &substrateReadCauseMatcher{cause: context.DeadlineExceeded}, deep} {
+	if !substrateRPCDisconnected(deep) || !RetryableSubstrateReadTransportError(&substrateReadHttpTransportError{cause: deep}) {
+		t.Fatal("a deep resolver timeout was refused for its depth")
+	}
+	for _, child := range []error{nilDns, cycle, wide, &substrateReadCauseMatcher{cause: context.DeadlineExceeded}, deepHard} {
 		err := &net.DNSError{Err: "synthetic resolver timeout", Name: "rpc.example", IsTimeout: true, UnwrapErr: child}
 		if substrateRPCDisconnected(err) || RetryableSubstrateReadTransportError(&substrateReadHttpTransportError{cause: err}) {
-			t.Fatalf("DNS explicit child %T escaped its original bounded graph", child)
+			t.Fatalf("DNS explicit child %T was accepted as transport evidence", child)
 		}
 	}
 	if substrateRPCDisconnected(nilDns) || RetryableSubstrateReadTransportError(&substrateReadHttpTransportError{cause: nilDns}) {

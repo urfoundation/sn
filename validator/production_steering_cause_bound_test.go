@@ -49,11 +49,13 @@ func (*productionSteeringCauseMatcher) As(any) bool { panic("foreign As called")
 
 // Actual read ownership, rather than a direct classifier result alone, must
 // stop malformed or mixed observations before retry pacing and retain no wait.
+// A cycle is refused where it closes, by node identity: this once allowed 33
+// visits, the depth of 32 that also made a deep rate-limit refusal hard.
 func TestProductionSteeringReadCauseTraversalIsBounded(t *testing.T) {
 	cycle := &productionSteeringCauseNode{}
 	cycle.children = []error{cycle}
-	if retryableProductionSteeringRead(cycle) || cycle.visits > 33 {
-		t.Fatalf("production classifier escaped its cycle bound: visits=%d", cycle.visits)
+	if retryableProductionSteeringRead(cycle) || cycle.visits != 1 {
+		t.Fatalf("production classifier did not refuse the cycle where it closed: visits=%d", cycle.visits)
 	}
 	wide := &productionSteeringCauseNode{children: make([]error, 129)}
 	for index := range wide.children {

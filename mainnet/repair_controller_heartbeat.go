@@ -112,7 +112,7 @@ func (self *repairControllerHeartbeat) checkWithLock(ctx context.Context) error 
 	// Classify independent observations before joining: a proved manifest
 	// mismatch cannot inherit availability from an unrelated owner read.
 	manifestHeld := manifestErr != nil && !rootMonitorStartupPending(manifestErr)
-	ownerHeld := ownerErr != nil && !repairValidatorObservationPending(ownerErr) && !monitorOnlyCancellationCauses(ownerErr, 0)
+	ownerHeld := ownerErr != nil && !repairValidatorObservationPending(ownerErr) && !monitorOnlyCancellationCauses(ownerErr)
 	if manifestHeld || ownerHeld {
 		self.fatal = errors.Join(errRepairControllerHeartbeatHeld, err)
 		self.cancelOwner()
@@ -133,7 +133,7 @@ func (self *repairControllerHeartbeat) publishWithLock(ctx context.Context) erro
 		return err
 	}
 	if err := self.checkWithLock(ctx); err != nil {
-		if !monitorOnlyCancellationCauses(err, 0) {
+		if !monitorOnlyCancellationCauses(err) {
 			self.publication = err
 		}
 		return err

@@ -19,10 +19,11 @@ import (
 	"unicode/utf8"
 )
 
-// The walk is finite even over a joined graph of many observations.
+// The walk is finite even over a joined graph of many observations: it reads
+// at most this many nodes, however deep they lie, so a deep leaf is named
+// rather than hidden behind the wrappers above it.
 const (
 	releaseErrorCauseMaximumNodes     = 2048
-	releaseErrorCauseMaximumDepth     = 96
 	releaseErrorCauseMaximumDistinct  = 256
 	releaseErrorCauseMaximumLeafBytes = 240
 	releaseErrorCauseMaximumLineBytes = 1024
@@ -45,7 +46,7 @@ type releaseErrorCauseWalk struct {
 // graph is observed first, so every node visited is a frozen release value.
 func releaseErrorCauses(err error) ([]releaseErrorCause, bool) {
 	walk := &releaseErrorCauseWalk{remaining: releaseErrorCauseMaximumNodes, counts: make(map[string]int)}
-	walk.visit(observeReleaseError(err), 0)
+	walk.visit(observeReleaseError(err))
 	causes := make([]releaseErrorCause, 0, len(walk.order))
 	for _, text := range walk.order {
 		causes = append(causes, releaseErrorCause{text: text, count: walk.counts[text]})
@@ -56,11 +57,11 @@ func releaseErrorCauses(err error) ([]releaseErrorCause, bool) {
 
 // Observation already replaced every foreign wrapper with a release wrapper,
 // so Unwrap is only ever called on this package's own frozen values.
-func (self *releaseErrorCauseWalk) visit(err error, depth int) {
+func (self *releaseErrorCauseWalk) visit(err error) {
 	if err == nil {
 		return
 	}
-	if depth > releaseErrorCauseMaximumDepth || self.remaining <= 0 {
+	if self.remaining <= 0 {
 		self.truncated = true
 		return
 	}
@@ -71,36 +72,36 @@ func (self *releaseErrorCauseWalk) visit(err error, depth int) {
 	}
 	switch cause := err.(type) {
 	case *releaseObservedOriginal:
-		self.visit(cause.value, depth+1)
+		self.visit(cause.value)
 	case *releaseObservedCause:
-		self.visit(cause.cause, depth+1)
+		self.visit(cause.cause)
 	case *releaseObservedCauses:
 		for _, child := range cause.causes {
-			self.visit(child, depth+1)
+			self.visit(child)
 		}
 	case *releaseObservedHard:
-		self.visit(cause.cause, depth+1)
+		self.visit(cause.cause)
 	case *releaseObservedNativeRead:
 		self.add(fmt.Sprintf("native read failed (retryable=%t)", cause.retryable))
 	case *releaseObservedNetworkRead:
 		self.add(fmt.Sprintf("network read failed (retryable=%t)", cause.retryable))
 	case *url.Error:
-		self.add(cause.Op + " " + strconv.Quote(cause.URL) + ": " + self.summary(cause.Err, depth+1))
+		self.add(cause.Op + " " + strconv.Quote(cause.URL) + ": " + self.summary(cause.Err))
 	case *net.OpError:
-		self.add(releaseNetOpErrorText(cause) + ": " + self.summary(cause.Err, depth+1))
+		self.add(releaseNetOpErrorText(cause) + ": " + self.summary(cause.Err))
 	case *os.PathError, *os.LinkError, *os.SyscallError, *net.DNSError, *TrailFatalError:
 		// Observation keeps these values whole; shutdown prints them the same way.
 		self.add(err.Error())
 	default:
 		if joined, ok := err.(interface{ Unwrap() []error }); ok {
 			for _, child := range joined.Unwrap() {
-				self.visit(child, depth+1)
+				self.visit(child)
 			}
 			return
 		}
 		if wrapped, ok := err.(interface{ Unwrap() error }); ok {
 			if child := wrapped.Unwrap(); child != nil {
-				self.visit(child, depth+1)
+				self.visit(child)
 				return
 			}
 		}
@@ -109,12 +110,12 @@ func (self *releaseErrorCauseWalk) visit(err error, depth int) {
 }
 
 // An operation's own cause collapses to its distinct leaves in graph order.
-func (self *releaseErrorCauseWalk) summary(err error, depth int) string {
+func (self *releaseErrorCauseWalk) summary(err error) string {
 	if err == nil {
 		return "<nil>"
 	}
 	inner := &releaseErrorCauseWalk{remaining: self.remaining, counts: make(map[string]int)}
-	inner.visit(err, depth)
+	inner.visit(err)
 	self.remaining = inner.remaining
 	self.truncated = self.truncated || inner.truncated
 	if len(inner.order) == 0 {

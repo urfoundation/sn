@@ -145,6 +145,7 @@ func fleetSign(opts docopt.Opts, manifest *protocol.FleetManifest, stdout io.Wri
 	}
 
 	fmt.Fprintf(stderr, "binding digest: %s\n", fleetSignHex(digest[:]))
+	fmt.Fprintf(stderr, "first epoch: %d; check that it is the epoch the Top 200 page asks for, which is not the chain's own epoch number\n", binding.ValidFromEpoch)
 	if clientPrivate == nil {
 		fmt.Fprintln(stderr, "hotkey signature for the Top 200 page's hotkey signature field:")
 		_, err = fmt.Fprintln(stdout, payload.HotkeySignature)

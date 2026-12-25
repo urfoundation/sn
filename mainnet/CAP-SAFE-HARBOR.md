@@ -1,9 +1,10 @@
 # The cap safe harbor (settlement amendment version 5)
 
 A design note. Owner decision 2026-12-14: build it; it ships with the next validator release, and the owner signs its
-line once every reader runs it. Nothing here is in force until that line is signed and served at
-<https://ur.xyz/amendments.yml>. The code is `amendment/cap_safe_harbor.go`, `validator/cap_safe_harbor.go` and
-`validator/release_cap_safe_harbor_v2.go`; the operator server's side is its deposit sizing.
+line once every reader runs it. The owner signed the line on 2026-12-24, from epoch 12, block 9,801,628. It is in
+force from that epoch, served at <https://ur.xyz/amendments.yml>. The code is `amendment/cap_safe_harbor.go`,
+`validator/cap_safe_harbor.go` and `validator/release_cap_safe_harbor_v2.go`; the operator server's side is its
+deposit sizing.
 
 ## 1. The problem
 

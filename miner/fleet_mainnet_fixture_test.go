@@ -72,16 +72,25 @@ type fleetMainnetTestFixture struct {
 	nativeNonce                   uint64
 	evmNonce                      uint64
 	evmBlockNumber                uint64
-	nativeBroadcast               bool
-	nativeDropAck                 bool
-	nativeDispatchFailure         bool
-	nativeBlockMissing            bool
-	missingMapping                bool
-	mappingAtParent               bool
-	revoked                       bool
-	after                         func(string)
-	rpcFailure                    func(string) error
-	responseStatus                func(string, []json.RawMessage) int
+	// the coordinator's epoch, how many blocks after evmBlockNumber the next
+	// one starts, and the client's bindings, ascending
+	evmEpoch, evmNextEpochBlocks uint64
+	evmBindings                  []stabi.STCoordinatorBindingRecord
+	nativeBroadcast              bool
+	nativeDropAck                bool
+	nativeDispatchFailure        bool
+	nativeBlockMissing           bool
+	missingMapping               bool
+	mappingAtParent              bool
+	revoked                      bool
+	after                        func(string)
+	rpcFailure                   func(string) error
+	responseStatus               func(string, []json.RawMessage) int
+}
+
+// evmEpochStart is the coordinator's first block of an epoch after the current.
+func (self *fleetMainnetTestFixture) evmEpochStart(epoch uint64) uint64 {
+	return self.evmBlockNumber + self.evmNextEpochBlocks + (epoch-self.evmEpoch-1)*50_400
 }
 
 // Owns synthetic public metadata, private test seeds, and local Rpc lifecycle.
@@ -95,6 +104,7 @@ func newFleetMainnetTestFixture(t *testing.T) *fleetMainnetTestFixture {
 	self := &fleetMainnetTestFixture{genesis: types.Hash{0x51}, metadata: codec.HexEncodeToString(raw), code: (types.Hash{0x54}).Hex(), calls: map[string]int{}, storage: map[string]string{}, evmChainId: 964,
 		nativeBodyOverrides: map[uint64]any{}, nativeBodyReads: map[uint64]int{}}
 	self.finalizedNumber, self.evmNonce, self.evmBlockNumber = 100, 1, 102
+	self.evmEpoch, self.evmNextEpochBlocks = 9, 50_000
 	self.nativeReceiptNumber, self.nativeThrough = 102, 104
 	self.stateLock.Lock()
 	err = self.rebuildNativeBlocksWithLock()
@@ -313,6 +323,25 @@ func newFleetMainnetTestFixture(t *testing.T) *fleetMainnetTestFixture {
 					return
 				}
 				result = hexutilTest(digest[:])
+			} else if strings.HasPrefix(data, hexutilTest(stCoordinator.PackCurrentEpoch())) {
+				result = fmt.Sprintf("0x%064x", self.evmEpoch)
+			} else if prefix := hexutilTest(stCoordinator.PackEpochStartBlock(new(big.Int))[:4]); strings.HasPrefix(data, prefix) {
+				epoch, _ := new(big.Int).SetString(strings.TrimPrefix(data, prefix), 16)
+				result = fmt.Sprintf("0x%064x", self.evmEpochStart(epoch.Uint64()))
+			} else if prefix := hexutilTest(stCoordinator.PackBindingAt([16]byte{}, new(big.Int))[:4]); strings.HasPrefix(data, prefix) {
+				epoch, _ := new(big.Int).SetString(data[len(data)-64:], 16)
+				record := stabi.STCoordinatorBindingRecord{}
+				for _, binding := range self.evmBindings {
+					if binding.ValidFromEpoch <= epoch.Uint64() {
+						record = binding
+					}
+				}
+				encoded, err := contractAbi.Methods["bindingAt"].Outputs.Pack(record.Generation != 0 && epoch.Uint64() <= record.ValidToEpoch && !record.Cleaned, record)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				result = hexutilTest(encoded)
 			}
 		case "eth_estimateGas":
 			result = "0x5208"

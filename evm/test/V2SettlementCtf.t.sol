@@ -70,13 +70,13 @@ contract V2SettlementCtfTest is V2CtfBase {
             before[i] = vm.load(address(settlement), bytes32(i));
         }
 
-        STSettlement2Ctf next = new STSettlement2Ctf();
+        address next = _newCtfImplementation();
         vm.expectEmit(true, true, true, true, address(settlement));
-        emit IERC1967.Upgraded(address(next));
+        emit IERC1967.Upgraded(next);
         vm.prank(owner);
-        phaseC.upgradeToAndCall(address(next), "");
+        phaseC.upgradeToAndCall(next, "");
 
-        assertEq(_implementation(), address(next));
+        assertEq(_implementation(), next);
         for (uint256 i; i <= CENSUS_SLOT; i++) {
             assertEq(vm.load(address(settlement), bytes32(i)), before[i]);
         }

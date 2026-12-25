@@ -244,7 +244,8 @@ air‑gapped key). A fleet whose **routable‑IP breadth** ranks among the netwo
 can claim its own **top‑level miner UID** and be paid **directly** by validator emission
 steering — no pool, no operator in the payout path. The fleet registers that UID itself
 (`provider fleet register`: a burned `register_limit` signed by the fleet coldkey, dry run
-until `--apply`), publishes its manifest commitment (`provider fleet publish`) and links its
+until `--apply`, and refused while a device of the fleet is bound to another hotkey, or when
+that can't be checked, unless `--register-anyway` is given), publishes its manifest commitment (`provider fleet publish`) and links its
 `client_id`s to the hotkey with a **dual‑signed binding** (`provider fleet bind`, or
 `provider fleet sign` to sign locally and submit through the ur.io Top 200 page) so
 validators can attribute its measured breadth to that slot. See

@@ -70,7 +70,8 @@ type imagePackageLock struct {
 	Services          map[string]string   `json:"services"`
 }
 
-// Seven successful readbacks do not merge or promote a separate scratch receipt.
+// Seven successful readbacks cover every release image; they still promote
+// neither the parent composition nor the aggregate.
 type packageImageReceipt struct {
 	Schema                  string            `json:"schema"`
 	CandidateId             string            `json:"candidate_id"`
@@ -229,7 +230,7 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 	if config.Schema != packageImageSchema {
 		return errors.New("unsupported package image schema")
 	}
-	common := imageBuildConfig{Schema: imageBuildSchema, CandidateManifest: config.CandidateManifest, Output: config.Output, Buildx: config.Buildx, DockerSocket: config.DockerSocket}
+	common := imageBuildConfig{CandidateManifest: config.CandidateManifest, Output: config.Output, Buildx: config.Buildx, DockerSocket: config.DockerSocket}
 	if err := common.validate(); err != nil {
 		return err
 	}
@@ -247,7 +248,7 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 		return err
 	}
 	parentDirectory := filepath.Dir(config.CandidateManifest.Path)
-	if _, err := verifyImageInputs(parentDirectory, parent); err != nil {
+	if err := verifyImageInputs(parentDirectory, parent); err != nil {
 		return err
 	}
 	if err := os.Mkdir(config.Output, 0700); err != nil {
@@ -292,7 +293,7 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 	}
 	recipes := packageRecipeDigests()
 	for _, role := range releaseRoles() {
-		if !role.Image || role.Id == scratchImageId {
+		if !role.Image {
 			continue
 		}
 		name := strings.TrimPrefix(role.Id, "server-")
@@ -322,7 +323,7 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 			return err
 		}
 		binary := binaries[role.Id]
-		if binary.Bytes <= 0 || binary.Bytes > maximumScratchArchiveBytes {
+		if binary.Bytes <= 0 || binary.Bytes > maximumImageBinaryBytes {
 			return errors.New("package binary outside bound")
 		}
 		copied, err := copyBuildFile(filepath.Join(parentDirectory, binary.Path), filepath.Join(target, "build/linux/amd64", name), 0755)
@@ -363,14 +364,14 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 			return err
 		}
 	}
-	receipt := packageImageReceipt{Schema: packageImageSchema, CandidateId: parent.CandidateId, ParentManifestSha256: config.CandidateManifest.Sha256, ParentContentHash: parent.ContentHash, ConfigSha256: digestImageBytes(rawConfig), Base: base, Images: []packageReadback{}, MissingImages: []string{scratchImageId}, Limitations: []string{
-		"Only the seven exact reviewed Linux/amd64 package recipes are admitted. The scratch worker is covered by a separate supplement, not merged here.",
+	receipt := packageImageReceipt{Schema: packageImageSchema, CandidateId: parent.CandidateId, ParentManifestSha256: config.CandidateManifest.Sha256, ParentContentHash: parent.ContentHash, ConfigSha256: digestImageBytes(rawConfig), Base: base, Images: []packageReadback{}, MissingImages: []string{}, Limitations: []string{
+		"Only the seven exact reviewed Linux/amd64 package recipes are admitted; they are every image in the release set.",
 		"Offline closure covers fixed local OCI/package/context sources plus remote-source denial and network-none build steps; it does not attest daemon-wide network isolation.",
 		"Package installation runs during the build; no application, image load, push or deployment runs. Runtime behavior and production configuration remain unqualified.",
 		"SBOM and provenance collectors are disabled; scanner/attestation policy, durable input archive/restore, independent-builder reproduction and arm64 remain open.",
 		"The parent composition and all aggregate release, reproducibility and deployment authority remain unchanged."}}
 	for _, role := range releaseRoles() {
-		if !role.Image || role.Id == scratchImageId {
+		if !role.Image {
 			continue
 		}
 		name := strings.TrimPrefix(role.Id, "server-")
@@ -419,7 +420,7 @@ func executePackageImages(ctx context.Context, config packageImageConfig, rawCon
 	if _, _, err := readImageParent(config.CandidateManifest); err != nil {
 		return err
 	}
-	if _, err := verifyImageInputs(parentDirectory, parent); err != nil {
+	if err := verifyImageInputs(parentDirectory, parent); err != nil {
 		return err
 	}
 	if _, _, err := readPackageLock(parentDirectory, parent); err != nil {
@@ -482,7 +483,13 @@ func packageEvidenceArtifacts(root string, directories []string) ([]buildArtifac
 
 // Validate the exact census and retained joins before the separate content seal.
 func sealPackageImageReceipt(receipt *packageImageReceipt) error {
-	if receipt.Schema != packageImageSchema || receipt.CandidateId == "" || receipt.SourceToImageVerified || receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || !reflect.DeepEqual(receipt.MissingImages, []string{scratchImageId}) || len(receipt.Images) != 7 || receipt.Base.IndexDigest != packageBaseDigest || len(receipt.Base.Layers) != 1 || len(receipt.Base.DiffIds) != 1 {
+	expected := []string{}
+	for _, role := range releaseRoles() {
+		if role.Image {
+			expected = append(expected, role.Id)
+		}
+	}
+	if receipt.Schema != packageImageSchema || receipt.CandidateId == "" || receipt.SourceToImageVerified || receipt.ReproducibilityVerified || receipt.ReleaseComplete || receipt.DeploymentApproved || len(receipt.MissingImages) != 0 || len(receipt.Images) != len(expected) || receipt.Base.IndexDigest != packageBaseDigest || len(receipt.Base.Layers) != 1 || len(receipt.Base.DiffIds) != 1 {
 		return errors.New("package supplement census or authority differs")
 	}
 	artifacts := map[string]buildArtifact{}
@@ -493,12 +500,6 @@ func sealPackageImageReceipt(receipt *packageImageReceipt) error {
 		artifacts[artifact.Id] = artifact
 	}
 	joins := map[string]string{"inputs/parent-manifest.json": receipt.ParentManifestSha256, "inputs/config.json": receipt.ConfigSha256, "inputs/runtime-packages.lock.json": packageLockDigest, "inputs/source-policy.json": digestImageBytes([]byte(imageSourcePolicy)), "inputs/base/blobs/sha256/" + strings.TrimPrefix(receipt.Base.IndexDigest, "sha256:"): receipt.Base.IndexDigest}
-	expected := []string{}
-	for _, role := range releaseRoles() {
-		if role.Image && role.Id != scratchImageId {
-			expected = append(expected, role.Id)
-		}
-	}
 	recipes := packageRecipeDigests()
 	for i, image := range receipt.Images {
 		name := strings.TrimPrefix(image.Id, "server-")

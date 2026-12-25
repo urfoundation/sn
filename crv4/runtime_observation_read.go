@@ -5,12 +5,12 @@ package crv4
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"time"
 
 	gsrpc "github.com/centrifuge/go-substrate-rpc-client/v4"
 	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
 // Only timeout and pacing are replaceable; the real reader and exact selected
@@ -51,43 +51,14 @@ func ReadRuntimeArtifactAtContext(ctx context.Context, chain *Chain, blockHash t
 
 // Only this private observation-expiry type permits whole-view replay. Other
 // transport errors retain their existing per-RPC/outer-owner policy. A hard,
-// nil, cyclic or over-budget cause graph never acquires retry authority.
+// nil, cyclic or malformed cause graph never acquires retry authority.
 func runtimeObservationMayRepeat(err error) bool {
-	remaining := 128
-	var visit func(error, int) bool
-	visit = func(err error, depth int) bool {
-		remaining--
-		if err == nil || remaining < 0 || depth > 32 {
-			return false
+	return errorwalk.Every(err, func(cause error) errorwalk.Verdict {
+		if _, ok := cause.(*runtimeTransportObservationError); ok {
+			return errorwalk.Accept
 		}
-		value := reflect.ValueOf(err)
-		switch value.Kind() {
-		case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
-			if value.IsNil() {
-				return false
-			}
-		}
-		if _, ok := err.(*runtimeTransportObservationError); ok {
-			return true
-		}
-		if joined, ok := err.(interface{ Unwrap() []error }); ok {
-			causes := joined.Unwrap()
-			if len(causes) == 0 || len(causes) > remaining {
-				return false
-			}
-			for _, cause := range causes {
-				if !visit(cause, depth+1) {
-					return false
-				}
-			}
-			return true
-		}
-		if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-			return visit(wrapped.Unwrap(), depth+1)
-		}
-		return false
-	}
-	return visit(err, 0)
+		return errorwalk.Descend
+	})
 }
 
 // Every attempt snapshots transport around the complete read, including late

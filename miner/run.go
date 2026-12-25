@@ -92,7 +92,7 @@ Usage:
     provider provide --all-operators [--operators-url=<url>] [--operators-refresh=<duration>]
         [--auto-register --hotkey_seed_file=<path> | --hotkey_seed_file=<path>]
         [--port=<port>] [--max-memory=<mem>] [--allow-client-registration]
-        [--no-port-mapping]
+        [--no-port-mapping] [--no-fleet-auto-sign]
         [--max-share-speed=<mbps>] [--monthly-share-limit=<size>]
         [-v...]
     provider operators [--operators-url=<url>] [-v...]
@@ -104,7 +104,7 @@ Usage:
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
 		[--quarantine-rejected-sign-in]
-        [--no-port-mapping]
+        [--no-port-mapping] [--no-fleet-auto-sign]
         [--api_url=<api_url>]
         [--connect_url=<connect_url>]
         [--wallet=<coldkey_ss58> [--provider-jwt=<path>] [--wallet-from-epoch=<epoch> --wallet-through-epoch=<epoch>] [--coldkey_seed_file=<path> | --message=<text> --signature=<hex>]]
@@ -120,6 +120,7 @@ Usage:
 		[--original-contract-capture=<path> --original-contract-capture-sha256=<hash>]
 		[--require-original-contract-capture]
 		[--allow-client-registration | --adopt-legacy-provider-key]
+		[--no-fleet-auto-sign]
     	[--port=<port>]
         [--no-port-mapping]
         [--api_url=<api_url>]
@@ -158,7 +159,7 @@ Usage:
     provider fleet manifest --manifest=<path>
         [-v...]
     provider fleet register --manifest=<path> --hotkey_seed_file=<path> --coldkey_seed_file=<path> --substrate=<ws_url>...
-        [--burn_limit_rao=<n>] [--fee_limit_rao=<n>] [--apply | --dry-run]
+        [--burn_limit_rao=<n>] [--fee_limit_rao=<n>] [--register-anyway] [--apply | --dry-run]
         [--provisional-runtime-compatibility=<profile> --runtime-observation-dir=<path>]
         [--mainnet-runtime-authority=<path> --mainnet-runtime-authority-sha256=<hex>]
         [--durable-volumes=<path> --durable-volumes-sha256=<hash>]
@@ -189,6 +190,10 @@ Usage:
     provider fleet storage plan --request=<path> --request-sha256=<hash>
         [-v...]
     provider fleet storage apply --plan=<path> --plan-sha256=<hash>
+        [-v...]
+    provider fleet leave [--api_url=<api_url>]
+        [-v...]
+    provider fleet reset
         [-v...]
     provider proxy auth add [<key>] <proxy_user> <proxy_password> [-f]
     provider proxy auth remove [<key>] [--all]
@@ -306,8 +311,18 @@ Options:
                                      the runtime rejects a higher live burn. Omitted: the burn observed at the read.
     --fee_limit_rao=<n>              fleet register: maximum native transaction fee in rao, checked with
                                      payment_queryInfo before broadcast [default: 10000000].
+    --register-anyway                fleet register: with --apply, register this hotkey although a device of the
+                                     fleet has a binding to another one, or that couldn't be checked. The burn
+                                     isn't refunded, and such a device can't be bound to this hotkey until its
+                                     binding ends or is revoked.
     --apply                          fleet register: sign, journal and broadcast. Without it the command is a dry
                                      run that reads the live burn economics and quotes the signed extrinsic.
+	--no-fleet-auto-sign                 provide: this device never signs a Top 200 fleet binding by itself, and
+	                                     never asks for one. It stays in the pool. Without it, a device signs only
+	                                     a binding of its own client id and key, under a hotkey its network's
+	                                     coldkey authorized. The same as URNETWORK_FLEET_AUTO_SIGN=0, which a
+	                                     service keeps when it's installed with it. provider fleet leave ends a
+	                                     binding the device already signed.
 	--quarantine-rejected-sign-in        When the network rejects the saved sign-in, set it aside and exit 75 so
 	                                     the --all-operators supervisor signs in again and restarts this provider.
 	--no-port-mapping                    Don't ask the router (UPnP, NAT-PMP or PCP) to forward the extender's
@@ -367,7 +382,8 @@ Options:
 	                                   client, so every provider also gets --allow-client-registration.
 	--operator=<domain>                auth: authenticate to this operator from the operator list and write its
 	                                   jwt in operators/<domain> below the provider state directory.
-	--valid_from_epoch=<e>             First settlement epoch in which a binding is active.
+	--valid_from_epoch=<e>             First settlement epoch in which a binding is active: the next one, or the one
+	                                   after the client's binding. It is not the chain's own epoch number.
 	--valid_to_epoch=<e>               Last settlement epoch in which a binding is active.
 	--effective_epoch=<e>              Future epoch at which a fleet revocation takes effect.
 	--relayer_key_file=<path>          EVM transaction relayer key; it receives no binding ownership.
@@ -791,12 +807,10 @@ func provideWith(opts docopt.Opts, start bool) {
 	)
 	applyProviderProcessMemory(memoryPlan)
 
-	// the extender's router port mapping is on unless this run or its
-	// environment turns it off (connect/EXTENDER.md S10); the environment is
-	// what every slot and every operator child reads
-	if noPortMapping, _ := opts.Bool("--no-port-mapping"); noPortMapping {
-		os.Setenv(minerPortMappingEnv, "0")
-	}
+	// the extender's router port mapping (connect/EXTENDER.md S10) and signing
+	// a Top 200 binding (fleet_auto.go) are on unless this run or its
+	// environment turns them off
+	applyProvideSwitches(opts)
 	allowClientRegistration, _ := opts.Bool("--allow-client-registration")
 	adoptLegacyProviderKey, _ := opts.Bool("--adopt-legacy-provider-key")
 	// internal: an operator child of provide --all-operators --auto-register
@@ -1206,6 +1220,11 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		}
 		persistProviderAuxiliaryKeyMaterial(output, index, keyMaterial, extenderKeyClientId)
 		observeProviderExtenderIdentity(output, index, keyMaterial.GetExtenderKeySeed())
+		// a reviewed capture launch runs only what its profile names
+		if minerFleetAutoSignEnabled() && workProfile == nil && contractProfile == nil {
+			stopFleetAutoSign := startProviderFleetAutoSign(proxyCtx, device.GetApi(), clientId, seed, index, os.Stderr)
+			defer stopFleetAutoSign()
+		}
 		// one line per change, so the activation prints once it settles and
 		// nothing repeats while it holds (connect/EXTENDER.md F3, G3)
 		extenderStatusListener := newProviderExtenderStatusListener(output, index).withStanding(extenderStandings, extenderBindFix)
@@ -1215,6 +1234,9 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		extenderStatusSub := device.AddExtenderProvideStatusChangeListener(extenderStatusListener)
 		defer extenderStatusSub.Close()
 
+		if hooks, ok := proxyCtx.Value(providerRegistrationHooksKey{}).(providerRegistrationHooks); ok && hooks.afterDevice != nil {
+			hooks.afterDevice()
+		}
 		select {
 		case <-proxyCtx.Done():
 		}
@@ -1830,26 +1852,32 @@ func obfuscatePassword(password string) string {
 
 // Proxy selection follows the same state directory as its provider credentials.
 func readProxyConfig() *ProxyConfig {
-	proxyPath, err := providerStatePath("proxy")
+	dir, err := providerStateDir()
 	if err != nil {
 		panic(err)
 	}
-
-	if _, err := os.Stat(proxyPath); errors.Is(err, os.ErrNotExist) {
-		return &ProxyConfig{}
-	}
-
-	b, err := os.ReadFile(proxyPath)
+	proxyConfig, err := readProxyConfigIn(dir)
 	if err != nil {
 		panic(err)
+	}
+	return proxyConfig
+}
+
+// The proxy file of one state directory, empty without one.
+func readProxyConfigIn(dir string) (*ProxyConfig, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "proxy"))
+	if errors.Is(err, os.ErrNotExist) {
+		return &ProxyConfig{}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	var proxyConfig ProxyConfig
-	err = json.Unmarshal(b, &proxyConfig)
-	if err != nil {
-		panic(err)
+	if err := json.Unmarshal(b, &proxyConfig); err != nil {
+		return nil, err
 	}
-	return &proxyConfig
+	return &proxyConfig, nil
 }
 
 // Updates only the selected directory's proxy configuration.

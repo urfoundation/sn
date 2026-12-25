@@ -45,7 +45,10 @@ type providerRegistrationTestRecord struct {
 // One fixture models versioned server dedup and deliberately non-idempotent
 // legacy allocation. Real PostgreSQL allocation is independently qualified.
 type providerRegistrationFixture struct {
-	walletHandler  http.HandlerFunc
+	walletHandler http.HandlerFunc
+	// every route the fixture has no answer for, which fails the test without it:
+	// what a run that reaches its device asks of the platform
+	deviceHandler  http.HandlerFunc
 	test           *testing.T
 	dir            string
 	server         *httptest.Server
@@ -225,7 +228,7 @@ func (self *providerRegistrationFixture) observeCustody(body []byte, request sdk
 // can return only the same client; the legacy route allocates on every call.
 func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *http.Request) {
 	self.stateLock.Lock()
-	walletHandler := self.walletHandler
+	walletHandler, deviceHandler := self.walletHandler, self.deviceHandler
 	self.stateLock.Unlock()
 	if walletHandler != nil && strings.HasPrefix(r.URL.Path, "/sn/") {
 		walletHandler(w, r)
@@ -265,6 +268,10 @@ func (self *providerRegistrationFixture) serveHttp(w http.ResponseWriter, r *htt
 	}
 	versioned := r.URL.Path == "/network/register-client-v1"
 	if (!versioned && r.URL.Path != "/network/auth-client") || r.Method != http.MethodPost {
+		if deviceHandler != nil {
+			deviceHandler(w, r)
+			return
+		}
 		self.test.Error("provider fixture received an unrelated HTTP route")
 		w.WriteHeader(http.StatusNotFound)
 		return

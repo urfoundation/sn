@@ -97,34 +97,51 @@ func TestReleaseErrorCausesRedactCredentials(t *testing.T) {
 	}
 }
 
-// Depth, node and distinct-leaf bounds stop the walk without failing it.
-func TestReleaseErrorCausesBoundTheWalk(t *testing.T) {
+// A deep leaf is named, however many wrappers lie above it: on 2026-12-21 a
+// depth bound printed only the cancellations of a shutdown and hid the
+// rate-limit refusals below them. Node and distinct-leaf bounds still stop
+// the walk without failing it.
+func TestReleaseErrorCausesNameADeepLeaf(t *testing.T) {
 	var deep error = errors.New("deep leaf")
-	for range releaseErrorCauseMaximumDepth * 2 {
+	for range 1000 {
 		deep = &releaseObservedCause{cause: deep}
 	}
 	walk := &releaseErrorCauseWalk{remaining: releaseErrorCauseMaximumNodes, counts: make(map[string]int)}
-	walk.visit(deep, 0)
+	walk.visit(deep)
+	if walk.truncated || len(walk.order) != 1 || walk.order[0] != "deep leaf" {
+		t.Fatalf("deep leaf: truncated=%t order=%q", walk.truncated, walk.order)
+	}
+	// A raw graph deeper than any former bound is observed whole, as shutdown
+	// prints it.
+	var raw error = errors.New("bottom")
+	for index := range 100 {
+		raw = fmt.Errorf("level %d: %w", index, raw)
+	}
+	causes, truncated := releaseErrorCauses(raw)
+	if truncated || len(causes) != 1 || causes[0].text != "bottom" || causes[0].count != 1 {
+		t.Fatalf("deep raw graph %#v truncated=%t", causes, truncated)
+	}
+}
+
+// Node and distinct-leaf bounds stop the walk without failing it.
+func TestReleaseErrorCausesBoundTheWalk(t *testing.T) {
+	var long error = errors.New("long leaf")
+	for range releaseErrorCauseMaximumNodes * 2 {
+		long = &releaseObservedCause{cause: long}
+	}
+	walk := &releaseErrorCauseWalk{remaining: releaseErrorCauseMaximumNodes, counts: make(map[string]int)}
+	walk.visit(long)
 	if !walk.truncated || len(walk.order) != 0 {
-		t.Fatalf("depth bound: truncated=%t order=%q", walk.truncated, walk.order)
+		t.Fatalf("node bound: truncated=%t order=%q", walk.truncated, walk.order)
 	}
 	wide := make([]error, releaseErrorCauseMaximumNodes*2)
 	for index := range wide {
 		wide[index] = fmt.Errorf("leaf %d", index)
 	}
 	walk = &releaseErrorCauseWalk{remaining: releaseErrorCauseMaximumNodes, counts: make(map[string]int)}
-	walk.visit(&releaseObservedCauses{causes: wide}, 0)
+	walk.visit(&releaseObservedCauses{causes: wide})
 	if !walk.truncated || len(walk.order) != releaseErrorCauseMaximumDistinct {
 		t.Fatalf("width bound: truncated=%t distinct=%d", walk.truncated, len(walk.order))
-	}
-	// An over-deep raw graph is refused by observation, as shutdown prints it.
-	var raw error = errors.New("bottom")
-	for index := range 100 {
-		raw = fmt.Errorf("level %d: %w", index, raw)
-	}
-	causes, _ := releaseErrorCauses(raw)
-	if len(causes) != 1 || causes[0].text != "release original error graph is incomplete or refused" {
-		t.Fatalf("refused graph %#v", causes)
 	}
 }
 

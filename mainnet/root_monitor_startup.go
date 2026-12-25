@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"reflect"
 	"syscall"
 	"time"
 
+	"github.com/urfoundation/sn/internal/errorwalk"
 	"github.com/urfoundation/sn/protocol"
 	"github.com/urnetwork/connect/durablevolume"
 )
@@ -29,58 +29,29 @@ type rootMonitorPolicyCloseObservationKey struct{}
 // Every actual cause must be a known read/resource failure. Typed refusal,
 // cleanup, uncertainty, unknown joins, cycles and custom Is/As cannot retry.
 func rootMonitorStartupPending(err error) bool {
-	nodes := 0
-	var visit func(error, int) bool
-	visit = func(cause error, depth int) bool {
-		nodes++
-		if cause == nil || depth >= 32 || nodes > 128 {
-			return false
-		}
-		value := reflect.ValueOf(cause)
-		switch value.Kind() {
-		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-			if value.IsNil() {
-				return false
-			}
-		}
+	return errorwalk.Every(err, func(cause error) errorwalk.Verdict {
 		switch cause.(type) {
 		case *monitorAdmissionRefusalError, *monitorAdmissionCleanupError, *monitorOutputOwnershipError:
-			return false
+			return errorwalk.Refuse
 		}
 		if cause == context.Canceled || cause == context.DeadlineExceeded || cause == durablevolume.ErrBusy || cause == durablevolume.ErrUnavailable {
-			return true
+			return errorwalk.Accept
 		}
 		if errno, ok := cause.(syscall.Errno); ok {
 			switch errno {
 			case syscall.EAGAIN, syscall.EBUSY, syscall.EIO, syscall.EMFILE, syscall.ENFILE, syscall.ENOMEM, syscall.ENOSPC, syscall.EDQUOT, syscall.EINTR, syscall.ETIMEDOUT:
-				return true
+				return errorwalk.Accept
 			}
-			return false
+			return errorwalk.Refuse
 		}
 		// syscall.Errno has its own standard Is method. Admit only the exact
 		// trusted leaves above before rejecting arbitrary custom classifiers.
 		switch cause.(type) {
 		case interface{ Is(error) bool }, interface{ As(any) bool }:
-			return false
+			return errorwalk.Refuse
 		}
-		if many, ok := cause.(interface{ Unwrap() []error }); ok {
-			children := many.Unwrap()
-			if len(children) == 0 || len(children) > 128-nodes {
-				return false
-			}
-			for _, child := range children {
-				if !visit(child, depth+1) {
-					return false
-				}
-			}
-			return true
-		}
-		if one, ok := cause.(interface{ Unwrap() error }); ok {
-			return visit(one.Unwrap(), depth+1)
-		}
-		return false
-	}
-	return visit(err, 0)
+		return errorwalk.Descend
+	})
 }
 
 // Parent cancellation remains a normal joined stop only when all observed

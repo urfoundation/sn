@@ -7,7 +7,7 @@ func minerProcessAlive(pid int) bool {
 	return 0 < pid
 }
 
-// Elsewhere there is no update lock; updates are not supported there yet.
-func lockMinerUpdate() (func(), error) {
+// Elsewhere there is no file lock; updates are not supported there yet.
+func tryLockFile(path string) (unlock func(), err error) {
 	return func() {}, nil
 }

@@ -39,7 +39,7 @@ contract V2SettlementCtfTimelockTest is V2StackBase {
     function setUp() public override {
         super.setUp();
         _registerV2Pool(NO1, V2_POOL1, V2_POOL1_UID);
-        phaseCImplementation = address(new STSettlement2PhaseC());
+        phaseCImplementation = _newLiveImplementation();
         vm.prank(owner);
         settlement.upgradeToAndCall(phaseCImplementation, "");
         address[] memory proposers = new address[](1);
@@ -49,7 +49,21 @@ contract V2SettlementCtfTimelockTest is V2StackBase {
         timelock = new TimelockController(DELAY, proposers, executors, address(0));
         vm.prank(owner);
         settlement.transferOwnership(address(timelock));
-        ctfImplementation = address(new STSettlement2Ctf());
+        ctfImplementation = _newCtfImplementation();
+    }
+
+    /// @dev The implementation the proxy runs before the operation, held as
+    ///      phaseCImplementation: phase C here, and the operator top-up
+    ///      implementation, mainnet's since 2026-12-19, when
+    ///      V2SettlementCtfTopUpRegression.t.sol reruns this suite.
+    function _newLiveImplementation() internal virtual returns (address) {
+        return address(new STSettlement2PhaseC());
+    }
+
+    /// @dev The capture the flag implementation the operation upgrades to:
+    ///      STSettlement2Ctf here, STSettlement2CtfTopUp in the rerun.
+    function _newCtfImplementation() internal virtual returns (address) {
+        return address(new STSettlement2Ctf());
     }
 
     function _implementation() internal view returns (address) {

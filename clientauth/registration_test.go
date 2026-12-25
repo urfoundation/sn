@@ -30,6 +30,7 @@ import (
 type registrationTestFixture struct {
 	test          *testing.T
 	stateLock     sync.Mutex
+	serverUrl     string
 	api           *sdk.Api
 	scope         RegistrationScope
 	networkPath   string
@@ -94,10 +95,9 @@ func newRegistrationTestFixture(t *testing.T) *registrationTestFixture {
 	self := &registrationTestFixture{test: t, networkPath: filepath.Join(dir, "network.jwt"), clientPath: filepath.Join(dir, "client.jwt"), responseId: testClientId}
 	server := httptest.NewServer(http.HandlerFunc(self.serveHttp))
 	t.Cleanup(server.Close)
-	api, closeApi := testApi(t, server.URL)
-	t.Cleanup(closeApi)
-	self.api = api
-	endpoint, err := api.NetworkClientRegistrationEndpoint()
+	self.serverUrl = server.URL
+	self.restart()
+	endpoint, err := self.api.NetworkClientRegistrationEndpoint()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +106,15 @@ func newRegistrationTestFixture(t *testing.T) *registrationTestFixture {
 		t.Fatal(err)
 	}
 	return self
+}
+
+// A process restart: the next owner's API. The API keeps the registrations it
+// completed and never sends one again (sdk a8d177b79), so a replay that has to
+// reach the server needs a new one.
+func (self *registrationTestFixture) restart() {
+	api, closeApi := testApi(self.test, self.serverUrl)
+	self.test.Cleanup(closeApi)
+	self.api = api
 }
 
 // Consume/close finite request input before cancellation barriers. An actual
@@ -382,6 +391,7 @@ func TestClientRegistrationBindingSurvivesCredentialHandoffFailure(t *testing.T)
 	if _, err := os.Stat(fixture.clientPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("credential escaped before durable handoff completed")
 	}
+	fixture.restart()
 	before, err := os.ReadFile(fixture.clientPath + ".registration")
 	if err != nil {
 		t.Fatal(err)
@@ -431,6 +441,7 @@ func TestClientRegistrationRejectsChangedScopeAndBoundIdentity(t *testing.T) {
 	if _, err := fixture.register(t.Context(), true, registrationHooks{afterBinding: func() error { return canary }}); !errors.Is(err, canary) {
 		t.Fatal(err)
 	}
+	fixture.restart()
 	before, err := os.ReadFile(fixture.clientPath + ".registration")
 	if err != nil {
 		t.Fatal(err)

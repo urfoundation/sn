@@ -43,21 +43,40 @@ func buildFixtureManifest() buildManifest {
 }
 
 // The older seven-binary list excluded current workers, monitoring and recovery.
-func TestReleaseBuildKeepsSeventeenCommandsAndEightImages(t *testing.T) {
+func TestReleaseBuildKeepsFourteenCommandsAndSevenImages(t *testing.T) {
 	manifest := buildFixtureManifest()
 	if err := sealBuildManifest(&manifest); err != nil {
 		t.Fatal(err)
 	}
-	wanted := []string{"sn-mainnet", "sn-miner", "sn-validator", "sn-snclaim", "server-api", "server-taskworker", "server-proxy", "server-connect", "server-alt", "server-gossip", "server-mcp", "server-competitionworker", "server-monitor", "server-strecovery", "server-competitiondbinit", "server-competitionpatch", "server-geolite2export"}
+	wanted := []string{"sn-mainnet", "sn-miner", "sn-validator", "sn-snclaim", "server-api", "server-taskworker", "server-proxy", "server-connect", "server-alt", "server-gossip", "server-mcp", "server-monitor", "server-strecovery", "server-geolite2export"}
 	actual := []string{}
 	for _, role := range manifest.Roles {
 		actual = append(actual, role.Id)
 	}
-	if !reflect.DeepEqual(actual, wanted) || len(manifest.Images) != 8 || len(manifest.Contracts) != 5 {
+	if !reflect.DeepEqual(actual, wanted) || len(manifest.Images) != 7 || len(manifest.Contracts) != 5 {
 		t.Fatalf("release selection narrowed: roles=%v images=%d contracts=%d", actual, len(manifest.Images), len(manifest.Contracts))
 	}
 	if manifest.ContentHash == "" || manifest.ReleaseComplete || manifest.DeploymentApproved || manifest.SourceToImageVerified || manifest.ReproducibilityVerified {
 		t.Fatalf("composition granted unsupported authority: %+v", manifest)
+	}
+}
+
+// The sim-latency competition ended on 2026-12-21, and the owner dropped its
+// build parts: the competitionworker image and the competitiondbinit and
+// competitionpatch commands. None may come back into the release set, as a
+// role, an image or a package recipe.
+func TestReleaseSetLeavesOutTheRetiredCompetition(t *testing.T) {
+	for _, role := range releaseRoles() {
+		for _, part := range append([]string{role.Id, role.Package}, role.Capabilities...) {
+			if strings.Contains(part, "competition") {
+				t.Fatalf("retired competition build part in the release set: %s (%s)", role.Id, part)
+			}
+		}
+	}
+	for name := range packageRecipeDigests() {
+		if strings.Contains(name, "competition") {
+			t.Fatalf("retired competition image recipe admitted: %s", name)
+		}
 	}
 }
 
@@ -128,9 +147,9 @@ func TestReleaseBuildMetadataDriftCannotBecomeExactBytes(t *testing.T) {
 
 func TestReleaseBuildRejectsMissingImageContextAndBinarySubstitution(t *testing.T) {
 	manifest := buildFixtureManifest()
-	manifest.Images = manifest.Images[:7]
+	manifest.Images = manifest.Images[:6]
 	if err := sealBuildManifest(&manifest); err == nil {
-		t.Fatal("accepted seven of eight image contexts")
+		t.Fatal("accepted six of seven image contexts")
 	}
 	manifest = buildFixtureManifest()
 	manifest.Images[0].BinarySha256 = buildFixtureDigest("unselected-image-binary")

@@ -188,6 +188,8 @@ func newOperatorSupervisorSettings(opts docopt.Opts) (operatorSupervisorSettings
 	}
 	settings.verbosity, _ = opts["-v"].(int)
 	settings.allowClientRegistration, _ = opts.Bool("--allow-client-registration")
+	// every child inherits them
+	applyProvideSwitches(opts)
 	settings.autoRegister, _ = opts.Bool("--auto-register")
 	if seedPath, err := opts.String("--hotkey_seed_file"); err == nil {
 		if settings.hotkey, err = loadOperatorHotkey(seedPath); err != nil {

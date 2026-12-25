@@ -344,9 +344,16 @@ func mustLedgerPath(t *testing.T, v []ledgerVectorPathNode) []LedgerPathNode {
 // reads it, agrees with the Go implementation: hashes, depths, every tree
 // rebuilt from its accounts with every proof and path, and every case.
 func TestLedgerVectorsFileRoundTrip(t *testing.T) {
-	raw, err := os.ReadFile(ledgerVectorsPath)
+	checkLedgerVectorsFile(t, ledgerVectorsPath)
+}
+
+// checkLedgerVectorsFile checks the Go implementation against every value and
+// every case of a committed file in the shared layout.
+func checkLedgerVectorsFile(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("%v (generate it with: go test ./merkle -run TestLedgerVectorsFileUpToDate -update)", err)
+		t.Fatalf("%v (generate it with: go test ./merkle -update)", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()

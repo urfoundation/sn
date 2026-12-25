@@ -17,6 +17,8 @@ func TestMain(m *testing.M) {
 	// runs with the extender role would otherwise map its carriers on the lan
 	// (connect/EXTENDER.md S10). A test of the default sets the variable itself
 	os.Setenv(minerPortMappingEnv, "0")
+	// and none asks for a Top 200 binding unless it is about that
+	os.Setenv(minerFleetAutoSignEnv, "0")
 	os.Exit(m.Run())
 }
 

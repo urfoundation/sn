@@ -57,9 +57,10 @@ cd "$evm_repo"
 # and runtime-precompile interfaces. The fleet batcher, disposable precompile
 # probe, hostile governance-drill implementation, immutable validator evidence
 # journal, settlement v2 coordinator, its phase C, operator top-up and capture
-# the flag upgrades, immutable settlement v2 vault, its optional claim batcher
-# and the immutable capture the flag carry contract are separate deployment
-# roots analyzed independently.
+# the flag upgrades, the capture the flag upgrade that keeps the top-up, the
+# immutable settlement v2 vault, its optional claim batcher and the immutable
+# capture the flag carry contract are separate deployment roots analyzed
+# independently.
 # The settlement v2 ledger sum tree library is analyzed as a root of its own.
 contracts=(
   src/STCoordinator.sol
@@ -72,6 +73,7 @@ contracts=(
   src/STSettlement2PhaseC.sol
   src/STSettlement2TopUp.sol
   src/STSettlement2Ctf.sol
+  src/STSettlement2CtfTopUp.sol
   src/STSettlementVault2.sol
   src/STClaimBatcher.sol
   src/STCtfCarry.sol
@@ -188,8 +190,36 @@ elif ! jq -e --slurpfile base layout/STSettlement2PhaseC.json '
   failed+=(layout/STSettlement2Ctf.json)
 fi
 
+# The capture the flag upgrade that keeps the operator top-up
+# (evm/src/STSettlement2CtfTopUp.sol) inherits STSettlement2Ctf and declares no
+# storage. Its pin must be STSettlement2Ctf's, entry for entry and type for
+# type, and extend the pin of the implementation mainnet runs,
+# STSettlement2TopUp's, by exactly one entry at the slot after its last, with
+# every type the top-up pin declares unchanged but for its label, which names
+# the struct's declaring contract (STSettlement2Ctf rather than phase C).
+ctf_topup_layout="$(FOUNDRY_OUT="$slither_foundry_out" FOUNDRY_CACHE_PATH="$slither_foundry_cache" \
+  forge inspect STSettlement2CtfTopUp storageLayout --json | jq -S "$phase_c_filter")" || ctf_topup_layout=""
+if ! diff -u layout/STSettlement2CtfTopUp.json - <<<"$ctf_topup_layout"; then
+  echo "STSettlement2CtfTopUp storage layout differs from layout/STSettlement2CtfTopUp.json" >&2
+  failed+=(layout/STSettlement2CtfTopUp.json)
+elif ! jq -e --slurpfile ctf layout/STSettlement2Ctf.json --slurpfile live layout/STSettlement2TopUp.json '
+  def entries: map({"label": .label, "slot": .slot, "offset": .offset, "type": .type});
+  def types: .types | map_values(if .members then .members |= entries else . end);
+  def shapes: types | map_values(del(.label));
+  (. | shapes) as $mine
+  | ($live[0].storage | entries) as $kept
+  | (.storage | entries) == ($ctf[0].storage | entries) and (. | types) == ($ctf[0] | types)
+    and (.storage | length) == ($kept | length) + 1
+    and (.storage | entries)[0:($kept | length)] == $kept
+    and (.storage[-1].slot | tonumber) == ($live[0].storage[-1].slot | tonumber) + 1
+    and ([$live[0] | shapes | to_entries[] | $mine[.key] == .value] | all)' \
+  <<<"$ctf_topup_layout" >/dev/null; then
+  echo "STSettlement2CtfTopUp storage layout is not STSettlement2Ctf's or does not extend STSettlement2TopUp's by the census alone" >&2
+  failed+=(layout/STSettlement2CtfTopUp.json)
+fi
+
 if (( ${#failed[@]} != 0 )); then
   echo "release Solidity static gate failed for: ${failed[*]}" >&2
   exit 1
 fi
-echo "release Solidity static gate passed for all ${#contracts[@]} deployable roots (Slither 0.11.6; no high/medium findings; STSettlement2, STSettlement2PhaseC, STSettlement2TopUp and STSettlement2Ctf storage layouts pinned)"
+echo "release Solidity static gate passed for all ${#contracts[@]} deployable roots (Slither 0.11.6; no high/medium findings; STSettlement2, STSettlement2PhaseC, STSettlement2TopUp, STSettlement2Ctf and STSettlement2CtfTopUp storage layouts pinned)"

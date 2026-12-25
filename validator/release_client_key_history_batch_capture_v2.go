@@ -16,10 +16,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each response keeps its independent registration and full capture identity.
+// Each response keeps its independent statement, a served head or a signed
+// absence, and its full capture identity.
 type releaseClientKeyBatchV2Capture struct {
-	registration protocol.ClientKeyHistoryRegistration
-	contentHash  string
+	statement   releaseClientKeyStatementV2
+	contentHash string
 }
 
 // Missing slots alone request fresh observations. A retained slot supplies its
@@ -153,11 +154,11 @@ func captureReleaseClientKeysV2(ctx context.Context, chain *ChainClient, reader 
 	}
 	result = make([]releaseClientKeyBatchV2Capture, len(sources))
 	for index, source := range sources {
-		registration, err := verifyReservedReleaseClientKeyCaptureV2(ctx, chain, source.encoded, source.maximum, domain, source.request, retained[index])
+		statement, err := verifyReservedReleaseClientKeyStatementV2(ctx, chain, source.encoded, source.maximum, domain, source.request, retained[index])
 		if err != nil {
 			return nil, err
 		}
-		result[index] = releaseClientKeyBatchV2Capture{registration: registration, contentHash: ReleaseMeasurementContentHash(source.encoded)}
+		result[index] = releaseClientKeyBatchV2Capture{statement: statement, contentHash: ReleaseMeasurementContentHash(source.encoded)}
 	}
 	// Refuse the whole in-memory result before writing if any sibling failed.
 	// A later storage failure preserves already-created exact immutable slots.

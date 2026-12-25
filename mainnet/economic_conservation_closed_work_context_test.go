@@ -14,7 +14,7 @@ func TestEconomicClosedWorkHttpCancellationDiagnosticDoesNotHoldEvidence(t *test
 	cancel()
 	original := fmt.Errorf("artifact integrity: %w", ctx.Err())
 	got := economicEntitlementEvidenceError(original)
-	if !errors.Is(got, context.Canceled) || errors.Is(got, errRpcIntegrity) || !monitorOnlyCancellationCauses(got, 0) {
+	if !errors.Is(got, context.Canceled) || errors.Is(got, errRpcIntegrity) || !monitorOnlyCancellationCauses(got) {
 		t.Fatal("HTTP cancellation diagnostic manufactured an integrity hold", got)
 	}
 }
@@ -24,7 +24,7 @@ func TestEconomicClosedWorkHttpCancellationDoesNotEraseRealConflict(t *testing.T
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	got := economicEntitlementEvidenceError(errors.Join(fmt.Errorf("artifact integrity: %w", ctx.Err()), errRpcIntegrity))
-	if !errors.Is(got, context.Canceled) || !errors.Is(got, errRpcIntegrity) || monitorOnlyCancellationCauses(got, 0) {
+	if !errors.Is(got, context.Canceled) || !errors.Is(got, errRpcIntegrity) || monitorOnlyCancellationCauses(got) {
 		t.Fatal("HTTP cancellation erased an actual original contradiction", got)
 	}
 }

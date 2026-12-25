@@ -6,9 +6,9 @@ package validator
 
 import (
 	"net/http"
-	"reflect"
 	"time"
 
+	"github.com/urfoundation/sn/internal/errorwalk"
 	"github.com/urnetwork/connect"
 )
 
@@ -17,28 +17,44 @@ import (
 // RetryAfterLimit, or RateLimitPause when a 429 carried none. Zero when no
 // refusal in the graph was for load. A 503 without a hint keeps the ordinary
 // pace, since an api instance's own unavailability clears quickly.
-//
-// The walk is bounded like the cause classifiers. It reads only this package's
-// typed refusals and connect's typed status; no method of an unknown error but
-// Unwrap is called.
 func releaseRateLimitPause(err error, settings ReleaseSteeringSettings) time.Duration {
-	hint := time.Duration(0)
-	rateLimited := false
-	remaining := 512
-	var visit func(error, int)
-	visit = func(cause error, depth int) {
+	hint, rateLimited, _ := releaseLoadRefusals(err)
+	if settings.RetryAfterLimit > 0 {
+		hint = min(hint, settings.RetryAfterLimit)
+	} else {
+		hint = 0
+	}
+	if hint == 0 && rateLimited && settings.RateLimitPause > 0 {
+		return settings.RateLimitPause
+	}
+	return hint
+}
+
+// An upstream asked the owner to come back later: a 429, or a 503 that said
+// when. That is load, not a fault of the attempt, however deep it lies.
+func releaseLoadRefused(err error) bool {
+	_, rateLimited, hinted := releaseLoadRefusals(err)
+	return rateLimited || hinted
+}
+
+// The longest Retry-After any 429 or 503 refusal in the graph carried, whether
+// any was a 429, and whether any 503 carried a Retry-After. The walk reads the
+// whole graph, however deep, and reads each node once; it reads only this
+// package's typed refusals and connect's typed status, and calls no method of
+// an unknown error but Unwrap.
+func releaseLoadRefusals(err error) (hint time.Duration, rateLimited bool, hinted bool) {
+	walk := errorwalk.New[struct{}, struct{}]()
+	var visit func(error)
+	visit = func(cause error) {
 		cause = releaseObservedValue(cause)
-		if cause == nil || depth > 32 || remaining <= 0 {
+		if errorwalk.Nil(cause) {
 			return
 		}
-		remaining--
-		value := reflect.ValueOf(cause)
-		switch value.Kind() {
-		case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-			if value.IsNil() {
-				return
-			}
+		entered, _, step := walk.Enter(cause, struct{}{})
+		if step != errorwalk.Open {
+			return
 		}
+		defer walk.Leave(entered, struct{}{})
 		status, retryAfter := 0, time.Duration(0)
 		switch refusal := cause.(type) {
 		case *attemptStreamHttpStatusError:
@@ -53,29 +69,18 @@ func releaseRateLimitPause(err error, settings ReleaseSteeringSettings) time.Dur
 		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
 			hint = max(hint, retryAfter)
 			rateLimited = rateLimited || status == http.StatusTooManyRequests
+			hinted = hinted || status == http.StatusServiceUnavailable && retryAfter > 0
 			return
 		}
 		switch wrapper := cause.(type) {
 		case interface{ Unwrap() []error }:
-			causes := wrapper.Unwrap()
-			if len(causes) > 128 {
-				return
-			}
-			for _, child := range causes {
-				visit(child, depth+1)
+			for _, child := range wrapper.Unwrap() {
+				visit(child)
 			}
 		case interface{ Unwrap() error }:
-			visit(wrapper.Unwrap(), depth+1)
+			visit(wrapper.Unwrap())
 		}
 	}
-	visit(err, 0)
-	if settings.RetryAfterLimit > 0 {
-		hint = min(hint, settings.RetryAfterLimit)
-	} else {
-		hint = 0
-	}
-	if hint == 0 && rateLimited && settings.RateLimitPause > 0 {
-		return settings.RateLimitPause
-	}
-	return hint
+	visit(err)
+	return hint, rateLimited, hinted
 }

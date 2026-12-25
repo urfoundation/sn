@@ -55,8 +55,10 @@ import (
 	"github.com/urfoundation/sn/ss58"
 )
 
-// snWalletChallengePurpose is the purpose the ur.io wallet bridge sends with
-// the challenge request when the signature proves a subnet claim wallet.
+// snWalletChallengePurpose is the purpose the apps and ur.io send with the
+// challenge request when the signature proves a subnet claim wallet. The
+// server issues such a challenge only to the network whose credential asks for
+// it, and POST /sn/wallet takes no other.
 const snWalletChallengePurpose = "connect"
 
 // snWalletProofHint is appended to a refused unsigned set.
@@ -135,9 +137,9 @@ func snWalletProofFromOpts(opts docopt.Opts) (*snWalletProof, error) {
 }
 
 // snWalletChallenge fetches the single-use challenge for the coldkey: the
-// same request the ur.io wallet bridge makes (blockchain TAO, purpose
-// "connect", pinned to the address). Public route; sent before the jwt is
-// attached, like the app.
+// same request the apps make (blockchain TAO, purpose "connect", pinned to the
+// address), with the network credential the set will use, which the server
+// issues the challenge to. The api must hold that credential already.
 func snWalletChallenge(ctx context.Context, api *sdk.Api, coldkeySs58 string) (*sdk.AuthWalletChallengeResult, error) {
 	result, err := api.AuthWalletChallengeSyncWithContext(ctx, &sdk.AuthWalletChallengeArgs{
 		WalletAddress: coldkeySs58,
@@ -320,12 +322,13 @@ func snSetWallet(ctx context.Context, clientStrategy *connect.ClientStrategy, ap
 	if proof.unsigned() {
 		fmt.Printf("no coldkey proof given (--coldkey_seed_file, or --message with --signature): sending an unsigned wallet set, which the main network refuses\n")
 	}
+	// the challenge is issued to the network this credential names
+	api.SetByJwt(byJwt)
 	args, err := snWalletSetArgs(ctx, api, coldkeySs58, pubkey, proof)
 	if err != nil {
 		return err
 	}
 	args.ClientId = clientId
-	api.SetByJwt(byJwt)
 	result, err := api.SnSetWalletSync(args)
 	if err != nil {
 		return err
@@ -404,16 +407,23 @@ func snWalletShellValue(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
-// snPrintWalletChallenge implements `provider wallet challenge <coldkey_ss58>`.
-func snPrintWalletChallenge(ctx context.Context, clientStrategy *connect.ClientStrategy, apiUrl string, coldkeySs58 string, out io.Writer) error {
+// snPrintWalletChallenge implements `provider wallet challenge <coldkey_ss58>
+// --legacy-network-wallet`: a challenge issued to the selected network
+// credential's network, which only that network's set takes.
+func snPrintWalletChallenge(ctx context.Context, clientStrategy *connect.ClientStrategy, apiUrl string, coldkeySs58 string, selection snCredentialSelection, out io.Writer) error {
 	coldkeySs58 = strings.TrimSpace(coldkeySs58)
 	if _, err := ss58.DecodeWithPrefix(coldkeySs58, ss58.BittensorPrefix); err != nil {
 		return fmt.Errorf("invalid ss58 coldkey %q: %s", coldkeySs58, err)
+	}
+	byJwt, _, err := readSnCredentials(selection)
+	if err != nil {
+		return err
 	}
 	api := sdk.NewApi(ctx, clientStrategy, apiUrl)
 	defer func() {
 		_ = api.CloseAndWait(context.Background())
 	}()
+	api.SetByJwt(byJwt)
 	challenge, err := snWalletChallenge(ctx, api, coldkeySs58)
 	if err != nil {
 		return err
@@ -505,7 +515,7 @@ func walletChallenge(opts docopt.Opts) {
 	}
 	printChallenge := func() error {
 		if proof.credentials.legacyNetwork {
-			return snPrintWalletChallenge(ctx, clientStrategy, apiUrl, coldkeySs58, os.Stdout)
+			return snPrintWalletChallenge(ctx, clientStrategy, apiUrl, coldkeySs58, proof.credentials, os.Stdout)
 		}
 		return snPrintProviderWalletChallenge(ctx, clientStrategy, apiUrl, coldkeySs58, proof, os.Stdout)
 	}

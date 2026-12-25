@@ -438,7 +438,7 @@ func TestRuntime500SourceEncodingAdmitsOnlyTheReviewedTransactionVersion(t *test
 		spec, transaction uint32
 		ok                bool
 	}{{500, 3, true}, {499, 2, true}, {498, 2, true}, {497, 2, true}, {495, 2, true}, {494, 2, true}, {500, 1, true}, {467, 1, true},
-		{500, 2, false}, {500, 4, false}, {499, 3, false}, {509, 3, false}, {501, 2, false}, {0, 1, false}} {
+		{500, 2, false}, {500, 4, false}, {499, 3, false}, {510, 3, false}, {501, 2, false}, {0, 1, false}} {
 		prepared, _ := sourcePreparedTest(t)
 		prepared.SourceCommitment.RuntimeSpec, prepared.SourceCommitment.TransactionVersion = test.spec, test.transaction
 		if _, _, _, err := preparedSourceEncoding(prepared); (err == nil) != test.ok {
@@ -462,7 +462,7 @@ func TestRuntime500IsAnAdmittedSuccessorAtTransactionVersion3(t *testing.T) {
 		want    string
 	}{
 		{name: "runtime500", version: runtime500TestIdentity, api: 4},
-		{name: "spec509", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
+		{name: "spec510", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 510, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "transaction2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "transaction4", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 4, StateVersion: 1}, api: 4, want: "not a successor"},
 		{name: "state2", version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 3, StateVersion: 2}, api: 4, want: "not a successor"},
@@ -522,7 +522,7 @@ func TestRuntime500StakeReadAdmitsOnlyTheReviewedTransactionVersion(t *testing.T
 		{version: runtime497TestIdentity, api: 4, want: "version4 requires the reviewed"},
 		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 2, StateVersion: 1}, api: 4, want: "encoding versions are unsupported"},
 		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 500, TransactionVersion: 4, StateVersion: 1}, api: 4, want: "encoding versions are unsupported"},
-		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 509, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "encoding versions are unsupported"},
+		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 510, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "encoding versions are unsupported"},
 		{version: RuntimeVersionIdentity{SpecName: "node-subtensor", SpecVersion: 499, TransactionVersion: 3, StateVersion: 1}, api: 4, want: "encoding versions are unsupported"},
 	} {
 		fixture := newValidatorStakeCapabilityTestFixture(t)

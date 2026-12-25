@@ -12,6 +12,8 @@ import (
 	"errors"
 
 	"github.com/vedhavyas/go-subkey/v2/sr25519"
+
+	connectprotocol "github.com/urnetwork/connect/protocol"
 )
 
 const (
@@ -235,7 +237,7 @@ func (self ValidatorEvidenceHeader) SignVPK(privateKey ed25519.PrivateKey) ([]by
 // Verifies possession only; callers accepting evidence use Verify with context.
 func (self ValidatorEvidenceHeader) VerifyVPK(signature []byte) bool {
 	digest, err := self.Digest()
-	return err == nil && ed25519.Verify(ed25519.PublicKey(self.VPK[:]), digest[:], signature)
+	return err == nil && connectprotocol.VerifyEd25519(self.VPK[:], digest[:], signature)
 }
 
 // Verifies possession only, without consulting current UID/permit state.

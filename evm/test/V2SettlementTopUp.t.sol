@@ -43,7 +43,7 @@ contract V2SettlementTopUpTest is V2StackBase {
         _registerV2Pool(NO2, V2_POOL2, V2_POOL2_UID);
         vm.startPrank(owner);
         settlement.upgradeToAndCall(address(new STSettlement2PhaseC()), "");
-        settlement.upgradeToAndCall(address(new STSettlement2TopUp()), "");
+        settlement.upgradeToAndCall(_newTopUpImplementation(), "");
         vm.stopPrank();
         topUp = STSettlement2TopUp(payable(address(settlement)));
         staking.setColdkey(wallet, WALLET_COLDKEY);
@@ -52,6 +52,12 @@ contract V2SettlementTopUpTest is V2StackBase {
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    /// @dev The top-up implementation under test. V2SettlementCtfTopUpRegression.t.sol
+    ///      reruns this suite on STSettlement2CtfTopUp, which keeps topUp.
+    function _newTopUpImplementation() internal virtual returns (address) {
+        return address(new STSettlement2TopUp());
+    }
 
     /// @dev The operator's alpha wallet holds `amount` on deposit hotkey
     ///      `hotkey` and gives it to vault2's coldkey there, as
@@ -534,13 +540,13 @@ contract V2SettlementTopUpTest is V2StackBase {
             vm.load(address(settlement), bytes32(uint256(sweepSlot) + 2))
         ];
 
-        STSettlement2TopUp next = new STSettlement2TopUp();
+        address next = _newTopUpImplementation();
         vm.expectEmit(true, true, true, true, address(settlement));
-        emit IERC1967.Upgraded(address(next));
+        emit IERC1967.Upgraded(next);
         vm.prank(owner);
-        phaseC.upgradeToAndCall(address(next), "");
+        phaseC.upgradeToAndCall(next, "");
 
-        assertEq(_implementation(), address(next));
+        assertEq(_implementation(), next);
         for (uint256 i; i <= SWEEPS_SLOT; i++) {
             assertEq(vm.load(address(settlement), bytes32(i)), before[i]);
         }
@@ -584,8 +590,8 @@ contract V2SettlementTopUpTest is V2StackBase {
         settlement.transferOwnership(address(timelock));
         address phaseCImplementation = _implementation();
 
-        STSettlement2TopUp next = new STSettlement2TopUp();
-        bytes memory data = abi.encodeCall(settlement.upgradeToAndCall, (address(next), ""));
+        address next = _newTopUpImplementation();
+        bytes memory data = abi.encodeCall(settlement.upgradeToAndCall, (next, ""));
         vm.prank(owner);
         timelock.schedule(address(settlement), 0, data, bytes32(0), bytes32(0), DELAY);
         _give(DEPOSIT1, 500);
@@ -599,7 +605,7 @@ contract V2SettlementTopUpTest is V2StackBase {
         vm.warp(block.timestamp + DELAY);
         vm.prank(stranger);
         timelock.execute(address(settlement), 0, data, bytes32(0), bytes32(0));
-        assertEq(_implementation(), address(next));
+        assertEq(_implementation(), next);
         assertEq(topUp.owner(), address(timelock));
         vm.prank(depositSigner1);
         assertEq(topUp.topUp(NO1, FIRST_EPOCH, 0), 500);
@@ -617,7 +623,7 @@ contract V2SettlementTopUpTest is V2StackBase {
             true, true, true, true, vm.computeCreateAddress(address(this), vm.getNonce(address(this)))
         );
         emit Initializable.Initialized(type(uint64).max);
-        STSettlement2TopUp implementation_ = new STSettlement2TopUp();
+        STSettlement2TopUp implementation_ = STSettlement2TopUp(payable(_newTopUpImplementation()));
         address[] memory list = new address[](1);
         list[0] = auditor1;
         vm.expectRevert(Initializable.InvalidInitialization.selector);
@@ -629,7 +635,7 @@ contract V2SettlementTopUpTest is V2StackBase {
 
     // TU-19, S-SIZE: within EIP-170 and EIP-3860.
     function test_TU19_implementationFitsTheCodeSizeLimits() public {
-        assertLt(address(new STSettlement2TopUp()).code.length, 24_576);
+        assertLt(_newTopUpImplementation().code.length, 24_576);
         assertLt(type(STSettlement2TopUp).creationCode.length, 49_152);
     }
 }

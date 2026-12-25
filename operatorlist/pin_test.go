@@ -37,6 +37,32 @@ func TestCheckPinPinsAtFirstUseAndMovesOnlyBySignedList(t *testing.T) {
 	}
 }
 
+// The endpoints a client sends an operator's credentials to are the pinned ones, and
+// reading them moves and repairs nothing.
+func TestPinnedEndpointsReadsTheRetainedPin(t *testing.T) {
+	base := t.TempDir()
+	operator := Operator{Domain: "operator-one.example", ApiUrl: "https://api.operator-one.example", ConnectUrl: "wss://connect.operator-one.example"}
+	directory := DomainStateDir(base, operator.Domain)
+	if _, _, err := PinnedEndpoints(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an operator never pinned: %v", err)
+	}
+	if _, err := CheckPin(base, operator, false); err != nil {
+		t.Fatal(err)
+	}
+	if apiUrl, connectUrl, err := PinnedEndpoints(directory); err != nil || apiUrl != operator.ApiUrl || connectUrl != operator.ConnectUrl {
+		t.Fatalf("pinned %q %q: %v", apiUrl, connectUrl, err)
+	}
+	if err := os.WriteFile(PinPath(base, operator.Domain), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if apiUrl, connectUrl, err := PinnedEndpoints(directory); err == nil {
+		t.Fatalf("an unreadable pin answered %q %q", apiUrl, connectUrl)
+	}
+	if raw, err := os.ReadFile(PinPath(base, operator.Domain)); err != nil || string(raw) != "{}" {
+		t.Fatalf("reading changed the pin: %q %v", raw, err)
+	}
+}
+
 func TestCheckPinRepairsAnUnreadablePinOnlyBySignedList(t *testing.T) {
 	base := t.TempDir()
 	operator := Operator{Domain: "operator-one.example", ApiUrl: "https://api.operator-one.example", ConnectUrl: "wss://connect.operator-one.example"}

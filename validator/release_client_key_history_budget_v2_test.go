@@ -118,7 +118,7 @@ func TestReleaseClientKeyHistoryControlBudgetRefusesAndReusesOriginalCaptures(t 
 		t.Fatal(err)
 	}
 	seed, captureErr := captureReleaseClientKeysV2(seedCtx, fixture.steerer.chain, fixture.steerer.contexts[seedBinding.NoID].ClientKeyHistory, fixture.steerer.cfg.StateDir, seedDomain, []protocol.ClientKeyObservationRequest{seedRequest}, 2*releaseClientKeyHistoryTestResponseBytes, fixture.steerer.cfg.EvidenceV2.Bounds.MaxHistoryBytes)
-	if err := seedOwner.finish(captureErr); err != nil || len(seed) != 1 || seed[0].registration.ClientID() != seedRequest.ClientID || seed[0].registration.Domain() != seedDomain || !seed[0].registration.Present() || seed[0].registration.PublicKey() != ([32]byte{0x31}) || seed[0].contentHash == "" {
+	if err := seedOwner.finish(captureErr); err != nil || len(seed) != 1 || seed[0].statement.registration.ClientID() != seedRequest.ClientID || seed[0].statement.registration.Domain() != seedDomain || !seed[0].statement.registration.Present() || seed[0].statement.registration.PublicKey() != ([32]byte{0x31}) || seed[0].contentHash == "" {
 		t.Fatalf("earlier actual batch did not retain its original source: %v", err)
 	}
 	seedPath, err := releaseClientKeyCaptureV2Path(fixture.steerer.cfg.StateDir, seedDomain, seedRequest)

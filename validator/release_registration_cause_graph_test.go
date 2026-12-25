@@ -34,7 +34,7 @@ func TestReleaseRegistrationClassifiersRefuseIncompleteCauseGraphs(t *testing.T)
 		&os.LinkError{Op: "rename", Old: "synthetic-token-before", New: "synthetic-token-after", Err: unavailable},
 		errors.Join(unavailable, errors.New("synthetic durable custody failure")),
 	} {
-		if measurementAuthenticationRetryable(cause, 0) {
+		if measurementAuthenticationRetryable(cause) {
 			t.Fatal("measurement replay accepted an incomplete or hard cause graph")
 		}
 		if wait, blocked := productionRegistrationWait(cause); wait || blocked {
@@ -51,7 +51,7 @@ func TestReleaseRegistrationClassifiersRefuseIncompleteCauseGraphs(t *testing.T)
 func TestReleaseRegistrationClassifiersPreserveOriginalMarkerPolicy(t *testing.T) {
 	unavailable := &sdk.NetworkClientRegistrationUnavailableError{}
 	original := errors.Join(fmt.Errorf("first original: %w", unavailable), unavailable)
-	if !measurementAuthenticationRetryable(original, 0) {
+	if !measurementAuthenticationRetryable(original) {
 		t.Fatal("measurement lost the original unavailable reply's retry")
 	}
 	if wait, blocked := productionRegistrationWait(original); !wait || blocked {
@@ -65,7 +65,7 @@ func TestReleaseRegistrationClassifiersPreserveOriginalMarkerPolicy(t *testing.T
 	if !productionRegistrationLocalFailure(local) {
 		t.Fatal("a complete API-local refusal became a shared service failure")
 	}
-	if wait, _ := productionRegistrationWait(local); wait || measurementAuthenticationRetryable(local, 0) {
+	if wait, _ := productionRegistrationWait(local); wait || measurementAuthenticationRetryable(local) {
 		t.Fatal("a complete invalid API reply gained automatic retry")
 	}
 }

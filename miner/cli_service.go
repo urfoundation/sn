@@ -100,7 +100,7 @@ var cliExecutable = func() (string, error) {
 // URNETWORK_PORT_MAPPING=0 provider service install keeps it off.
 func minerServiceEnvironment() []string {
 	out := []string{}
-	for _, key := range []string{"URNETWORK_CONNECT_EXTRA_ROOT_CA_FILE", "URNETWORK_AUTO_UPDATE", "URNETWORK_UPDATE_URL", minerPortMappingEnv} {
+	for _, key := range []string{"URNETWORK_CONNECT_EXTRA_ROOT_CA_FILE", "URNETWORK_AUTO_UPDATE", "URNETWORK_UPDATE_URL", minerPortMappingEnv, minerFleetAutoSignEnv} {
 		if value := os.Getenv(key); value != "" {
 			out = append(out, key+"="+value)
 		}

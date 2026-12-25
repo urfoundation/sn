@@ -209,6 +209,15 @@ pinned in `evm/layout/`: slots 0 to 50 stay phase C's, and the census mapping is
 rather than inheriting them, since they are not virtual and phase C's creation code is fixed by its CREATE2
 address.
 
+*Update, 2026‑12‑21.* Since 2026‑12‑19 the proxy runs the operator top‑up implementation, `STSettlement2TopUp`
+(phase C plus `topUp` and `topUpTarget`), and `STSettlement2Ctf` would drop `topUp`. The upgrade therefore ships as
+`STSettlement2CtfTopUp` (`evm/src/STSettlement2CtfTopUp.sol`): `STSettlement2Ctf` inherited unchanged, plus `topUp`
+and `topUpTarget` as the top‑up implementation has them, except that both refuse a CTF pool's id
+(`NoIdOutOfRange`). It declares no storage, so its layout is `STSettlement2Ctf`'s: the live slots 0 to 50 and the
+census at slot 51 (`evm/layout/STSettlement2CtfTopUp.json`). Where this document names `STSettlement2Ctf` as the
+upgrade's implementation, read `STSettlement2CtfTopUp`; `sn/CTF-SUMMARY.md` has the change, its tests and the
+upgrade's steps.
+
 | Function | Caller | Behaviour |
 | --- | --- | --- |
 | `registerCtfPool(n, maxBurn, firstEpoch)` | O, payable | Requires v1 operator `n` active, `n < 2^32`, `n`'s v2 pool registered and `firstEpoch > currentEpoch()`, and applies the same cadence check as `registerOperatorPool`. Derives the pool hotkey (below), refusing a zero parent hash (`BlockHashUnavailable`), calls `vault.registerPool(ctf(n), hotkey, …)`, refunds the burn surplus to its caller, the timelock on mainnet, and returns the UID. |
@@ -703,7 +712,10 @@ amounts would still pay, but the pots and pending awards would never return. The
   hotkey account throughout. It ran on a local chain of upstream's v490 build, with the harness admitting 490
   for the rehearsal only, and no contract changed; two of its own griefing checks were corrected: root's sweep
   now values the residual at the spot price, and the full‑list case transfers from a coldkey that holds stake
-  there. The README records the node, the corrections and the gas. A runtime upgrade before anyone creates
+  there. The README records the node, the corrections and the gas. It passed again on 2026‑12‑21 on spec
+  version 600, which mainnet runs since 2026‑12‑18, on a local chain of upstream's v600 build. Runtime 600
+  swaps coldkeys at once and takes no swap announcements, so no reservation can be made; the immediate swap
+  into either coldkey is refused alike (`NewColdKeyIsHotkey`). A runtime upgrade before anyone creates
   the carry contract or the Safe schedules the operation of §3.1 means running it again. E-8
   (`mainnet/settlement_v2_e2e_ctf_test.go`) runs the same creation and the residual's cycle, root's sweep and
   `seed()` included, on the e2e chain's fakes of the runtime, with `ctf-carry review` before and after.
@@ -947,7 +959,7 @@ brief:
 
 | Route | Access | Returns |
 | --- | --- | --- |
-| `GET /sn/ctf` | public; `Cache-Control: public, max-age=60` | The current state. `pool`: `no_id`, `pool_id`, `vault`, `carry_contract`, `carry_coldkey`, `first_epoch`, `countries_version`. `current_epoch`: `epoch`, `start_block`, `end_block` and `draw_at`, its end at 12 s a block. `last_epoch`: the latest epoch with a committed CTF root, whether it was `drawn`, its `root` (`status` pending or finalized, `seq`, `root_index`, `ledger_hash`, blocks), its `amounts` (`funding`, `returned`, `owed`, `matured`, `fresh`, `slot`, `awarded`, `paid`, `pending_paid`, `pending_in`, `pending`, `carried_in`, `carried`) and its `slots` (`total`, `won`, `open`). `pending_draw`, `totals` (`countries`, `flags_held`, `not_fully_captured`), `definitions` and `links`. And one row per country of `L`: `code`, `name`, `sentence_name`, `inhabited`, `flag_held`, `open_epochs`, `near_misses`, `available`, `awarded`, and per role `slots`, `units`, `near_misses`, `pot`, `awarded`, `win_estimate`, `entries` and `chance_to_win`. `pot` is last epoch's pot out. `available` is both pots plus ten slots at the last slot amount, and `win_estimate` a slot plus a fifth of the pot: estimates of what the next draw holds. `open_epochs` counts the epochs since the country last had a winner in either role. `near_misses` counts the miners the census left out only for presence or a change of country (§4.3). |
+| `GET /sn/ctf` | public; `Cache-Control: public, max-age=60` | The current state. `pool`: `no_id`, `pool_id`, `vault`, `carry_contract`, `carry_coldkey`, `first_epoch`, `countries_version`. `current_epoch`: `epoch`, `start_block`, `end_block` and `draw_at`, its end at 12 s a block. `last_epoch`: the latest epoch with a committed CTF root, whether it was `drawn`, its `root` (`status` pending or finalized, `seq`, `root_index`, `ledger_hash`, blocks), its `amounts` (`funding`, `returned`, `owed`, `matured`, `fresh`, `slot`, `awarded`, `paid`, `pending_paid`, `pending_in`, `pending`, `carried_in`, `carried`) and its `slots` (`total`, `won`, `open`). `pending_draw`, `totals` (`countries`, `flags_held`, `not_fully_captured`), `definitions` and `links`. And one row per country of `L`: `code`, `name`, `sentence_name`, `inhabited`, `flag_held`, `open_epochs`, `near_misses`, `available`, `awarded`, and per role `slots`, `units`, `near_misses`, `pot`, `awarded`, `win_estimate`, `entries` and `chance_to_win`. `pot` is last epoch's pot out. `available` is both pots plus ten slots at the last slot amount, and `win_estimate` a slot plus a fifth of the pot, at most the next draw's award cap (version 3, CAPTURETHEFLAG-DRAW-MIX.md): estimates of what the next draw holds. `open_epochs` counts the epochs since the country last had a winner in either role. `near_misses` counts the miners the census left out only for presence or a change of country (§4.3). |
 | `GET /sn/ctf/here` | public; `Cache-Control: private, no-store` | `{"country": "is"}`: the caller's country from GeoLite2 on the request's address, or null, as for a code outside the 249. Nothing is stored or logged. It lets the page open on the visitor's own country. |
 | `GET /sn/ctf/country/{cc}` | public; `public, max-age=60` | The country's row of `GET /sn/ctf` with the same context, and its history from the pool's first epoch, newest first: per role the units, the slots won, the pot in and out, what was awarded, the median award and the share of entries that won. A code outside the 249 is 404 `unknown_country`. |
 | `GET /sn/ctf/top` | public; `public, max-age=60` | The countries where a role was not fully captured at last epoch's draw, largest pot first (`role=provider\|extender\|any`, `limit` 1 to 249, 10 by default). The seven territories without a permanent population are left out unless `include_uninhabited=true`. Empty without a draw last epoch. |
@@ -1270,7 +1282,7 @@ Every part landed between 2026‑11‑11 and 2026‑11‑13, each merged to its 
 
 vault2, the provider pool's ledger and the extender pool did not change. Some of it has run only in tests:
 
-- **On a runtime,** R-9 ran on a local chain of runtime 490 and passed (§4.6), and E-8 runs the whole cycle
+- **On a runtime,** R-9 ran on local chains of runtimes 490 and 600 and passed (§4.6), and E-8 runs the whole cycle
   on the e2e chain, whose runtime is a set of Go fakes.
 - **The ctf migrations** (the tables, and `ctf_award.network_id`) have run only on disposable local
   databases, where the database tests that cover them passed.
@@ -1342,7 +1354,7 @@ stays as it is. The changes are the owner's:
    reads the pool hotkey from vault2, with 1 TAO as its seed, which it stakes on vault2's escrow hotkey as its
    residual (§4.6). Its address depends on the carry's exact build and the salt: `CREATE2(0x4e59b448…956c, salt,
    keccak256(creation code ‖ abi.encode(vault2, 4294967297)))`. In order:
-   1. R-9 has passed on the runtime mainnet runs: spec version 490 today, or whichever runs by then (§4.6).
+   1. R-9 has passed on the runtime mainnet runs: spec version 600 today (2026‑12‑21), or whichever runs by then (§4.6).
    2. vault2's coldkey is the guardian's hotkey account already (step 0 below). The guardian makes the carry's
       coldkey, which review prints, its hotkey account too, with `mainnet/guardian_associate.py` and so through
       `MevShield.submit_encrypted`, and `getHotkeyOwner` names it. That reveals the coldkey, not the address.
@@ -1391,9 +1403,9 @@ coordinator's pause guardian, and it holds nothing else.
 1. **Before `end(6)`, about 11‑20 18:28Z: presence.** Apply the ctf migrations (the tables, then
    `ctf_award.network_id`), deploy the server parts that use them, and set ctf.yml's `presence.enabled: true`,
    so that epoch 7 is a full shadow epoch. The sampler has to be running when epoch 8 starts in any case.
-2. **First: R-9 on mainnet's runtime.** It has to pass on the runtime mainnet runs, 490 today, before the Safe
-   schedules the operation and before anyone creates the carry (§4.6). It passed on 490 on 2026‑11‑12, with
-   vault2's coldkey the guardian's hotkey account throughout. It runs again if the runtime is upgraded before
+2. **First: R-9 on mainnet's runtime.** It has to pass on the runtime mainnet runs, 600 today, before the Safe
+   schedules the operation and before anyone creates the carry (§4.6). It passed on 490 on 2026‑11‑12 and on
+   600 on 2026‑12‑21, with vault2's coldkey the guardian's hotkey account throughout. It runs again if the runtime is upgraded before
    the schedule or the creation.
 3. **By about 11‑22 18:25Z: the operation is scheduled.** Anyone creates the `STSettlement2Ctf`
    implementation through the deterministic deployment proxy and funds the timelock with the value, and

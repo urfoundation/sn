@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Pin a build version's copy of sn or server to immutable SDK, Connect, SCTP
-# and gVisor modules. A build runs this on its own copy, commits the result
-# there and builds it with dependency_mode "pinned"; main keeps its local
+# Pin a build version's copy of sn or server to immutable SDK, Connect, SCTP,
+# go-yamux and gVisor modules. A build runs this on its own copy, commits the
+# result there and builds it with dependency_mode "pinned"; main keeps its local
 # substitutions, and nobody runs this on main.
 #
 #   scripts/mainnet-release-build/pin.sh [-C <checkout>] <sdk-commit> <connect-commit> [<gvisor-commit>]
@@ -120,6 +120,15 @@ elif awk '$1 == "gvisor.dev/gvisor" && $3 == "" { found = 1 } END { exit !found 
   [[ -e "$workspace/gvisor/.git" ]] || die "go.mod uses ../gvisor, and there is no gvisor checkout beside $checkout"
   gvisor_commit="$(sibling_commit gvisor "$(git -C "$workspace/gvisor" rev-parse HEAD)")"
 fi
+# Connect's patched go-yamux (connect/yamux/URNETWORK.md) is a module of its
+# own inside the Connect repository, and a local ../connect/yamux replacement
+# lies outside the pinned census, so pin it at the Connect commit, as SCTP is.
+# Its go.mod declares github.com/libp2p/go-yamux/v5, so the published path takes
+# the /v5 suffix and a v5 pseudo-version.
+yamux_pinned=""
+if awk '$1 == "github.com/libp2p/go-yamux/v5" && $3 == "" { found = 1 } END { exit !found }' <<<"$replaces"; then
+  yamux_pinned=1
+fi
 
 identity="$(module_identity github.com/urnetwork/sdk "$sdk_commit")"
 IFS=$'\t' read -r sdk_version sdk_sum sdk_mod_sum <<<"$identity"
@@ -127,6 +136,11 @@ identity="$(module_identity github.com/urnetwork/connect "$connect_commit")"
 IFS=$'\t' read -r connect_version connect_sum connect_mod_sum <<<"$identity"
 identity="$(module_identity github.com/urnetwork/connect/sctp "$connect_commit")"
 IFS=$'\t' read -r sctp_version sctp_sum sctp_mod_sum <<<"$identity"
+yamux_version="" yamux_sum="" yamux_mod_sum=""
+if [[ -n "$yamux_pinned" ]]; then
+  identity="$(module_identity github.com/urnetwork/connect/yamux/v5 "$connect_commit")"
+  IFS=$'\t' read -r yamux_version yamux_sum yamux_mod_sum <<<"$identity"
+fi
 gvisor_version="" gvisor_sum="" gvisor_mod_sum=""
 if [[ -n "$gvisor_commit" ]]; then
   identity="$(module_identity github.com/urnetwork/gvisor "$gvisor_commit")"
@@ -138,6 +152,9 @@ replacements=(
   "-replace=github.com/urnetwork/sdk=github.com/urnetwork/sdk@$sdk_version"
   "-replace=github.com/pion/sctp=github.com/urnetwork/connect/sctp@$sctp_version"
 )
+if [[ -n "$yamux_pinned" ]]; then
+  replacements+=("-replace=github.com/libp2p/go-yamux/v5=github.com/urnetwork/connect/yamux/v5@$yamux_version")
+fi
 if [[ -n "$gvisor_commit" ]]; then
   replacements+=("-replace=gvisor.dev/gvisor=github.com/urnetwork/gvisor@$gvisor_version")
 fi
@@ -234,6 +251,12 @@ def module_comments(text):
             "// same versioned replacements. The other siblings remain local sources.",
             "// Replacements in imported modules are not inherited by Go.",
         ])
+    if any(line.startswith("replace github.com/libp2p/go-yamux/v5 => github.com/urnetwork/connect/yamux/v5 ") for line in lines):
+        comment_above(lines, "github.com/libp2p/go-yamux/v5", [
+            "// Connect's patched go-yamux (connect/yamux/URNETWORK.md), pinned at the same",
+            "// Connect commit. The SN release builder's pinned mode admits a local module",
+            "// only from its census.",
+        ])
     if any(line.startswith("replace gvisor.dev/gvisor => github.com/urnetwork/gvisor ") for line in lines):
         comment_above(lines, "gvisor.dev/gvisor", [
             "// The published fork, at the commit of the ../gvisor checkout. The SN release",
@@ -269,6 +292,16 @@ def release_build_document(text):
     ]
     with open("go.mod", encoding="utf-8") as file:
         gvisor = re.search(r"^replace gvisor\.dev/gvisor => (github\.com/urnetwork/gvisor \S+)$", file.read(), flags=re.MULTILINE)
+    with open("go.mod", encoding="utf-8") as file:
+        yamux = re.search(r"^replace github\.com/libp2p/go-yamux/v5 => (github\.com/urnetwork/connect/yamux/v5 \S+)$", file.read(), flags=re.MULTILINE)
+    if yamux:
+        block += [
+            "`github.com/libp2p/go-yamux/v5` resolves to Connect's patched copy at the",
+            "Connect commit, `%s`, because" % yamux.group(1),
+            "pinned mode admits a local module only from its census. `go.sum` binds its",
+            "bytes as it binds every remote module's.",
+            "",
+        ]
     if gvisor:
         block += [
             "`gvisor.dev/gvisor` resolves to the published fork,",
@@ -307,6 +340,9 @@ print(replace.get("Path", ""), replace.get("Version", ""), replace.get("Sum", ""
 expect github.com/urnetwork/sdk github.com/urnetwork/sdk "$sdk_version" "$sdk_sum" "$sdk_mod_sum"
 expect github.com/urnetwork/connect github.com/urnetwork/connect "$connect_version" "$connect_sum" "$connect_mod_sum"
 expect github.com/pion/sctp github.com/urnetwork/connect/sctp "$sctp_version" "$sctp_sum" "$sctp_mod_sum"
+if [[ -n "$yamux_pinned" ]]; then
+  expect github.com/libp2p/go-yamux/v5 github.com/urnetwork/connect/yamux/v5 "$yamux_version" "$yamux_sum" "$yamux_mod_sum"
+fi
 if [[ -n "$gvisor_commit" ]]; then
   expect gvisor.dev/gvisor github.com/urnetwork/gvisor "$gvisor_version" "$gvisor_sum" "$gvisor_mod_sum"
 fi
@@ -320,9 +356,14 @@ message="$workspace/pin-$repository.msg"
 record() {
   printf '%s\n  commit    %s\n  version   %s\n  Sum       %s\n  GoModSum  %s\n' "$@"
 }
-sources='SDK, Connect and SCTP'
+sources='SDK, Connect, SCTP'
+if [[ -n "$yamux_pinned" ]]; then
+  sources="$sources, go-yamux"
+fi
 if [[ -n "$gvisor_commit" ]]; then
-  sources='SDK, Connect, SCTP and gVisor'
+  sources="$sources and gVisor"
+else
+  sources="${sources%, *} and ${sources##*, }"
 fi
 {
   if [[ "$repository" == sn ]]; then
@@ -339,6 +380,9 @@ fi
   record github.com/urnetwork/sdk "$sdk_commit" "$sdk_version" "$sdk_sum" "$sdk_mod_sum"
   record github.com/urnetwork/connect "$connect_commit" "$connect_version" "$connect_sum" "$connect_mod_sum"
   record 'github.com/pion/sctp => github.com/urnetwork/connect/sctp' "$connect_commit" "$sctp_version" "$sctp_sum" "$sctp_mod_sum"
+  if [[ -n "$yamux_pinned" ]]; then
+    record 'github.com/libp2p/go-yamux/v5 => github.com/urnetwork/connect/yamux/v5' "$connect_commit" "$yamux_version" "$yamux_sum" "$yamux_mod_sum"
+  fi
   if [[ -n "$gvisor_commit" ]]; then
     record 'gvisor.dev/gvisor => github.com/urnetwork/gvisor' "$gvisor_commit" "$gvisor_version" "$gvisor_sum" "$gvisor_mod_sum"
   fi

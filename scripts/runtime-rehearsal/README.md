@@ -713,16 +713,22 @@ vault2's own moves, and the deployment plan puts that rehearsal ahead of the
 timelock operation (§11.2). `TestR9CaptureTheFlag` (`rehearsal/r9_ctf_test.go`)
 is that case.
 
-**R-9 passed on runtime 490, mainnet's, on 2026-11-12** ([R-9 on runtime
-490](#r-9-on-runtime-490)). It has to pass on the runtime mainnet runs before
-anyone creates the carry contract, and before the Safe schedules the timelock
-operation that upgrades `STSettlement2` and registers UR's CTF pool; on a
-later runtime, run it again.
+**R-9 passed on runtime 600, mainnet's since 2026-12-18, on 2026-12-21**
+([R-9 on runtime 600](#r-9-on-runtime-600)), as it had on runtime 490 on
+2026-11-12 ([R-9 on runtime 490](#r-9-on-runtime-490)). It has to pass on the
+runtime mainnet runs before anyone creates the carry contract, and before the
+Safe schedules the timelock operation that upgrades `STSettlement2` and
+registers UR's CTF pool; on a later runtime, run it again.
 
 ```sh
 RUNTIME_REHEARSAL_NODE=/path/to/target/release/node-subtensor \
   go test -tags runtime_rehearsal -count=1 -v -timeout=90m -run '^TestR9CaptureTheFlag$' ./rehearsal/
 ```
+
+The folded upgrade installs `STSettlement2Ctf` over phase C. With
+`RUNTIME_REHEARSAL_CTF_IMPLEMENTATION=STSettlement2CtfTopUp` it installs that
+implementation instead, over `STSettlement2TopUp`, which mainnet's proxy runs
+since 2026-12-19 and which the case then installs after phase C.
 
 The R battery's package command runs it too, on its own node.
 
@@ -943,3 +949,69 @@ into the carry's were refused (`NewColdKeyIsHotkey`). Measured:
 largest amount `eth_call` refused was accepted as a transaction in the next
 block. R-9 does not depend on it; the rest of the R battery has not been rerun
 on 490.
+
+### R-9 on runtime 600
+
+`TestR9CaptureTheFlag` passed on 2026-12-21 on runtime 600, which mainnet runs
+from block 9,751,811 (2026-12-18), in 559.8 s, with `STSettlement2Ctf` as the
+CTF implementation. The node line read `node runs node-subtensor/600,
+rehearsal-only source, no owner-source review
+e51a5410a594c9e9db91ea3cac66c093e0c832ce`: as for 490, the harness admits 600
+for the rehearsal alone (`rehearsalSources`, `admittedRuntime` and its tests in
+`rehearsal/runtime_admission_test.go`), and crv4 grants it no owner source.
+
+The node is upstream's own build of tag `v600`
+(`e51a5410a594c9e9db91ea3cac66c093e0c832ce`, the image's revision label), the
+image `ghcr.io/raofoundation/subtensor-localnet:v600` (index
+`sha256:865299675dbbdf8b972283b0e07d6b17a0aa5638eed6ffe76a3420bf37f8bd7f`,
+arm64 manifest
+`sha256:cca6c4c5ca4e849626dd03ca54987e6457cf6c483f548e9c9b2ad860fb42a928`,
+binary `/target/fast-runtime/release/node-subtensor`, SHA-256
+`7abe66a51b9490667ff73feb0841e7568215524bdf36431565d396f1444988a2`), on
+Ubuntu 24.04. The Go test ran in a container `FROM` that image with jq,
+Go 1.27.5 and forge 1.7.1 added, through this directory's `run-node.sh`.
+
+Runtime 600 swaps coldkeys at once. `swap_coldkey(destination_coldkey)` swaps
+the signing coldkey after charging the key swap cost, with the checks an
+announcement made of its destination (`check_coldkey_swap_destination` in
+`swap/swap_coldkey.rs`): a destination that is a hotkey account is refused
+(`NewColdKeyIsHotkey`). `announce_coldkey_swap` and `announce_coldkey_swap_v2`
+answer `Deprecated`, so no new announcement reserves a destination; one made
+before can still be executed, disputed or cleared. The first run on 600
+failed where the case announced a swap into the carry's coldkey (`Deprecated`),
+and its griefing part then failed after it (`StaleRootCount`: root 1 was never
+finalized). The case now asks for the swap as the node's runtime takes it
+(`coldkeySwapInto`, `rehearsal/native_test.go`): from 600 it requires the
+announcement to answer `Deprecated` and the immediate swap to be refused with
+`NewColdKeyIsHotkey`, into the carry's coldkey from a coldkey with a hotkey of
+its own, and into the carry's and vault2's from a blank one. No contract
+changed.
+
+In `v600`'s source the other functions behind R-9's rules read as in 490
+(`ensure_third_party_staking_hotkeys_can_grow`,
+`ensure_staking_hotkeys_can_grow`, `validate_stake_transition`,
+`validate_add_stake`, `maybe_remove_staking_hotkey`,
+`coldkey_swap_hotkeys_bounded`, the share pool's `withdrawal_drains_member`,
+`do_try_associate_hotkey`; the 128 and 256 entry caps, the 500-rao existential
+deposit and evm 0.43.4), and `get_neuron_to_prune` keeps its rule. Root's
+sweep (`clear_small_nomination_if_required`) now rolls back an unstake that
+fails instead of clearing the stake by force; the residual's unstake
+succeeds, so the sweep still returns it to the carry as TAO, as the run shows.
+
+Measured, with the change from 490:
+
+| Step | Result |
+| --- | --- |
+| `STSettlement2Ctf` creation | 11,677 runtime bytes, 2,608,468 gas (unchanged) |
+| Folded `upgradeToAndCall` | 228 calldata bytes, value 100 TAO, 1,607,497 gas (+21); UID 6; burn 2.968833999 TAO, the rest refunded |
+| `commitCtfCensus` at `end(1) + 1` | 141,317 gas (least limit 143,106, `eth_estimateGas` 143,773), unchanged |
+| `closeOperatorEpoch` | 254,738 gas (epoch 1), 237,638 gas (epoch 2), +23,750 each; each captured all of the pool hotkey's stake |
+| `STCtfCarry` creation, 1 TAO seed | 4,580 runtime bytes, 1,224,124 gas; residual 3,932,334 rao of alpha (unchanged) |
+| First `recycle`, the carry's list at 130 entries | 2,736,564 gas (least limit 2,761,441, `eth_estimateGas` 2,835,862), +72,524; 0 rao lost; vault2's list 2 → 3 entries |
+| Root's sweep, then `seed()` | 10,910,578,016 rao of TAO returned to the carry; `seed()` 128,881 gas, residual 161,518,741 rao |
+| `absorbStake`, vault2's list full | 1,244,624 gas (+23,750), the list at 127 entries |
+| Last `recycle` | 1,573,226 gas (least limit 1,598,103, `eth_estimateGas` 1,636,170), +72,512 |
+
+The server's transactions take `eth_estimateGas` plus a fifth as their limit,
+which covers the higher costs. The rest of the R battery has not been run on
+600.

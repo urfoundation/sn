@@ -8,33 +8,22 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"reflect"
 	"syscall"
 
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 
 	"github.com/urfoundation/sn/crv4"
+	"github.com/urfoundation/sn/internal/errorwalk"
 )
 
-// Each classification owns its allowance; branches cannot reset it or use
-// custom matching to substitute transport authority for their original cause.
-type attemptReadCauseBudget struct {
-	remaining int
-}
-
-// Refuses malformed, excessive and explicitly hard nodes before unwrapping.
-// Standard errno has its own concrete taxonomy despite implementing Is.
-func (self *attemptReadCauseBudget) admit(err error, depth int) bool {
-	if err == nil || depth > 32 || self.remaining <= 0 {
+// Refuses malformed and explicitly hard nodes before unwrapping; branches
+// cannot use custom matching to substitute transport authority for their
+// original cause. Standard errno has its own concrete taxonomy despite
+// implementing Is. Depth and size decide nothing: each classification walks
+// the whole original once, and only a cycle refuses on shape.
+func attemptReadCauseAdmit(err error) bool {
+	if errorwalk.Nil(err) {
 		return false
-	}
-	self.remaining--
-	value := reflect.ValueOf(err)
-	switch value.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		if value.IsNil() {
-			return false
-		}
 	}
 	if _, standard := crv4.StandardContextError(err); standard {
 		// net's own deadline or cancellation value; callers judge it as the
@@ -61,23 +50,30 @@ func retryableAttemptBindingReadError(err error) bool {
 	return retryable && bindingRead
 }
 
-// Owns one shared depth and node allowance for the complete original cause.
+// Owns one walk of the complete original cause.
 func classifyAttemptBindingReadRetry(err error, bindingRead bool) (bool, bool) {
-	budget := attemptReadCauseBudget{remaining: 512}
-	return classifyAttemptBindingReadRetryBounded(err, bindingRead, 0, &budget)
+	return classifyAttemptBindingReadRetryWalk(err, bindingRead, errorwalk.New[bool, [2]bool]())
 }
 
 // Preserves typed provenance through ordinary wrappers without promoting an
 // untyped sibling. All joined causes must independently authorize retry.
-func classifyAttemptBindingReadRetryBounded(err error, bindingRead bool, depth int, budget *attemptReadCauseBudget) (bool, bool) {
-	if !budget.admit(err, depth) {
+func classifyAttemptBindingReadRetryWalk(err error, bindingRead bool, walk *errorwalk.Walk[bool, [2]bool]) (retryable bool, sawBindingRead bool) {
+	if !attemptReadCauseAdmit(err) {
 		return false, bindingRead
 	}
+	entered, known, step := walk.Enter(err, bindingRead)
+	switch step {
+	case errorwalk.Known:
+		return known[0], known[1]
+	case errorwalk.Cyclic:
+		return false, bindingRead
+	}
+	defer func() { walk.Leave(entered, [2]bool{retryable, sawBindingRead}) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
 	if readErr, ok := err.(*attemptBindingReadError); ok {
-		return classifyAttemptBindingReadRetryBounded(readErr.cause, true, depth+1, budget)
+		return classifyAttemptBindingReadRetryWalk(readErr.cause, true, walk)
 	}
 	// A concrete dns failure may have no underlying error. If it does have
 	// one, that original cause still has to pass the complete walk below.
@@ -86,12 +82,12 @@ func classifyAttemptBindingReadRetryBounded(err error, bindingRead bool, depth i
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 || len(causes) > budget.remaining {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false, bindingRead
 		}
 		seenBindingRead := bindingRead
 		for _, cause := range causes {
-			retryable, causeBindingRead := classifyAttemptBindingReadRetryBounded(cause, bindingRead, depth+1, budget)
+			retryable, causeBindingRead := classifyAttemptBindingReadRetryWalk(cause, bindingRead, walk)
 			seenBindingRead = seenBindingRead || causeBindingRead
 			if !retryable {
 				return false, seenBindingRead
@@ -100,7 +96,7 @@ func classifyAttemptBindingReadRetryBounded(err error, bindingRead bool, depth i
 		return true, seenBindingRead
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return classifyAttemptBindingReadRetryBounded(wrapped.Unwrap(), bindingRead, depth+1, budget)
+		return classifyAttemptBindingReadRetryWalk(wrapped.Unwrap(), bindingRead, walk)
 	}
 	if !bindingRead {
 		return false, false
@@ -140,33 +136,40 @@ func onlyAttemptContextError(err, want error) bool {
 	if want != context.Canceled && want != context.DeadlineExceeded {
 		return false
 	}
-	budget := attemptReadCauseBudget{remaining: 512}
-	return onlyAttemptContextErrorBounded(err, want, 0, &budget)
+	return onlyAttemptContextErrorWalk(err, want, errorwalk.New[struct{}, bool]())
 }
 
-// Cancellation examines the same finite original tree as retry, before any
+// Cancellation examines the same complete original tree as retry, before any
 // wrapper can hide a second hard cause or invoke a foreign matching method.
-func onlyAttemptContextErrorBounded(err, want error, depth int, budget *attemptReadCauseBudget) bool {
-	if !budget.admit(err, depth) {
+func onlyAttemptContextErrorWalk(err, want error, walk *errorwalk.Walk[struct{}, bool]) (only bool) {
+	if !attemptReadCauseAdmit(err) {
 		return false
 	}
+	entered, known, step := walk.Enter(err, struct{}{})
+	switch step {
+	case errorwalk.Known:
+		return known
+	case errorwalk.Cyclic:
+		return false
+	}
+	defer func() { walk.Leave(entered, only) }()
 	if standard, ok := crv4.StandardContextError(err); ok {
 		err = standard
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 0 || len(causes) > 128 || len(causes) > budget.remaining {
+		if len(causes) == 0 || len(causes) > errorwalk.MaximumJoinWidth {
 			return false
 		}
 		for _, cause := range causes {
-			if !onlyAttemptContextErrorBounded(cause, want, depth+1, budget) {
+			if !onlyAttemptContextErrorWalk(cause, want, walk) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return onlyAttemptContextErrorBounded(wrapped.Unwrap(), want, depth+1, budget)
+		return onlyAttemptContextErrorWalk(wrapped.Unwrap(), want, walk)
 	}
 	return err == want
 }
