@@ -1528,8 +1528,9 @@ against the tail.
 
 ### 8.6 Intra‑platform traffic credited to extenders — amendment (approved 2026‑11‑10)
 
-> **Amendment approved by the owner on 2026‑11‑10.** It takes effect from epoch 8 (`E_x = 8`) once the
-> signed amendment entry is published (§8.6.7). The billing change in §8.6.7 has been live since 2026‑11‑11.
+> **Amendment approved by the owner on 2026‑11‑10.** It takes effect from epoch 9 (`E_x = 9`), by the signed amendment
+> entry in [`amendments.yml`](amendments.yml) (§8.6.7). The first plan was epoch 8, and the dates in this section are
+> that plan's. The billing change in §8.6.7 has been live since 2026‑11‑11.
 > It amends settlement v2 only (epochs from `E_s`). From `E_x` it also amends §8.2's provider usage for
 > same‑network traffic (§8.6.2). Release 1.0 epochs and their `share_bps` leaves are untouched. The base rule
 > is the owner's request of 2026‑11‑10: contracts that settle with zero participants, because the data was
@@ -2205,7 +2206,7 @@ builder, about 9–12 working days. Sidecar's per‑customer extender switch bel
 is not counted here. vault2 and `STSettlement2` do not change: they commit only `(root, total, leafCount,
 ledgerHash)`.
 
-**Rollout to `E_x = 8`.** The owner moved the start from epoch 6 to epoch 8, while a new validator release
+**Rollout to `E_x = 8`** (the plan; the signed entry starts the pool with epoch 9)**.** The owner moved the start from epoch 6 to epoch 8, while a new validator release
 goes out to partners.
 
 *The dates.* The blocks fix each boundary. The clock times are estimates, the same ones the mainnet timeline
@@ -2287,7 +2288,7 @@ Epoch 9's window runs from 12‑04 18:25Z to 12‑11 18:25Z.
   validator and `snclaim`, and `cli/amendment` signs it (`mainnet/SETTLEMENT-AMENDMENTS.md`). For example:
 
   ```
-  UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
+  UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 9, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
   ```
 
 - **The fallback.** Configuration is used only if the signing cannot happen before epoch 8 starts: the same
@@ -2375,7 +2376,7 @@ split on 2026‑11‑16).** The question numbers are those of the first draft.
       included. Their shares, and only theirs, are `z_c`, so a platform endpoint's share joins `Z` and no
       share passes to another hop.
     - No byte is credited twice: each share of a contract goes to a provider row or to `z_c`, never both.
-    - It takes effect with the amendment, from `E_x = 8`. Before `E_x` nothing changes.
+    - It takes effect with the amendment, from `E_x = 9`. Before `E_x` nothing changes.
 17. **Half by unit, half by relay bytes (2026‑11‑16).** The owner approved §8.6.3's S4 hybrid when two networks
     of one fork build held 3,033 of the 3,370 units with an active extender while carrying 12–31% of the
     extenders' hop credit:
@@ -3959,7 +3960,7 @@ starts at least two days after the last one passes.
   snapshotted TTL+grace into carry (§8.2–8.3, §11.2). Version 2 replaces them with accounts that never
   expire.
 
-*Terms of §8.6 (amendment approved 2026‑11‑10, Q7 decided 2026‑11‑11; in effect from `E_x = 8`):*
+*Terms of §8.6 (amendment approved 2026‑11‑10, Q7 decided 2026‑11‑11; in effect from `E_x = 9`):*
 
 - **Extender** — a relay a provider runs on TCP and UDP 443 and a DNS carrier. It forwards only to its NO's
   own api and connect hosts, so a client that cannot reach the platform directly can reach it through one
@@ -4013,8 +4014,8 @@ starts at least two days after the last one passes.
   operator‑attested and published as unit labels of its own, never addresses. A share row is the 57‑byte row
   that gives one eligible extender its bytes in the epoch's allocation: its unit's `Z'/M`, split among the
   unit's extenders.
-- **`E_x`** (§8.6.7) — the amendment's activation epoch: epoch 8, by the owner's decision. It is fixed by
-  a signed amendment entry, which must be signed before epoch 8 starts, and later changes go by entry too. It
+- **`E_x`** (§8.6.7) — the amendment's activation epoch: epoch 9, at block 9,650,428. The plan of 2026‑11‑10
+  was epoch 8. It is fixed by a signed amendment entry, signed before its first epoch starts, and later changes go by entry too. It
   must be a future epoch whose provider rows no root has built yet, and earlier epochs keep their fixed
   inputs.
 

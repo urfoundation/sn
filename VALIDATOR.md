@@ -1358,7 +1358,7 @@ header then fails.
 
 ### 11.6 The extender pool: `E_x`, the ledger audit and `--amendments-fallback`
 
-From `E_x`, the first epoch of the extender pool amendment (`WHITEPAPER.md` §8.6, epoch 8 on
+From `E_x`, the first epoch of the extender pool amendment (`WHITEPAPER.md` §8.6, epoch 9 on
 SN25), a covered epoch's root carries an extender component, and its header names the schema
 `urnetwork-payout-ledger-v3`: `Z`, the census chunks and the share-row chunks of the even split of
 `Z' = min(Z, W_k)` over the census's eligible extenders, which are allocated with the provider rows.
@@ -1399,7 +1399,7 @@ hash and needs no re-signed successor:
 
 - the file holds configured amendment lines, one per line, each exactly as the line grammar writes
   it, for example
-  `UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes`.
+  `UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 9, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes`.
   Blank lines and lines starting with `#` are passed over; any other line that is not a valid line
   for the deployment stops `validator run` at startup;
 - a configured line stands in only for a kind and operator with no signed entry in force at an
