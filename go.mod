@@ -40,13 +40,11 @@ require (
 	github.com/benbjohnson/clock v1.3.5 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bits-and-blooms/bitset v1.30.0 // indirect
-	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/blendle/zapdriver v1.3.1 // indirect
 	github.com/btcsuite/btcutil v1.0.3-0.20201208143702-a53e38424cce // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
 	github.com/coinbase/cdp-sdk/go v0.0.0-20261201184644-b770a9774720 // indirect
-	github.com/consensys/gnark v0.15.0 // indirect
 	github.com/coreos/go-semver v0.3.1 // indirect
 	github.com/cosmos/go-bip39 v1.0.0 // indirect
 	github.com/crate-crypto/go-eth-kzg v1.5.0 // indirect
@@ -186,10 +184,8 @@ require (
 	github.com/redis/go-redis/v9 v9.23.0 // indirect
 	github.com/refraction-networking/utls v1.8.2 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
-	github.com/ronanh/intcomp v1.1.1 // indirect
 	github.com/rs/cors v1.11.1 // indirect
 	github.com/rs/xid v1.6.0 // indirect
-	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/russellhaering/goxmldsig v1.6.1 // indirect
 	github.com/shirou/gopsutil v3.21.11+incompatible // indirect
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e // indirect
@@ -320,9 +316,3 @@ replace github.com/centrifuge/go-substrate-rpc-client/v4 => ./third_party/go-sub
 replace gopkg.in/natefinch/npipe.v2 => ./third_party/npipe
 
 replace gvisor.dev/gvisor => ../gvisor
-
-// gnark's go.mod names this tool, and nothing here builds it. Its module cannot be
-// fetched, from the proxy or its origin, so go list -m all could not load the complete
-// graph. A dependency's exclude does not reach this module, so each main module that
-// reaches gnark repeats this one.
-exclude github.com/consensys/gnark-solidity-checker v0.2.0
