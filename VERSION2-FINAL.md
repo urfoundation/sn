@@ -2024,8 +2024,8 @@ on 2026-11-12.
   `approvalCount`, `hasApproved`, `settlementAt` and `assignSurplus`. The
   new calls take the operator id `n`: `registerCtfPool`, `commitCtfCensus`,
   `ctfCensus`, `ctfSettlementAt` and `ctfPoolId`.
-- **Lifecycle.** §5, unchanged. Anyone may close the CTF pool within 1,200
-  blocks of the epoch's end, and the server closes it with the provider
+- **Lifecycle.** §5, unchanged. Anyone may close the CTF pool within the
+  root window (14,400 blocks of the epoch's end from epoch 12, 1,200 before), and the server closes it with the provider
   pool. Operator `n`'s root signer commits its root, the auditors approve it
   before `end(e+1)`, and it finalizes once 14,400 blocks have passed with no
   open demand. Challenges, demands and claims work exactly as for the
