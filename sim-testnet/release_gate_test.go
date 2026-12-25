@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1734,19 +1735,20 @@ func TestReleaseGatesExerciseContractSenderRoleDiagnostic(t *testing.T) {
 // it; the source freeze verifies each live module tidy and only inventories
 // the others.
 var releaseSourceFreezeLiveModules = []string{
-	"connect", "connect/sctp", "glog", "goidenticons", "operator-core", "operator-core/coretest", "proxy", "quic-go",
-	"sdk", "sdk/build", "sdk/cgo", "sdk/js", "server", "server/third_party/go-redis", "server/third_party/pgx",
-	"sidecar", "sidecar/smtpproof", "sidecar/third_party/go-smtp", "sidecar/third_party/mox", "sn",
+	"connect", "connect/sctp", "connect/yamux", "glog", "goidenticons", "operator-core", "operator-core/coretest", "proxy", "quic-go",
+	"sdk", "sdk/build", "sdk/cgo", "sdk/js", "server", "server/third_party/go-redis", "server/third_party/pgx", "server/third_party/utls",
+	"sidecar", "sidecar/smtpproof", "sidecar/third_party/go-sev-guest", "sidecar/third_party/go-smtp", "sidecar/third_party/go-tdx-guest",
+	"sidecar/third_party/logger", "sidecar/third_party/mox", "sidecar/third_party/rrule-go", "sn",
 	"sn/third_party/go-substrate-rpc-client", "sn/third_party/npipe", "userwireguard", "warp", "xops/echo",
 }
 
 var releaseSourceFreezeNonReleaseModules = []string{
-	"connect/tools/flightgate-devices", "connect/vlessinterop", "sdk/cgo/build",
-	"sdk/packaging", "server/connect/sim-latency/baseline",
+	"connect/tools/flightgate-devices", "connect/vlessinterop", "sdk/cgo/build", "sdk/egress",
+	"sdk/packaging", "sdk/tools/regionorder", "server/connect/sim-latency/baseline",
 	"server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction",
 	"server/tools/competition-census-memory-projector", "server/tools/competition-qa-capacity-guard",
 	"server/tools/competition-qualification-index", "server/tools/competition-worker-image-archive",
-	"sidecar/cli", "sidecar/mlsinterop",
+	"sidecar/cli", "sidecar/goapp/testdata/notes", "sidecar/mlsinterop",
 }
 
 // The gVisor fork reaches release binaries through local replacements: its
@@ -2447,6 +2449,27 @@ func TestReleaseSourceFreezeClassifiesEveryReleaseModule(t *testing.T) {
 	}
 	if strings.Count(script, `for module in "${live_modules[@]}"; do`) != 1 || strings.Count(script, "go mod tidy") != 1 {
 		t.Error("source freeze does not verify exactly the live modules tidy")
+	}
+}
+
+// A local replacement in SN's go.mod is a module that its builds link, so each
+// one is a live module or a fork: a fork that joins go.mod alone would stop the
+// freeze at its module inventory.
+func TestReleaseSourceFreezeClassifiesEveryLocalReplacement(t *testing.T) {
+	manifest, err := os.ReadFile("../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacements := regexp.MustCompile(`(?m)^replace \S+ => (\.\.?/\S+)$`).FindAllStringSubmatch(string(manifest), -1)
+	if len(replacements) == 0 {
+		t.Fatal("SN's go.mod replaces no module with a checkout")
+	}
+	classified := slices.Concat(releaseSourceFreezeLiveModules, releaseSourceFreezeForkModules)
+	for _, replacement := range replacements {
+		// from the workspace, where SN is sn
+		if module := path.Join("sn", replacement[1]); !slices.Contains(classified, module) {
+			t.Errorf("SN builds with %s, which is neither a live module nor a fork", module)
+		}
 	}
 }
 

@@ -27,12 +27,14 @@ workspace="${1:-$(dirname "$sn_repo")}"
 release_repos=(sn server connect sdk glog quic-go goidenticons proxy userwireguard warp gvisor sidecar operator-core vault xops config)
 # A module is live when a released binary or library builds from it: a release
 # build's main module, or a module whose packages one links. connect/sctp backs
-# every github.com/pion/sctp replacement, SN's substrate RPC fork backs SN's
-# and the server's replacement of the centrifuge client, the server's pgx and
-# go-redis copies back SN's and the server's replacements of those modules, and
+# every github.com/pion/sctp replacement and connect/yamux every go-yamux one,
+# SN's substrate RPC fork backs SN's and the server's replacement of the
+# centrifuge client, the server's pgx and go-redis copies back SN's and the
+# server's replacements of those modules, its utls copy backs its own, and
 # quic-go is URnetwork's fork, which connect and the server import. The server
 # links the sidecar module, and sidecar/smtpproof backs SN's and the server's
-# replacements of the sidecar's mail prover, go-smtp fork and mox subset.
+# replacements of the sidecar's mail prover, as sidecar/third_party backs those
+# of its forks and trimmed copies.
 # operator-core supplies the host contract linked by sidecar and the server.
 # The server requires operator-core/coretest, whose conformance suites only its
 # tests import, so that module takes part in the server's version selection and
@@ -41,6 +43,7 @@ release_repos=(sn server connect sdk glog quic-go goidenticons proxy userwiregua
 live_modules=(
   connect
   connect/sctp
+  connect/yamux
   glog
   goidenticons
   operator-core
@@ -54,10 +57,15 @@ live_modules=(
   server
   server/third_party/go-redis
   server/third_party/pgx
+  server/third_party/utls
   sidecar
   sidecar/smtpproof
+  sidecar/third_party/go-sev-guest
   sidecar/third_party/go-smtp
+  sidecar/third_party/go-tdx-guest
+  sidecar/third_party/logger
   sidecar/third_party/mox
+  sidecar/third_party/rrule-go
   sn
   sn/third_party/go-substrate-rpc-client
   sn/third_party/npipe
@@ -72,13 +80,16 @@ live_modules=(
 # - connect/tools/flightgate-devices drives the physical two-phone rig.
 # - connect/vlessinterop tests the VLESS client against Xray-core.
 # - sdk/cgo/build holds native build output and no package.
+# - sdk/egress is a program of its own, published as an image and a package.
 # - sdk/packaging builds and publishes the language packages around sdk/cgo.
+# - sdk/tools/regionorder writes a generated table of the SDK.
 # - server/connect/sim-latency/baseline is a separate dataset. Its module
 #   boundary keeps preserved analysis inputs out of executable server packages.
 #   Its prelaunch-cold-r9-2026-10-25/principal-reproduction module is part of
 #   that dataset.
 # - server/tools/competition-* are standalone competition tools.
 # - sidecar/cli builds the ur binary, which the sidecar's own release publishes.
+# - sidecar/goapp/testdata/notes is the example app that goapp's tests build.
 # - sidecar/mlsinterop holds the differential MLS and git test peers.
 # The mainnet release builder refuses any module graph or binary that contains
 # one of them (scripts/mainnet-release-build/excluded.go).
@@ -86,7 +97,9 @@ non_release_modules=(
   connect/tools/flightgate-devices
   connect/vlessinterop
   sdk/cgo/build
+  sdk/egress
   sdk/packaging
+  sdk/tools/regionorder
   server/connect/sim-latency/baseline
   server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction
   server/tools/competition-census-memory-projector
@@ -94,6 +107,7 @@ non_release_modules=(
   server/tools/competition-qualification-index
   server/tools/competition-worker-image-archive
   sidecar/cli
+  sidecar/goapp/testdata/notes
   sidecar/mlsinterop
 )
 
