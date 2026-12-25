@@ -8,7 +8,9 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -31,19 +33,10 @@ import (
 // The generator owns this exact typed census. A changed upstream manifest
 // requires an explicit resource implementation, never a generic empty file.
 var suiteFixtureResourceKindNames = map[string][]string{
-	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "idempotency.yml", "jwt.yml", "jwt-local-evaluator.pem", suiteFixturePairKeyName, "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
+	"vault":      {"auth.yml", "brevo.yml", "circle.yml", "client.yml", "coinbase.yml", "helius.yml", "idempotency.yml", "jwt.yml", "jwt-local-evaluator.pem", "jwt-local-evaluator-pair.pem", "password.yml", "pg.yml", "proxy.yml", "redis.yml", "services.yml", "st.yml", "stripe.yml", "wireguard.yml", "x402.yml"},
 	"vault_tree": {"tls"},
 	"config":     {"apple_roots.pem", "brevo.yml", "db.yml", "email.yml", "mmdb/places.yml", "pro.yml", "redis.yml", "settings.yml", "subsidy.yml", "tls.yml"},
 }
-
-// The second signing key of a client minted admin_refused (RSA-3072 then
-// ML-DSA-65). The server commits it as public, throwaway material, so the
-// fixture copies the server's own file and names it in jwt.yml.
-const (
-	suiteFixturePairKeyName   = "jwt-local-evaluator-pair.pem"
-	suiteFixturePairKeySource = "local/testdata/vault/local/" + suiteFixturePairKeyName
-	suiteFixturePairJwtConfig = fixtureJwtConfig + "pair_key_paths:\n  - " + suiteFixturePairKeyName + "\n"
-)
 
 // The Authorization the fixture's Helius webhook expects. The server refuses
 // every Helius webhook without a configured value, so the fixture carries one,
@@ -172,24 +165,23 @@ func readSuiteFixtureSource(server, relative string) ([]byte, error) {
 
 // Each supported geography profile is an exact resource set. A frozen legacy
 // server still needs disabled ipinfo/country/city resources; mixed profiles fail.
-// The second answer is whether the server has the pair of signing keys.
-func validateSuiteFixtureManifest(encoded []byte) (legacyGeography bool, pairKey bool, returnErr error) {
+func validateSuiteFixtureManifest(encoded []byte) (bool, error) {
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(bytes.NewReader(encoded))
 	if !scanner.Scan() || scanner.Text() != "format=urnetwork-server-suite-resources-v1" {
-		return false, false, errors.New("suite fixture manifest format differs")
+		return false, errors.New("suite fixture manifest format differs")
 	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if seen[line] {
-			return false, false, fmt.Errorf("suite fixture manifest contains duplicate resource %q", line)
+			return false, fmt.Errorf("suite fixture manifest contains duplicate resource %q", line)
 		}
 		seen[line] = true
 	}
 	if err := scanner.Err(); err != nil {
-		return false, false, err
+		return false, err
 	}
-	legacyGeography = !seen["config=mmdb/places.yml"]
+	legacyGeography := !seen["config=mmdb/places.yml"]
 	want := map[string]bool{}
 	for kind, names := range suiteFixtureResourceKindNames {
 		for _, name := range names {
@@ -208,21 +200,16 @@ func validateSuiteFixtureManifest(encoded []byte) (legacyGeography bool, pairKey
 	if !seen["vault=idempotency.yml"] {
 		delete(want, "vault=idempotency.yml")
 	}
-	// A server from before the pair (server b692c3a40) names no pair key.
-	pairKey = seen["vault="+suiteFixturePairKeyName]
-	if !pairKey {
-		delete(want, "vault="+suiteFixturePairKeyName)
-	}
 	for line := range seen {
 		if !want[line] {
-			return false, false, fmt.Errorf("suite fixture manifest contains unknown resource %q", line)
+			return false, fmt.Errorf("suite fixture manifest contains unknown resource %q", line)
 		}
 		delete(want, line)
 	}
 	if len(want) != 0 {
-		return false, false, errors.New("suite fixture manifest is incomplete")
+		return false, errors.New("suite fixture manifest is incomplete")
 	}
-	return legacyGeography, pairKey, nil
+	return legacyGeography, nil
 }
 
 // The existing shell contract chooses resource aliases, not certificate
@@ -273,6 +260,55 @@ func validateSuiteFixtureAuthorities(postgres, redis string) error {
 	return nil
 }
 
+// The RSA half of a signing pair: server reads only RSA-3072 there, in its token keyring and its OAuth signer keys
+// alike (§7.8; owner decision 821).
+const suiteFixturePairRsaBitCount = 3072
+
+// The OAuth signer keys' only alg since server dropped ES256 from every key set (D-TEAM-43): a pair, signed with both.
+const suiteFixtureOauthAlg = "PS256+ML-DSA-65"
+
+// A fresh throwaway signing pair (§7.8): an RSA-3072 key then an ML-DSA-65 key, encoded as two PKCS #8 "PRIVATE KEY"
+// blocks, the layout server's token keyring (pair_key_paths) and its OAuth signer keys both read.
+type suiteFixturePair struct {
+	rsa     *rsa.PrivateKey
+	mlDsa   *mldsa.PrivateKey
+	encoded []byte
+}
+
+func newSuiteFixturePair() (*suiteFixturePair, error) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, suiteFixturePairRsaBitCount)
+	if err != nil {
+		return nil, err
+	}
+	mlDsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		return nil, err
+	}
+	rsaDer, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	if err != nil {
+		return nil, err
+	}
+	mlDsaDer, err := x509.MarshalPKCS8PrivateKey(mlDsaKey)
+	if err != nil {
+		return nil, err
+	}
+	encoded := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaDer}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mlDsaDer})...)
+	return &suiteFixturePair{rsa: rsaKey, mlDsa: mlDsaKey, encoded: encoded}, nil
+}
+
+// The pair's OAuth kid in the unprefixed (mcp) set, as server's oauth.SignerPairKid computes it: the base64url sha256
+// of the RSA key's and then the ML-DSA-65 key's RFC 7638 jwk thumbprints, whose member order is normative.
+func (self *suiteFixturePair) oauthKid() string {
+	n := base64.RawURLEncoding.EncodeToString(self.rsa.N.Bytes())
+	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(self.rsa.E)).Bytes())
+	rsaThumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"e":"%s","kty":"RSA","n":"%s"}`, e, n)))
+	pub := base64.RawURLEncoding.EncodeToString(self.mlDsa.PublicKey().Bytes())
+	mlDsaThumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"alg":"ML-DSA-65","kty":"AKP","pub":"%s"}`, pub)))
+	sum := sha256.Sum256(append(rsaThumbprint[:], mlDsaThumbprint[:]...))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 // Fresh independent key material never crosses the public report boundary.
 func suiteFixtureSecret() ([]byte, error) {
 	value := make([]byte, 32)
@@ -293,16 +329,9 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	legacyGeography, pairKey, err := validateSuiteFixtureManifest(manifest)
+	legacyGeography, err := validateSuiteFixtureManifest(manifest)
 	if err != nil {
 		return report, err
-	}
-	var pairKeyPem []byte
-	if pairKey {
-		pairKeyPem, err = readSuiteFixtureSource(server, suiteFixturePairKeySource)
-		if err != nil {
-			return report, err
-		}
 	}
 	contract, err := readSuiteFixtureSource(server, "test-env.sh")
 	if err != nil {
@@ -320,7 +349,17 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	if err != nil {
 		return report, err
 	}
-	report, err = createFixture(parent, server)
+	// generated before any output exists, so a failure leaves the parent empty: the
+	// admin_refused clients' token pair and the dedicated OAuth signer, both pairs
+	tokenPair, err := newSuiteFixturePair()
+	if err != nil {
+		return report, err
+	}
+	oauthPair, err := newSuiteFixturePair()
+	if err != nil {
+		return report, err
+	}
+	report, err = createFixtureWithPair(parent, server, tokenPair.encoded)
 	if err != nil {
 		return report, err
 	}
@@ -330,18 +369,7 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 		}
 	}()
 
-	oauthKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return report, err
-	}
-	oauthDer, err := x509.MarshalECPrivateKey(oauthKey)
-	if err != nil {
-		return report, err
-	}
-	x := base64.RawURLEncoding.EncodeToString(oauthKey.X.FillBytes(make([]byte, 32)))
-	y := base64.RawURLEncoding.EncodeToString(oauthKey.Y.FillBytes(make([]byte, 32)))
-	thumbprint := sha256.Sum256([]byte(fmt.Sprintf(`{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}`, x, y)))
-	kid := base64.RawURLEncoding.EncodeToString(thumbprint[:])
+	kid := oauthPair.oauthKid()
 	wgKey, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return report, err
@@ -381,8 +409,8 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 	pg := []byte(fmt.Sprintf("authority: %q\nuser: bringyour\npassword: urnetwork-local-test\ndb: bringyour\n", postgres))
 	redisResource := []byte(fmt.Sprintf("authority: %q\npassword: \"\"\ndb: 0\ncluster: false\n", redis))
 	resources := map[string][]byte{
-		"vault/auth.yml":                []byte(fmt.Sprintf("reject_missing_expiration: true\nreject_expired: true\noauth:\n  issuer: https://auth.fixture.example\n  authorization_endpoint: https://auth.fixture.example/authorize\n  signer_keys:\n    - kid: %q\n      path: fixture-oauth.key\n      alg: ES256\n      create_time: '2000-01-01T00:00:00Z'\n", kid)),
-		"vault/fixture-oauth.key":       pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: oauthDer}),
+		"vault/auth.yml":                []byte(fmt.Sprintf("reject_missing_expiration: true\nreject_expired: true\noauth:\n  issuer: https://auth.fixture.example\n  authorization_endpoint: https://auth.fixture.example/authorize\n  signer_keys:\n    - kid: %q\n      path: fixture-oauth.key\n      alg: %s\n      create_time: '2000-01-01T00:00:00Z'\n", kid, suiteFixtureOauthAlg)),
+		"vault/fixture-oauth.key":       oauthPair.encoded,
 		"vault/jwt-local-evaluator.pem": jwtKey,
 		"vault/client.yml":              []byte(fmt.Sprintf("client_ip_hash_pepper: %q\n", hex.EncodeToString(secrets[0]))),
 		"vault/idempotency.yml":         []byte(fmt.Sprintf("idempotency_pepper: %q\n", hex.EncodeToString(secrets[5]))),
@@ -412,13 +440,6 @@ func createSuiteFixture(parent, server, postgres, redis string) (report fixtureR
 		resources["vault/ipinfo.yml"] = []byte("token: ''\n")
 		resources["config/city-list.yml"] = []byte("{}\n")
 		resources["config/iso-country-list.yml"] = []byte("{}\n")
-	}
-	if pairKey {
-		resources["vault/"+suiteFixturePairKeyName] = pairKeyPem
-		// createFixture wrote jwt.yml with the first key alone
-		if err := os.WriteFile(filepath.Join(report.Workspace, "vault", "jwt.yml"), []byte(suiteFixturePairJwtConfig), 0600); err != nil {
-			return report, err
-		}
 	}
 	// the place list's directory, private like every other fixture directory
 	if err := os.MkdirAll(filepath.Join(report.Workspace, "config", "mmdb"), 0700); err != nil {

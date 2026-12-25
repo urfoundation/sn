@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/mldsa"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -20,10 +23,12 @@ import (
 	"testing"
 	"time"
 
+	gojwt "github.com/golang-jwt/jwt/v5"
 	clientconnect "github.com/urnetwork/connect"
 	serverpkg "github.com/urnetwork/server"
 	servercontroller "github.com/urnetwork/server/controller"
 	servermodel "github.com/urnetwork/server/model"
+	serveroauth "github.com/urnetwork/server/oauth"
 	serversession "github.com/urnetwork/server/session"
 	"gopkg.in/yaml.v3"
 )
@@ -52,13 +57,6 @@ func suiteFixtureTestInputs(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(server, "local", "suite-resource-manifest.txt"), manifest, 0600); err != nil {
-		t.Fatal(err)
-	}
-	pairKey := filepath.Join(server, filepath.FromSlash(suiteFixturePairKeySource))
-	if err := os.MkdirAll(filepath.Dir(pairKey), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pairKey, []byte("synthetic pair key\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	contract := "test_env_tls_tree_complete() {\n    for host_name in fixture.example connect.fixture.example; do\n        :\n    done\n}\n"
@@ -96,38 +94,16 @@ func TestServerFixtureSuiteSatisfiesActualResourceCensus(t *testing.T) {
 		}
 		count++
 	}
-	wantCount := 29
+	wantCount := 30
 	if strings.Contains(string(manifest), "\nvault=ipinfo.yml\n") {
-		wantCount = 31
+		wantCount = 32
 	}
 	// a server from before its idempotency pepper names one resource fewer
 	if !strings.Contains(string(manifest), "\nvault=idempotency.yml\n") {
 		wantCount--
 	}
-	// a server with the pair of signing keys names one more, and its jwt.yml signs with it
-	pairKey := strings.Contains(string(manifest), "\nvault=jwt-local-evaluator-pair.pem\n")
-	if pairKey {
-		wantCount++
-	}
 	if count != wantCount {
 		t.Fatalf("independent suite census changed: %d", count)
-	}
-	jwtConfig, err := os.ReadFile(filepath.Join(report.Workspace, "vault", "jwt.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if named := strings.Contains(string(jwtConfig), "pair_key_paths:\n  - jwt-local-evaluator-pair.pem\n"); named != pairKey {
-		t.Fatalf("jwt.yml names the pair key: %v, want %v", named, pairKey)
-	}
-	if pairKey {
-		source, err := os.ReadFile(filepath.Join(server, "local", "testdata", "vault", "local", "jwt-local-evaluator-pair.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		written, err := os.ReadFile(filepath.Join(report.Workspace, "vault", "jwt-local-evaluator-pair.pem"))
-		if err != nil || !bytes.Equal(source, written) {
-			t.Fatalf("the pair key isn't the server's: %v", err)
-		}
 	}
 	err = filepath.Walk(report.Workspace, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -167,6 +143,137 @@ func TestServerFixtureSuiteSatisfiesActualResourceCensus(t *testing.T) {
 	}
 }
 
+// The suite's token pair is fresh, private and in the layout server's keyring
+// reads (§7.8): jwt.yml names it under pair_key_paths only, its file holds an
+// RSA-3072 key then an ML-DSA-65 key as two PKCS #8 blocks, and the real
+// session package signs an admin_refused client's token with it and verifies
+// that token, while an ordinary token still signs with the single key.
+func TestServerFixtureSuiteTokenPairSignsAdminRefusedTokens(t *testing.T) {
+	parent, _ := fixtureTestInputs(t)
+	server := suiteFixtureServerSource(t)
+	report, err := createSuiteFixture(parent, server, "127.0.0.1:35431", "127.0.0.1:36371")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := createSuiteFixture(parent, server, "127.0.0.1:35431", "127.0.0.1:36371")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedConfig, err := os.ReadFile(filepath.Join(report.Workspace, "vault", "jwt.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		TlsKeyPaths  []string `yaml:"tls_key_paths"`
+		PairKeyPaths []string `yaml:"pair_key_paths"`
+	}
+	if err := yaml.Unmarshal(encodedConfig, &config); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(config.TlsKeyPaths, []string{fixtureKeyName}) || !slices.Equal(config.PairKeyPaths, []string{fixturePairKeyName}) {
+		t.Fatalf("suite jwt.yml names %v and the pairs %v", config.TlsKeyPaths, config.PairKeyPaths)
+	}
+	path := filepath.Join(report.Workspace, "vault", fixturePairKeyName)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatalf("the token pair is not a private physical file: %v", err)
+	}
+	encoded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherEncoded, err := os.ReadFile(filepath.Join(other.Workspace, "vault", fixturePairKeyName))
+	if err != nil || bytes.Equal(encoded, otherEncoded) {
+		t.Fatalf("two suites share a token pair: %v", err)
+	}
+	rsaBlock, rest := pem.Decode(encoded)
+	mlDsaBlock, rest := pem.Decode(rest)
+	if rsaBlock == nil || mlDsaBlock == nil || rsaBlock.Type != "PRIVATE KEY" || mlDsaBlock.Type != "PRIVATE KEY" || len(bytes.TrimSpace(rest)) != 0 {
+		t.Fatal("the token pair is not exactly two PRIVATE KEY blocks")
+	}
+	parsedRsa, err := x509.ParsePKCS8PrivateKey(rsaBlock.Bytes)
+	if rsaKey, ok := parsedRsa.(*rsa.PrivateKey); err != nil || !ok || rsaKey.N.BitLen() != 3072 || rsaKey.E != 65537 {
+		t.Fatalf("the pair's first block is not an RSA-3072 key: %v", err)
+	}
+	parsedMlDsa, err := x509.ParsePKCS8PrivateKey(mlDsaBlock.Bytes)
+	if mlDsaKey, ok := parsedMlDsa.(*mldsa.PrivateKey); err != nil || !ok || mlDsaKey.PublicKey().Parameters() != mldsa.MLDSA65() {
+		t.Fatalf("the pair's second block is not an ML-DSA-65 key: %v", err)
+	}
+
+	t.Setenv("WARP_HOME", report.Workspace)
+	t.Setenv("WARP_VAULT_HOME", filepath.Join(report.Workspace, "vault"))
+	t.Setenv("WARP_CONFIG_HOME", filepath.Join(report.Workspace, "config"))
+	t.Setenv("WARP_SITE_HOME", filepath.Join(report.Workspace, "site"))
+	refused := serversession.NewByJwt(serverpkg.NewId(), serverpkg.NewId(), "fixture", false, false)
+	refused.AdminRefused = true
+	signed := refused.Testing_Sign()
+	header, _, _ := strings.Cut(signed, ".")
+	if !strings.Contains(suiteFixtureTestDecodeSegment(t, header), `"alg":"PS256+ML-DSA-65"`) {
+		t.Fatal("the admin_refused token is not signed with the pair")
+	}
+	verified, err := serversession.ParseByJwt(context.Background(), signed)
+	if err != nil || !verified.AdminRefused || verified.NetworkId != refused.NetworkId {
+		t.Fatalf("the suite's pair token did not verify: %v", err)
+	}
+	ordinary := serversession.NewByJwt(serverpkg.NewId(), serverpkg.NewId(), "fixture", false, false).Testing_Sign()
+	header, _, _ = strings.Cut(ordinary, ".")
+	if !strings.Contains(suiteFixtureTestDecodeSegment(t, header), `"alg":"ES256"`) {
+		t.Fatal("an ordinary token is not signed with the single key")
+	}
+	if _, err := serversession.ParseByJwt(context.Background(), ordinary); err != nil {
+		t.Fatalf("the suite's single-key token did not verify: %v", err)
+	}
+}
+
+// The suite's dedicated OAuth signer is a pair, the only alg server's OAuth key
+// sets take (D-TEAM-43): the real oauth package loads it from auth.yml under
+// the kid its own thumbprint gives, and it signs and verifies a pair token.
+func TestServerFixtureSuiteOauthSignerIsAPairUnderItsThumbprint(t *testing.T) {
+	parent, _ := fixtureTestInputs(t)
+	server := suiteFixtureServerSource(t)
+	report, err := createSuiteFixture(parent, server, "127.0.0.1:35431", "127.0.0.1:36371")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WARP_HOME", report.Workspace)
+	t.Setenv("WARP_VAULT_HOME", filepath.Join(report.Workspace, "vault"))
+	t.Setenv("WARP_CONFIG_HOME", filepath.Join(report.Workspace, "config"))
+	t.Setenv("WARP_SITE_HOME", filepath.Join(report.Workspace, "site"))
+	key := serveroauth.SigningKey()
+	kid, err := serveroauth.SignerPairKid(&key.RsaKey.PublicKey, key.MlDsaKey.PublicKey())
+	if err != nil || key.Alg != serveroauth.SignerAlgPair || key.Kid != kid || len(serveroauth.VerificationKeys()) != 1 {
+		t.Fatalf("the suite's OAuth signer is not one pair under its thumbprint: %s %s %v", key.Alg, key.Kid, err)
+	}
+	if serveroauth.Issuer() != "https://auth.fixture.example" {
+		t.Fatalf("the suite's OAuth issuer is %s", serveroauth.Issuer())
+	}
+	signed, err := gojwt.NewWithClaims(serveroauth.SigningMethodPair, gojwt.RegisteredClaims{Subject: "fixture"}).SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(signed, ".")
+	if len(parts) != 3 {
+		t.Fatal("the OAuth pair token is not a JWS")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := serveroauth.SigningMethodPair.Verify(parts[0]+"."+parts[1], signature, key.PairPublicKey()); err != nil {
+		t.Fatalf("the suite's OAuth pair does not verify its own token: %v", err)
+	}
+}
+
+// A JWS segment's JSON.
+func suiteFixtureTestDecodeSegment(t *testing.T, segment string) string {
+	t.Helper()
+	decoded, err := base64.RawURLEncoding.DecodeString(segment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(decoded)
+}
+
 // Both explicitly supported manifests get their own complete typed resource
 // set. Compatibility never becomes permission for generic unknown files.
 func TestServerFixtureSuiteSelectsExactGeographyProfile(t *testing.T) {
@@ -188,7 +295,7 @@ func TestServerFixtureSuiteSelectsExactGeographyProfile(t *testing.T) {
 		if err := os.WriteFile(path, manifest, 0600); err != nil {
 			t.Fatal(err)
 		}
-		selectedLegacy, _, err := validateSuiteFixtureManifest(manifest)
+		selectedLegacy, err := validateSuiteFixtureManifest(manifest)
 		if err != nil || selectedLegacy != legacy {
 			t.Fatalf("geography profile differs: legacy=%v selected=%v error=%v", legacy, selectedLegacy, err)
 		}
