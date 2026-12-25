@@ -23,6 +23,9 @@ package api
 //     min(1, 5/entries), the estimates follow from the pots and the slot
 //     amount, the pots carry from epoch to epoch, the epoch's amounts
 //     balance, and every ss58 address encodes its coldkey;
+//   - the drawn examples follow the draw's rules: a published drand round, its
+//     randomness and the seed, and one example recomputed as a whole from
+//     ctf-example.json (ctf_example_test.go);
 //   - no default win is claimed without a draw: the draw figures are null
 //     together when last epoch had none;
 //   - a client answer's wins agree with themselves and its epochs: each

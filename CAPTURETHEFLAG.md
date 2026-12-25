@@ -462,10 +462,15 @@ One violation is enough: `k` then has no draw, everything carries, and the root 
 root that draws from such a census is refused.
 
 **Missing is something else.** An object that cannot be had, or whose bytes do not match its reference, says
-nothing about the census: `k` can be neither drawn nor treated as undrawn until the object is there. Two cases do
-not have to wait, because the rest cannot change the result: a header that is not canonical, and an object that
-matches its reference but is longer than a canonical one can be. The secret is needed only once everything else
-is canonical.
+nothing about the census: `k` can be neither drawn nor treated as undrawn until the object is there. This holds
+even when an object at hand already breaks a rule, and `candidates` is compared only once every chunk is there.
+
+- **Two cases do not have to wait,** because the rest cannot change the result: a header that is not canonical, and
+  an object that matches its reference but is longer than a canonical one can be.
+- **The secret** is needed only once everything else is canonical.
+- **Two objects are never missing.** The country list's bytes are given above, so only the reference to it is
+  checked. And the object without any bytes, `sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`,
+  needs no copy: it is the exclusions of a census that left nobody out.
 
 ### 4.4 The draw
 
@@ -490,13 +495,19 @@ member     = in each winning unit, the candidate with the smallest keccak256(σ_
 
   ```
   chain hash   52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971
+  group hash   f477d5c89f21a17c863a7f937c6a6d15859414d2be09cd448d4279af331c5d3e
   public key   83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a
                (96 bytes: a compressed point of BLS12‑381's G2)
   signature    48 bytes: a compressed point of G1
   message      sha256(round:u64), hashed to G1 with the tag BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_
   ```
 
-  drand serves the same key at `https://api.drand.sh/<chain hash>/info`.
+  - **The chain hash follows from the other values:** it is `sha256(3:u32 ‖ 1692803367:u64 ‖ public key ‖ group hash
+    ‖ "quicknet")`, with the period in seconds, the time of round 1 and the chain's name.
+  - **Where a round is served:** `https://api.drand.sh/<chain hash>/public/<round>`, as JSON with `round`, `signature`
+    and `randomness`, the last two in lowercase hex without `0x`. Without the chain hash in the path, drand answers
+    for another chain. The answer counts only when it names the round asked for and its signature verifies.
+    `https://api.drand.sh/<chain hash>/info` serves the key.
 - **Fleet‑bound candidates are left out first.** Before the draw, every candidate with an active fleet
   binding at either boundary (P5, X5) is left out, from the chain's bindings, which the builder, the
   validator and `snclaim` read alike: the v1 coordinator's `FleetBound` events, then `bindingAt` at the
@@ -880,6 +891,16 @@ rao, paid in full in the first matured epoch. The pots move exactly as in the ta
 out and any pending award) goes to the carry contract's account. That account's delta is the epoch's
 funding less what was paid, so the root's total is `fundedThrough[k]`.
 
+**An epoch to recompute.** The API's document, `api/operator.yml`, has a small invented epoch under version 3 as the
+second example of `GET /sn/ctf/epoch/{epoch}`. Its pulse is drand's real round 1000. `api/ctf-example.json` holds the
+inputs: the census objects with the secret, the census block's timestamp, the winners of the epoch before and the
+coldkeys. A program that follows §4.3 to §5 gets the example's hashes, seed, winners and amounts. The epoch has:
+
+- a unit with two clients, and one whose two clients list different countries;
+- a client in both roles, and two clients that are paid to one coldkey;
+- excused samples and exclusions, among them one without a country;
+- a carry that came back 3 rao short, so the epoch is still matured (§4.5).
+
 **At today's coverage** about 560 of the 2,490 slots could fill: about 440 provider slots in the 109 provider
 countries and about 120 extender slots. So roughly three quarters of each epoch's fresh amount carries. At
 epoch 4's scale that is about 90 α an epoch, on the order of 4,500 α within a year, cycling through the carry
@@ -1005,8 +1026,8 @@ each address is the one to call:
 
 | Contract | Address | Calls |
 | --- | --- | --- |
-| `STSettlement2` | `0xB5e3e23CD1A733410d769b0C95e1c4CA25e821b0` | `ctfCensus(uint256 noId, uint256 epoch)` returns `(bytes32 censusHash, uint64 blockNumber)`, both 0 when none was committed, and `ctfSettlementAt(uint256 noId, uint256 epoch)` returns `(address vault, bytes32 hotkey, uint64 firstEpoch)`: the first root starts at `firstEpoch`. `noId` is the operator, 1 for UR. Both calls revert until the contract has the capture the flag upgrade. `vault()` and `v1Coordinator()` return the next two addresses |
-| vault2 | `0xE4865eb1bEbdf5C6A10c9d37f3CCdD59Aee8f20c` | `fundedThrough(uint256 noId, uint256 epoch)`, `rootCount(uint256 noId)`, `roots(uint256 noId, uint256 rootIndex)` for the finalized roots and `pending(uint256 noId)` for the pending one. Here the argument named `noId` is the pool id, 4,294,967,297 for UR's CTF pool |
+| `STSettlement2` | `0xB5e3e23CD1A733410d769b0C95e1c4CA25e821b0` | `ctfCensus(uint256 noId, uint256 epoch)` returns `(bytes32 censusHash, uint64 blockNumber)`, both 0 when none was committed, and `ctfSettlementAt(uint256 noId, uint256 epoch)` returns `(address vault, bytes32 hotkey, uint64 firstEpoch)`: the first root starts at `firstEpoch`. For an epoch before the pool's first one all three are 0, so ask with the root's own epoch. `noId` is the operator, 1 for UR. Both calls revert until the contract has the capture the flag upgrade. `vault()` and `v1Coordinator()` return the next two addresses |
+| vault2 | `0xE4865eb1bEbdf5C6A10c9d37f3CCdD59Aee8f20c` | `fundedThrough(uint256 noId, uint256 epoch)` and `rootCount(uint256 noId)`. `roots(uint256 noId, uint256 rootIndex)` returns a finalized root, `(bytes32 root, uint256 total, uint64 leafCount, uint64 epoch, bytes32 ledgerHash)`, with `rootIndex` from 0 to `rootCount` − 1; any other index reverts. `pending(uint256 noId)` returns the pending one, `(uint64 seq, bytes32 root, uint256 total, uint64 leafCount, uint64 epoch, bytes32 ledgerHash, uint64 committedBlock, uint64 openDemands)`, all 0 when there is none. Here the argument named `noId` is the pool id, 4,294,967,297 for UR's CTF pool |
 | v1 coordinator | `0xC18925925E2B7bb9059b7d696b8c92762AE86406` | `epochStartBlock(uint256 epoch)`, `epochEndBlock(uint256 epoch)`, `bindingAt(bytes16 clientId, uint256 epoch)`, whose first value says whether the client is bound, and the event `FleetBound` |
 | carry contract | in the signed version 3 line, after `carry` | `recycledFor(uint256 epoch)`, and `vault()`, `poolId()` and `coldkey()`, which must be vault2, the CTF pool and the header's `carry_coldkey` |
 
@@ -1021,16 +1042,41 @@ each address is the one to call:
     indexed fleetId, bytes32 indexed hotkey, uint16 uid, uint64 generation, uint64 validFromEpoch, uint64
     validToEpoch)`, from block 9,240,028 on. It matters when `k` is from `validFromEpoch` to `validToEpoch`.
 - **The RPC.** The two binding reads need a node that keeps old state, such as `https://archive.chain.opentensor.ai`.
-- **The signed entry.** `https://ur.xyz/amendments.yml` lists each `line` with its `signature`, 65 bytes
+  It is public, needs no key, and serves the events too, for at most 1,000 blocks a request (`toBlock` − `fromBlock`
+  at most 999). It refuses a longer range as a method that is not allowed.
+- **The signed entry.** `https://ur.xyz/amendments.yml` lists each `line` with its `signature`:
+
+  ```yaml
+  sn: 25
+  signed_amendments:
+    - line: "UR settlement amendment v…"
+      signature: "0x…"
+  ```
+
+  An entry has exactly these two fields, each in double quotes and on one line. Other fields beside `sn` and
+  `signed_amendments` have no meaning here. The signature is `0x` and 130 lowercase hex digits, 65 bytes
   `r ‖ s ‖ v`, with `v` 27 or 28 and `s` in the lower half of the curve order. The signature is EIP‑191's personal
   message over exactly the line's text: `keccak256("\x19Ethereum Signed Message:\n" ‖ the text's length in bytes, in
   decimal ‖ the text)`. It must recover to `0x16C372dbBb24cd8473345ab13971E40814C8658F`, the key that also signs
   `price.yml`. Every entry of the file has to pass, and to name this chain and subnet: one that does not makes the
-  whole file invalid. For epoch `k` and an operator, the entry of versions 2 and 3 with the latest first epoch that
-  is not after `k` applies.
+  whole file invalid. The entries stand in the order of their first epochs, and those of versions 2 and 3 for one
+  operator never share a first epoch: a file that breaks this is invalid too. For epoch `k` and an operator, the
+  entry of versions 2 and 3 with the latest first epoch that is not after `k` applies.
 - **The objects.** `GET /sn/ledger/object?hash=sha256:…` serves each one, at the operator's `api_url` in
-  `https://ur.xyz/operators.yml`. The chain gives the first reference, the `ledgerHash` of `roots` or `pending`: it is
-  the header, which names the others.
+  `https://ur.xyz/operators.yml`, where UR, operator 1, is `bringyour.com`:
+
+  ```yaml
+  schema: urnetwork-operators-v1
+  operators:
+    - domain: bringyour.com
+      api_url: https://api.bringyour.com
+      connect_url: wss://connect.bringyour.com
+  ```
+
+  The list is signed in two comment lines at its end (`docs/OPERATOR-DISCOVERY.md`, section 2). A checker of the
+  objects does not depend on that: each object is checked against its hash, so a wrong address can only leave one
+  missing. The chain gives the first reference, the `ledgerHash` of `roots` or `pending`: it is the header, which
+  names the others.
 
 The CTF statement (§9.1) publishes the per‑country counts and amounts, so concentration and jumps between
 epochs show.

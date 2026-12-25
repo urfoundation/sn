@@ -61,6 +61,9 @@ info:
 
     ## Conventions
 
+    - **Examples** are invented: their clients, coldkeys, amounts and draws
+      don't exist. The second example of `GET /sn/ctf/epoch/{epoch}` can be
+      recomputed, for a program to test against.
     - **Amounts** are `Amount` objects: `alpha`, the exact amount in alpha as
       a decimal string with nine fractional digits and no grouping or
       exponent, and `rao`, the same amount as an integer (1 alpha is 10^9
@@ -368,6 +371,8 @@ paths:
               examples:
                 epoch9:
                   $ref: "#/components/examples/CtfEpochResult"
+                recomputable:
+                  $ref: "#/components/examples/CtfEpochResultRecomputable"
         "304":
           $ref: "#/components/responses/NotModified"
         "400":
@@ -967,7 +972,7 @@ components:
           carry_contract: "0x981cfe73af944cc61589cdf6f51ccfac4cbd5f54"
           carry_coldkey: "0x48cb91133081290b45bc8350c49f03041e4a4d948e43419f011e636674a2ce57"
           first_epoch: 8
-          countries_version: "sha256:437f10be50e9e64024f6dbb668c672c6c3fe9f8caf25123fc661cfe8181cb792"
+          countries_version: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
         current_epoch:
           epoch: 10
           start_block: 9700828
@@ -1108,7 +1113,7 @@ components:
           carry_contract: "0x981cfe73af944cc61589cdf6f51ccfac4cbd5f54"
           carry_coldkey: "0x48cb91133081290b45bc8350c49f03041e4a4d948e43419f011e636674a2ce57"
           first_epoch: 8
-          countries_version: "sha256:437f10be50e9e64024f6dbb668c672c6c3fe9f8caf25123fc661cfe8181cb792"
+          countries_version: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
         current_epoch:
           epoch: 9
           start_block: 9650428
@@ -1173,7 +1178,7 @@ components:
           carry_contract: "0x981cfe73af944cc61589cdf6f51ccfac4cbd5f54"
           carry_coldkey: "0x48cb91133081290b45bc8350c49f03041e4a4d948e43419f011e636674a2ce57"
           first_epoch: 8
-          countries_version: "sha256:437f10be50e9e64024f6dbb668c672c6c3fe9f8caf25123fc661cfe8181cb792"
+          countries_version: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
         current_epoch:
           epoch: 10
           start_block: 9700828
@@ -1396,7 +1401,15 @@ components:
 
     CtfEpochResult:
       summary: Epoch 9, drawn, its root pending
-      description: Abridged to two of the 249 countries and to their awards; the totals count all of them.
+      description: |
+        Invented, the time of the census block too: this draw never took
+        place. Its pulse is drand quicknet's real round 34737596, and its
+        seed follows from the values here by the formula without a secret
+        (`CtfDraw.seed`). The rest can't be recomputed, since the census
+        isn't given. The other example can be.
+
+        Abridged to two of the 249 countries and to some of their awards; the
+        totals count all of them.
       value:
         as_of: "2026-12-11T22:24:12Z"
         unit: {token: alpha, symbol: α, netuid: 25, decimals: 9}
@@ -1407,7 +1420,7 @@ components:
           carry_contract: "0x981cfe73af944cc61589cdf6f51ccfac4cbd5f54"
           carry_coldkey: "0x48cb91133081290b45bc8350c49f03041e4a4d948e43419f011e636674a2ce57"
           first_epoch: 8
-          countries_version: "sha256:437f10be50e9e64024f6dbb668c672c6c3fe9f8caf25123fc661cfe8181cb792"
+          countries_version: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
         epoch: 9
         start_block: 9650428
         end_block: 9700827
@@ -1442,9 +1455,9 @@ components:
               own_network: 6
         draw:
           round: 34737596
-          signature: "0x73e43efd9f0a00bdd1540713defd666a1ddd2a4abb0b8687568e0229798166702c3293f57bd83ab5caf1847750668e9f"
-          randomness: "0x23e5164cdfea5d12d5776efba524f2d69d0e68e589542df11c9a30439c118b59"
-          seed: "0xefa60014c24d06af5f268332777df1b3bb37964fd796a401365a97908e943924"
+          signature: "0xb9af0cf05d1be0d09f41f2bd12cc505190f2e45b1a983db05485f82f1dfa96954fc39869bc71337d44005078bfeeb9c8"
+          randomness: "0xbc7b919d9078f24ddf4ea710013255db43cfb15ec83813438127f2a64da9f032"
+          seed: "0xb09a1f4816cb280d6abaa31bbfea1bd6c9e13bb1417d32d9958bbadb32dc0f57"
         amounts:
           funding: {alpha: "212.273417481", rao: 212273417481}
           returned: {alpha: "92.689523909", rao: 92689523909}
@@ -1470,11 +1483,11 @@ components:
           finalized_block: null
         objects:
           header: "sha256:24501e4d3d59d895c8b58d764569249930920c45abe1cf99c8c97e2a4853cea5"
-          countries: "sha256:437f10be50e9e64024f6dbb668c672c6c3fe9f8caf25123fc661cfe8181cb792"
+          countries: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
           census: "sha256:d4043cf526a1241cc43e12ffca22d7cc9f1d25fb48f69105e9c00c45d16f4384"
           awards: "sha256:ff7585cd5160a0fd85132913316db0ad1f5857d815ed1b86805653a6667fed77"
           pots: "sha256:4f6744a94ff5058e6ea84d6e721e7829bba993c2806ef77f443297e3189ad594"
-          pending: "sha256:be29081246143837934fa356e57c4199cde917e3b2b1121a66a79828042e1309"
+          pending: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         countries:
           - code: de
             name: Germany
@@ -1567,6 +1580,279 @@ components:
             coldkey_ss58: 5GCcxMP8CK4JV2ASw6rSfcqbPmcpxSHZHNyAUmgjnSVU9L3M
             slot: {alpha: "0.048025660", rao: 48025660}
             pot_share: {alpha: "0.019210264", rao: 19210264}
+            pending: false
+        pending_awards: []
+
+    CtfEpochResultRecomputable:
+      summary: Epoch 101 of an invented operator, for a program to recompute
+      description: |
+        Operator 2, its clients, units, coldkeys, amounts, blocks and epochs are
+        invented. Only the pulse is real: it is drand quicknet's round 1000.
+
+        The draw is one under a version 3 settlement amendment. The file
+        `api/ctf-example.json` beside this document
+        (https://github.com/urfoundation/sn) holds the inputs: the census objects
+        with the secret, the timestamp of the census block, the winners of epoch
+        100, which is the pool's first, and the coldkeys. The hashes, the seed,
+        the winners and the amounts here follow from them by CAPTURETHEFLAG.md,
+        sections 4.3 to 5. The carry came back 3 rao short through rounding, so
+        the epoch is matured.
+
+        Abridged to three of the 249 countries. The awards are complete.
+      value:
+        as_of: "2023-08-23T19:12:00Z"
+        unit: {token: alpha, symbol: α, netuid: 25, decimals: 9}
+        pool:
+          no_id: 2
+          pool_id: 4294967298
+          vault: "0x2222222222222222222222222222222222222222"
+          carry_contract: "0x3333333333333333333333333333333333333333"
+          carry_coldkey: "0xf2a1c7015d2d145c7d782009bb81459d8bbec7bbcdc162993566a56057855661"
+          first_epoch: 100
+          countries_version: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
+        epoch: 101
+        start_block: 14287228
+        end_block: 14337627
+        census:
+          hash: "sha256:e2db89525031abdbf9febe39f1d1739e01198b423affba0ec174d2640d2536b8"
+          block: 14337816
+          candidates: 15
+          units: {providers: 10, extenders: 3}
+          excused_samples: 2
+          excluded:
+            providers:
+              offline_at_end: 12
+              not_public: 1
+              no_location: 3
+              inactive: 0
+              presence: 3
+              country_changed: 1
+              duplicate_address: 2
+              no_wallet: 9
+              head_bound: 0
+              own_network: 1
+            extenders:
+              offline_at_end: 0
+              not_public: 0
+              no_location: 0
+              inactive: 1
+              presence: 1
+              country_changed: 0
+              duplicate_address: 0
+              no_wallet: 0
+              head_bound: 0
+              own_network: 0
+        draw:
+          round: 1000
+          signature: "0xb44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39"
+          randomness: "0xfe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd"
+          seed: "0xc49f057846fc559822e254508291316c86faee4313516ebe7c7f02ad4b0baf7f"
+        amounts:
+          funding: {alpha: "273.400000177", rao: 273400000177}
+          returned: {alpha: "124.000000169", rao: 124000000169}
+          owed: {alpha: "124.000000172", rao: 124000000172}
+          matured: true
+          fresh: {alpha: "149.400000005", rao: 149400000005}
+          slot: {alpha: "0.060000000", rao: 60000000}
+          awarded: {alpha: "0.830000000", rao: 830000000}
+          paid: {alpha: "0.830000000", rao: 830000000}
+          pending_paid: {alpha: "0.000000000", rao: 0}
+          pending_in: {alpha: "0.000000000", rao: 0}
+          pending: {alpha: "0.000000000", rao: 0}
+          carried_in: {alpha: "124.000000172", rao: 124000000172}
+          carried: {alpha: "272.570000177", rao: 272570000177}
+        slots: {total: 2490, won: 11, open: 2479}
+        root:
+          status: pending
+          seq: 2
+          root_index: null
+          epoch: 101
+          ledger_hash: "sha256:199cc99891222242e6da66bc7de7c8e6c5b2eb4c79e1baa37596652bd935e5aa"
+          committed_block: 14338794
+          finalized_block: null
+        objects:
+          header: "sha256:199cc99891222242e6da66bc7de7c8e6c5b2eb4c79e1baa37596652bd935e5aa"
+          countries: "sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986"
+          census: "sha256:e2db89525031abdbf9febe39f1d1739e01198b423affba0ec174d2640d2536b8"
+          awards: "sha256:92eef3bce66cb94798a37cf1b980c416357506970f857f5a5a212ac479decfa6"
+          pots: "sha256:b90a9aa613761aa1030bc61b658cca614767305c034c00c266e28da51aa87da9"
+          pending: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        countries:
+          - code: de
+            name: Germany
+            providers:
+              units: 7
+              slots: {total: 5, won: 5, open: 0}
+              near_misses: 3
+              pot_in: {alpha: "0.000000000", rao: 0}
+              pot_out: {alpha: "0.000000000", rao: 0}
+              awarded: {alpha: "0.300000000", rao: 300000000}
+              pending: {alpha: "0.000000000", rao: 0}
+            extenders:
+              units: 3
+              slots: {total: 5, won: 3, open: 2}
+              near_misses: 1
+              pot_in: {alpha: "0.100000000", rao: 100000000}
+              pot_out: {alpha: "0.160000000", rao: 160000000}
+              awarded: {alpha: "0.240000000", rao: 240000000}
+              pending: {alpha: "0.000000000", rao: 0}
+          - code: is
+            name: Iceland
+            providers:
+              units: 2
+              slots: {total: 5, won: 2, open: 3}
+              near_misses: 1
+              pot_in: {alpha: "0.150000000", rao: 150000000}
+              pot_out: {alpha: "0.270000000", rao: 270000000}
+              awarded: {alpha: "0.180000000", rao: 180000000}
+              pending: {alpha: "0.000000000", rao: 0}
+            extenders:
+              units: 0
+              slots: {total: 5, won: 0, open: 5}
+              near_misses: 0
+              pot_in: {alpha: "0.250000000", rao: 250000000}
+              pot_out: {alpha: "0.550000000", rao: 550000000}
+              awarded: {alpha: "0.000000000", rao: 0}
+              pending: {alpha: "0.000000000", rao: 0}
+          - code: tm
+            name: Turkmenistan
+            providers:
+              units: 1
+              slots: {total: 5, won: 1, open: 4}
+              near_misses: 0
+              pot_in: {alpha: "0.250000000", rao: 250000000}
+              pot_out: {alpha: "0.440000000", rao: 440000000}
+              awarded: {alpha: "0.110000000", rao: 110000000}
+              pending: {alpha: "0.000000000", rao: 0}
+            extenders:
+              units: 0
+              slots: {total: 5, won: 0, open: 5}
+              near_misses: 0
+              pot_in: {alpha: "0.250000000", rao: 250000000}
+              pot_out: {alpha: "0.550000000", rao: 550000000}
+              awarded: {alpha: "0.000000000", rao: 0}
+              pending: {alpha: "0.000000000", rao: 0}
+        awards:
+          - role: provider
+            country: de
+            rank: 1
+            unit_hash: "0xa3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3"
+            unit_family: 6
+            client_id: "00000000-0000-4000-8000-000000000004"
+            coldkey: "0x0404040404040404040404040404040404040404040404040404040404040404"
+            coldkey_ss58: 5C9yEy27yLNG5BDMxVwS8RyGBneZB1ouShazFhGZVP8thK5z
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.000000000", rao: 0}
+            pending: false
+          - role: provider
+            country: de
+            rank: 2
+            unit_hash: "0xa4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000005"
+            coldkey: "0x0505050505050505050505050505050505050505050505050505050505050505"
+            coldkey_ss58: 5CBHb3LfgN2Shc25gnSHwpvNCPZMe6QAaFR77C5nkVvkAK1o
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.000000000", rao: 0}
+            pending: false
+          - role: provider
+            country: de
+            rank: 3
+            unit_hash: "0xa6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000007"
+            coldkey: "0x0707070707070707070707070707070707070707070707070707070707070707"
+            coldkey_ss58: 5CDvHBym6RLoxTdX9MS1acpaDbNxaFagqM5LpBiFGjWT6o1n
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.000000000", rao: 0}
+            pending: false
+          - role: provider
+            country: de
+            rank: 4
+            unit_hash: "0xa7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000008"
+            coldkey: "0x0808080808080808080808080808080808080808080808080808080808080808"
+            coldkey_ss58: 5CFEdGJJoSzzatSEsdvsQ1mgECHm3LAwxtuTfgXUXrJJZr1m
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.000000000", rao: 0}
+            pending: false
+          - role: provider
+            country: de
+            rank: 5
+            unit_hash: "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000001"
+            coldkey: "0x0101010101010101010101010101010101010101010101010101010101010101"
+            coldkey_ss58: 5C62Ck4UrFPiBtoCmeSrgF7x9yv9mn38446dhCpsi2mLHiFT
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.000000000", rao: 0}
+            pending: false
+          - role: provider
+            country: is
+            rank: 1
+            unit_hash: "0xa8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000009"
+            coldkey: "0x0909090909090909090909090909090909090909090909090909090909090909"
+            coldkey_ss58: 5CGYyLcrWUfBDKExbvRjDQinEoCZWQmD6SjaXBLhny6A2wjE
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.030000000", rao: 30000000}
+            pending: false
+          - role: provider
+            country: is
+            rank: 2
+            unit_hash: "0xa9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9"
+            unit_family: 6
+            client_id: "00000000-0000-4000-8000-00000000000a"
+            coldkey: "0x0909090909090909090909090909090909090909090909090909090909090909"
+            coldkey_ss58: 5CGYyLcrWUfBDKExbvRjDQinEoCZWQmD6SjaXBLhny6A2wjE
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.030000000", rao: 30000000}
+            pending: false
+          - role: provider
+            country: tm
+            rank: 1
+            unit_hash: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-00000000000c"
+            coldkey: "0x0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
+            coldkey_ss58: 5CLW1ZaVdZdj6bf7nmvJfba6GbvxueXzV6Dw5fnPaKTiSARx
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.050000000", rao: 50000000}
+            pending: false
+          - role: extender
+            country: de
+            rank: 1
+            unit_hash: "0xabababababababababababababababababababababababababababababababab"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000011"
+            coldkey: "0x1111111111111111111111111111111111111111111111111111111111111111"
+            coldkey_ss58: 5CT5jwBEAhveEjgiSCQbkaKcKcUyF3VJ8qNXM9rXsuQyn3Kd
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.020000000", rao: 20000000}
+            pending: false
+          - role: extender
+            country: de
+            rank: 2
+            unit_hash: "0xa2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000003"
+            coldkey: "0x0303030303030303030303030303030303030303030303030303030303030303"
+            coldkey_ss58: 5C8etthaGJi5SkQeEDSaK32ABBjkhwDeK9ksQCTLEGM3EH14
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.020000000", rao: 20000000}
+            pending: false
+          - role: extender
+            country: de
+            rank: 3
+            unit_hash: "0xacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac"
+            unit_family: 4
+            client_id: "00000000-0000-4000-8000-000000000012"
+            coldkey: "0x1212121212121212121212121212121212121212121212121212121212121212"
+            coldkey_ss58: 5CUQ61VmsjapsAVSAUuTZyGiLDPmi85ZGPCeCefm92CqFA9f
+            slot: {alpha: "0.060000000", rao: 60000000}
+            pot_share: {alpha: "0.020000000", rao: 20000000}
             pending: false
         pending_awards: []
 
