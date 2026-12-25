@@ -57,8 +57,9 @@ choose them either, because it fixed its list and its secret before the round ex
 cover is an operator that could also predict drand's rounds. A committed list cannot be replaced, so a draw cannot be
 redone; withholding the secret only delays the roots that cover the epoch.
 
-**The award cap.** A winner takes at most 5 α from one draw: its slot first, then its share of the pot. What the cap
-holds back stays in the pot and carries, as an unfilled slot does. Every rao is still allocated.
+**The award cap.** An award, one win in one country and role, is at most 5 α: its slot first, then its share of the
+pot. A client that wins as provider and as extender has two awards. What the cap holds back stays in the pot and
+carries, as an unfilled slot does. Every rao is still allocated.
 
 ## What this changes in the payout
 
