@@ -31,7 +31,8 @@ secret, committed with the census, into drand's round, and each award is capped 
   extenders that its own data shows online, passing its checks and in one country for at least half of the
   epoch. It commits that census on chain, and with it a draw secret of its own. A drand round published
   after the commitment, mixed with that secret, then seeds a draw of up to 5 winners per country and role,
-  so the draw does not rest on drand alone. A winner takes at most 5 α from one draw.
+  so the draw does not rest on drand alone. An award is at most 5 α; a client that wins as provider and as
+  extender has two awards.
 - **One ticket per subnet.** Candidates are grouped by the /29 IPv4 or /48 IPv6 unit of §8.4 and §8.6, which
   the census publishes as a label under a key of its own. A unit is one ticket, and its members are equivalent.
 - **Unfilled slots carry forward.** A slot with no winner adds its amount to its country's pot for that role.
@@ -223,7 +224,7 @@ upgrade's steps.
 | `registerCtfPool(n, maxBurn, firstEpoch)` | O, payable | Requires v1 operator `n` active, `n < 2^32`, `n`'s v2 pool registered and `firstEpoch > currentEpoch()`, and applies the same cadence check as `registerOperatorPool`. Derives the pool hotkey (below), refusing a zero parent hash (`BlockHashUnavailable`), calls `vault.registerPool(ctf(n), hotkey, …)`, refunds the burn surplus to its caller, the timelock on mainnet, and returns the UID. |
 | `registerOperatorPool(n, …)` | O, payable | Unchanged, except that it now refuses `n ≥ 2^32` (`NoIdOutOfRange`), so no provider pool can take a CTF id. |
 | `commitDistribution(e, poolId, …)` | R | For a CTF pool id the root signer is `operatorAt(poolId − 2^32, e).rootSigner`. Everything else is unchanged. |
-| `commitCtfCensus(e, n, censusHash)` | R, not paused | The root signer of `operatorAt(n, e)`, at a block in `[end(e), end(e) + rootCommitWindowBlocks/2]` (600 blocks on mainnet; else `InvalidWindow`). Requires `n`'s CTF pool registered with `e ≥ firstEpoch` and a nonzero hash (`InvalidCensusHash`). Write‑once per `(n, e)` (`CensusAlreadyCommitted`). Records the hash and block, and emits `CtfCensusCommitted(n, e, censusHash, block)`. While the v1 coordinator is paused it reverts `SettlementPaused`, as pause stops settlement, and the window does not wait: a pause across it means no census for `e`, so no draw (§4.7). |
+| `commitCtfCensus(e, n, censusHash)` | R, not paused | The root signer of `operatorAt(n, e)`, at a block in `[end(e), end(e) + rootCommitWindowBlocks/2]` (on mainnet 600 blocks, and 7,200 from epoch 12; else `InvalidWindow`). Requires `n`'s CTF pool registered with `e ≥ firstEpoch` and a nonzero hash (`InvalidCensusHash`). Write‑once per `(n, e)` (`CensusAlreadyCommitted`). Records the hash and block, and emits `CtfCensusCommitted(n, e, censusHash, block)`. While the v1 coordinator is paused it reverts `SettlementPaused`, as pause stops settlement, and the window does not wait: a pause across it means no census for `e`, so no draw (§4.7). |
 | `ctfCensus(n, e)` | view | `(censusHash, block)`, zero when none was committed. |
 | `ctfSettlementAt(n, epoch)` | view | `(vault, hotkey, firstEpoch)` when `n`'s CTF pool is registered and `epoch ≥ firstEpoch`, otherwise zeros. |
 | `ctfPoolId(n)` | pure | `2^32 + n`; it refuses `n ≥ 2^32` (`NoIdOutOfRange`). |
@@ -412,7 +413,13 @@ census header (JSON):   {"schema":"urnetwork-ctf-census-v1","no_id":N,"pool_id":
 version 3 (JSON):       {"schema":"urnetwork-ctf-census-v2", …the v1 fields…, "excluded":"sha256:…","secret":"sha256:…"}
 ```
 
-- **Rows** are in chunks of 131,072.
+- **Integers** in every row of this document are unsigned and big‑endian.
+- **Rows** are in chunks of 131,072 rows. Every chunk but the last is full, and none is empty: a census without
+  candidates has `"rows":[]`.
+- **`countries`** names the country list object: the 249 codes of `L` in ascending order, lowercase, two ASCII
+  bytes each, joined with nothing between them, `adae…zw`, 498 bytes. Its reference is
+  `sha256:1dc01d610882808f4f3c56e8025d6fdac9d2b1cb8ca12c0458f4a367d2a17986`.
+- **`excused_samples`** lists the numbers of the excused samples, each from 0 to 671, ascending, none twice.
 - **`secret`**, under a version 3 entry, names the operator's 32-byte draw secret for the epoch, which the
   server derives from st.yml's `ctf.draw_secret_key` and nobody else can compute. The census objects published
   before the commitment do not include the secret; the root that covers `k` publishes it (§4.4).
@@ -420,10 +427,11 @@ version 3 (JSON):       {"schema":"urnetwork-ctf-census-v2", …the v1 fields…
   the census left out is counted once, under the lowest‑numbered reason that excludes it: 1 revoked or
   inactive, 2 not online at the end, 3 not Public, 4 no valid location (a member with no unit counts here),
   5 own network, 6 head‑bound, 7 no wallet, 8 duplicate address, 9 country changed, 10 too little presence.
-  Reasons 9 and 10 are therefore the near misses (§9.1). It holds counts only, in 8‑byte rows.
+  Reasons 9 and 10 are therefore the near misses (§9.1). It holds counts only, in 8‑byte rows:
+  `country (2, ASCII) ‖ role (1) ‖ reason (1) ‖ count (4)`.
 - **No coldkeys and no addresses** are in the census.
-- **The commitment.** Within 600 blocks of `end(k)` the root signer commits `censusHash = sha256(census
-  header)` with `commitCtfCensus(k, n, censusHash)` at some block `B_k`. The commitment is write‑once, so the
+- **The commitment.** Within half the root window of `end(k)` (600 blocks, and 7,200 from epoch 12)
+  the root signer commits `censusHash = sha256(census header)` with `commitCtfCensus(k, n, censusHash)` at some block `B_k`. The commitment is write‑once, so the
   candidates, and under version 3 the draw secret, are fixed on chain before any randomness for the draw
   exists. The server's driver commits it as
   soon as the census is published. It alerts once a quarter of the window has passed (`ctf_census_late`), and
@@ -432,6 +440,32 @@ version 3 (JSON):       {"schema":"urnetwork-ctf-census-v2", …the v1 fields…
   uncommitted one does (§4.7, §8 check 1). The server publishes every census object to the ledger object
   store before it commits the hash, publishing them again just before the commitment, and keeps them: a
   committed census whose objects are lost can never be verified, and the roots that cover its epoch stall.
+
+**What canonical means.** A census is canonical exactly when all of this holds:
+
+- **Header.** It is canonical JSON (`VERSION2-FINAL.md` §6.5) with the keys above, in that order, no other key
+  and no `null`, at most 256 KiB. The schema is the one its epoch's entry draws: `urnetwork-ctf-census-v2`, with
+  `secret`, under version 3, else `urnetwork-ctf-census-v1`, without it. `no_id` and `epoch` are those the census
+  was committed for, `no_id` is below 2^32, and `pool_id` is `2^32 + no_id`. `countries` is the reference above,
+  `candidates` is the number of rows, and `excused_samples` is as above.
+- **Chunks.** They are whole rows, and full or last, as above.
+- **Each row.** The role is 1 or 2, the country is in `L`, the family is 4 or 6, and neither the unit nor the
+  client id is all zero.
+- **Order.** The rows ascend strictly by role, country, unit and client id, each compared as bytes.
+- **One client.** It is in at most one row per role, whatever the country or unit. It may be in both roles.
+- **One unit.** All its rows, of both roles, have the same family. They may list different countries (§4.2).
+- **Exclusions.** The rows are whole. The country is in `L` or `zz`, the role is 1 or 2, the reason is 1 to 10
+  and the count is at least 1. The rows ascend strictly by country, role and reason, so there are at most 5,000.
+- **Secret.** Under version 3 it is exactly 32 bytes.
+
+One violation is enough: `k` then has no draw, everything carries, and the root that covers `k` stays valid. A
+root that draws from such a census is refused.
+
+**Missing is something else.** An object that cannot be had, or whose bytes do not match its reference, says
+nothing about the census: `k` can be neither drawn nor treated as undrawn until the object is there. Two cases do
+not have to wait, because the rest cannot change the result: a header that is not canonical, and an object that
+matches its reference but is longer than a canonical one can be. The secret is needed only once everything else
+is canonical.
 
 ### 4.4 The draw
 
@@ -446,6 +480,23 @@ winners    = the min(5, |U_{c,r}|) units with the smallest tickets, ranked 1… 
 member     = in each winning unit, the candidate with the smallest keccak256(σ_k ‖ role:u8 ‖ unit:32 ‖ client_id:16)
 ```
 
+- **The bytes of the seed and the tickets.** The text in quotes is its ASCII bytes, with no length and no end
+  mark. `u8`, `u16` and `u64` are unsigned integers of 1, 2 and 8 bytes, big‑endian. On mainnet `chain_id` is 964
+  and `netuid` is 25. Hashes, the randomness, the secret, units and client ids are their raw bytes, and a country is
+  its two lowercase ASCII bytes. In a ticket it is the country whose draw the unit enters (§4.2). Tickets compare
+  as bytes. Equal tickets would go to the lower unit, and equal member hashes to the lower client id.
+- **The round.** `ts(B_k)` is the EVM timestamp of the commitment's block, in seconds. The round's chain is drand
+  quicknet, scheme `bls-unchained-g1-rfc9380`:
+
+  ```
+  chain hash   52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971
+  public key   83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a
+               (96 bytes: a compressed point of BLS12‑381's G2)
+  signature    48 bytes: a compressed point of G1
+  message      sha256(round:u64), hashed to G1 with the tag BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_
+  ```
+
+  drand serves the same key at `https://api.drand.sh/<chain hash>/info`.
 - **Fleet‑bound candidates are left out first.** Before the draw, every candidate with an active fleet
   binding at either boundary (P5, X5) is left out, from the chain's bindings, which the builder, the
   validator and `snclaim` read alike: the v1 coordinator's `FleetBound` events, then `bindingAt` at the
@@ -497,6 +548,18 @@ pending awards           all paid in the first matured epoch, with or without a 
 O_k      = Σ pots + Σ pending awards                                  what the CTF pool owes after k
 ```
 
+- **`X` within a root.** `O_p` starts the root's first covered epoch. Each later epoch starts with what the one
+  before it left, `X − credit_k`. The pots and pending awards that the root itself makes are not in it: that alpha
+  has not left the pool yet.
+- **`raw_k` is the complete amount.** `recycledFor[k]`, as the carry contract returns it, is only `k`'s own part.
+  An epoch with `f_k = 0` captures nothing: its `raw_k` is 0, and what the contract recorded for it, with all that
+  rolled into it, joins the next covered epoch that has funding. A root whose last epoch would have to roll a
+  return on is refused.
+- **A shortfall** is taken before the slots and shares of `k` are computed. The largest pot gives until it is
+  empty, then the next largest. Of two equal pots, the earlier in pot order gives first: pot order is by country
+  code, then provider before extender. Once every pot is empty the pending awards give, in the order of their rows
+  (§5), each until it is empty. A pending award that reaches 0 is gone and has no row.
+- **A pending award** exists only for a pot share above 0.
 - **A fifth of the pot per winner** (owner decision). Each winner takes its own slot and a fifth of the pot
   carried into its country and role. Five winners empty the pot. Fewer leave the rest to carry, with the
   epoch's unfilled slots added.
@@ -506,10 +569,14 @@ O_k      = Σ pots + Σ pending awards                                  what the
     whoever arrives first.
   - A lone winner that stays settles where the pot holds twenty slot amounts, and it then takes five slot
     amounts per epoch.
-- **The award cap (version 3).** A winner takes at most the entry's cap from one draw, 5 α (§12.1, item 32):
-  its slot amount first, then its pot share up to what is left. What the cap holds back of either stays in
-  the winner's pot and carries, as an unfilled slot does, so every rao is still allocated. A pending award is
-  capped when it is made. Version 2 has no cap.
+- **The award cap (version 3).** An award is one win in one country and role: its slot amount and its pot share.
+  It is at most the entry's cap, 5 α (§12.1, item 32): the slot amount first, then the pot share up to what is
+  left. What the cap holds back of either stays in that pot and carries, as an unfilled slot does, so every rao is
+  still allocated.
+  - A client that wins as provider and as extender has two awards, each with its own cap.
+  - A pending pot share counts toward the award it was won with, not toward one of the epoch that pays it. So one
+    payout can be more than 5 α.
+  - Version 2 has no cap.
 - **Fresh amounts only.** Slot amounts come from fresh funding only. Returned carry pays obligations, never
   new slots.
 - **Exactness.** All amounts are exact integers in rao. Rounding goes to the lowest slot positions and the
@@ -725,7 +792,7 @@ amounts would still pay, but the pots and pending awards would never return. The
 
 | What is missed | What happens |
 | --- | --- |
-| No census committed in `[end(k), end(k)+600]`: none built within 50 minutes of the end, a commitment that missed the window, or the v1 coordinator paused across it | No draw for `k`: no winners, and all of `F_k` joins the pots slot by slot. Pending awards are still paid if `k` matured. |
+| No census committed in its window, `[end(k), end(k)+7,200]` from epoch 12 and `[end(k), end(k)+600]` before: none built within 50 minutes of the end, a commitment that missed the window, or the v1 coordinator paused across it | No draw for `k`: no winners, and all of `F_k` joins the pots slot by slot. Pending awards are still paid if `k` matured. |
 | A canonical census (the committed census is not canonical) | No draw for `k`, exactly as with none committed. The commitment is write‑once, so refusing the root instead would leave `k`, and every root after it, unbuildable (§8 check 1). |
 | The root for `k` (late, refused, deleted or replaced) | The next root covers `k` with its committed census and draw, which are fixed inputs, as provider rows are. The carry never left the pool, so nothing is lost. |
 | The close for `k` (deferred) | `f_k = 0`, and the epoch's emission and returned carry fund the next captured epoch (§6.4 of `VERSION2-FINAL.md`). `k`'s draw still runs, with zero slot amounts and, unmatured, its pot shares as pending awards. |
@@ -743,17 +810,23 @@ header:   {"schema":"urnetwork-ctf-ledger-v1","no_id":N,"pool_id":P,"epoch":E,"c
            "carry_coldkey":"0x…","epochs":[{"epoch":K,"census":"sha256:…"|null,"round":R,"awards":"sha256:…",
            "pots":"sha256:…","pending":"sha256:…"},…],"accounts":["sha256:…",…]}
 award row (117 bytes):    role (1) ‖ country (2) ‖ rank (1) ‖ unit (32) ‖ client_id (16) ‖ coldkey (32) ‖ slot_rao (16) ‖
-                          pot_rao (16) ‖ deferred (1: pot share paid now 0, pending 1)          ≤ 2,490 rows, by role, country, rank
+                          pot_rao (16) ‖ deferred (1)          ≤ 2,490 rows, by role, country, rank
 pot row (40 bytes):       country (2) ‖ role (1) ‖ units (4) ‖ winners (1) ‖ pot_in (16) ‖ pot_out (16)   always 498 rows
 pending row (60 bytes):   award epoch (8) ‖ role (1) ‖ country (2) ‖ rank (1) ‖ coldkey (32) ‖ amount (16)
 account row (48 bytes):   coldkey (32) ‖ cumulative (16), as v2
 ```
 
 - **Header fields.** `census` is the committed census header's reference, or null when none was committed.
-  `round` is `ρ_k` for an epoch with a draw, else 0. `countries` names the list object, the 249 codes in
-  order.
-- **Pot and pending rows.** `pot_in` is the pot carried in, less any shortfall taken from it (§4.5). The
-  pending rows are the pending awards outstanding after the epoch. An empty list is the empty object.
+  `round` is `ρ_k` for an epoch with a draw, else 0. `countries` names the list object
+  (§4.3).
+- **Award rows** are sorted by role first, then country and rank. `slot_rao` and `pot_rao` are the amounts won,
+  after the cap. `deferred` is 1 exactly when `k` is not matured and `pot_rao` is above 0: the share is then a
+  pending award. Else it is 0.
+- **Pot rows** are in pot order: by country code, then provider before extender. `pot_in` is the pot carried in,
+  less any shortfall taken from it (§4.5). `units` and `winners` are 0 without a draw.
+- **Pending rows** are the pending awards outstanding after the epoch, sorted by award epoch, role, country and
+  rank. Every amount is above 0.
+- **An empty list** of award or pending rows is the object without any bytes.
 - **Accounts.** A coldkey's delta is the sum of its slot amounts, pot shares and paid pending awards across
   the covered epochs. The carry contract's coldkey (`carry_coldkey`) receives the walk's remainder (§4.5).
   New accounts are appended in ascending coldkey order. Positions, coldkeys and cumulatives never change,
@@ -889,11 +962,8 @@ and approves nothing that does not reproduce exactly:
    available with the bytes their references name. Objects served with other bytes are missing, never a
    reason to cancel a draw. A committed census that is not canonical gives no draw, as an uncommitted one
    does: the commitment is write‑once, so refusing the root would leave the epoch, and every root after it,
-   unbuildable. Canonical means sorted and unique, one country per client per role, unit families
-   consistent, countries in `L`, a header for this pool and epoch, and no object longer than a canonical
-   census holds (a 256 KiB header, 131,072‑row chunks, 5,000 exclusion rows). The census must be of the
-   schema its epoch's entry draws, v2 with a draw secret under version 3 and v1 otherwise, and a committed
-   secret must be 32 bytes; a census that fails either gives no draw too. If `ctfCensus(n, k)` is not set,
+   unbuildable. §4.3 lists everything that makes a census canonical, its schema and its draw secret included.
+   If `ctfCensus(n, k)` is not set,
    the epoch has no draw.
 2. **Seed.** `ρ_k` follows from the timestamp of `B_k`. The pulse verifies against quicknet's key. Under
    version 3 the draw secret the root publishes matches the census's reference; a secret that is missing,
@@ -1554,7 +1624,8 @@ coordinator's pause guardian, and it holds nothing else.
 
 31. **A second random source.** "Build now, in parallel": the census commits the operator's draw secret, the
     seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
-32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
+32. **The award cap.** "5 α": an award is at most 5 α, and the rest stays in its pot. A client that wins as
+    provider and as extender has two awards (§4.5).
     The version 3 line states `award cap 5 alpha`.
 33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
     joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).

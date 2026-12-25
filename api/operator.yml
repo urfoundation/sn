@@ -1993,9 +1993,9 @@ components:
           description: |
             When the epoch ends, estimated at 12 seconds per block from its
             first block; the estimate does not move during the epoch. The
-            census is committed within 600 blocks (about two hours) after
-            the end, and the draw uses the first drand round at least 60
-            seconds after the commitment.
+            census is committed within 7,200 blocks (about a day) after the
+            end, 600 blocks before epoch 12, and the draw uses the first drand
+            round at least 60 seconds after the commitment.
 
     CtfRoot:
       type: object
@@ -2029,9 +2029,13 @@ components:
     CtfEpochAmounts:
       type: object
       description: |
-        One epoch's amounts. `fresh` = `funding` − (`matured` ? `owed` :
-        `returned`); `slot` = floor(`fresh` / 2490); and `carried` =
-        `carried_in` + `fresh` − `paid` + `pending_in` − `pending`.
+        One epoch's amounts. The returned carry settles a credit: `owed` when
+        `matured`; else `returned` + 8 rao when anything returned; else 0.
+        `fresh` = `funding` − credit, or 0 when the credit is larger, and what
+        is short then comes from the pots, the largest first, and after them
+        from the pending awards (CAPTURETHEFLAG.md §4.5). `slot` =
+        floor(`fresh` / 2490); and `carried` = `carried_in` + `fresh` −
+        `paid` + `pending_in` − `pending`.
       required: [funding, returned, owed, matured, fresh, slot, awarded, paid, pending_paid, pending_in, pending, carried_in, carried]
       properties:
         funding:
@@ -2039,13 +2043,13 @@ components:
           description: What vault2 captured for the CTF pool for the epoch, the returned carry included.
         returned:
           $ref: "#/components/schemas/Amount"
-          description: The stake the carry contract returned for the epoch.
+          description: The stake the carry contract returned for the epoch, with what rolled on from epochs before it without funding, and at most `owed`. Anything beyond is a donation and counts as fresh.
         owed:
           $ref: "#/components/schemas/Amount"
           description: The carry still owed back before the epoch's capture.
         matured:
           type: boolean
-          description: Everything owed back had returned (within 4 rao of rounding), so pot shares are paid now rather than as pending awards.
+          description: Everything owed back had returned (within 8 rao of rounding), so pot shares are paid now rather than as pending awards.
         fresh:
           $ref: "#/components/schemas/Amount"
           description: The fresh funding the epoch's slots divide. Returned carry pays obligations, never new slots.
@@ -2069,7 +2073,7 @@ components:
           description: The pending awards still owed after the epoch.
         carried_in:
           $ref: "#/components/schemas/Amount"
-          description: The pots carried into the epoch, every country and role.
+          description: The pots carried into the epoch, every country and role, less any shortfall taken from them.
         carried:
           $ref: "#/components/schemas/Amount"
           description: The pots after the epoch, which carry into the next one.
@@ -2159,7 +2163,7 @@ components:
           description: |
             What a newcomer who wins a slot in the next draw would take: one
             slot at last epoch's slot amount plus a fifth of `pot`, rounded
-            down to the rao, and at most the next draw's award cap, which the
+            down to the rao, and at most the award cap, which the
             capture the flag amendment entry in force for the current epoch
             states (5 α from version 3, CAPTURETHEFLAG-DRAW-MIX.md; none under
             version 2). Null before the first root, and while the server
@@ -2523,7 +2527,7 @@ components:
           description: The census header's sha256, the `censusHash` committed on chain; also the header's object reference.
         block:
           type: integer
-          description: The block of the commitment, within 600 blocks of the epoch's end.
+          description: The block of the commitment, within 7,200 blocks of the epoch's end, 600 before epoch 12.
         candidates:
           type: integer
           minimum: 0
@@ -2555,7 +2559,8 @@ components:
         52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971),
         whose round r is published at 1692803367 + 3·(r − 1) seconds. Any
         drand relay serves the round; its signature verifies against
-        quicknet's public key.
+        quicknet's public key, which CAPTURETHEFLAG.md §4.4 states with the
+        scheme and the message.
       required: [round, signature, randomness, seed]
       properties:
         round:
@@ -2589,7 +2594,11 @@ components:
 
     CtfEpochObjects:
       type: object
-      description: The epoch's ledger objects, each served by `GET /sn/ledger/object`.
+      description: |
+        The epoch's ledger objects, each served by `GET /sn/ledger/object`.
+        Under a version 3 settlement amendment there is one more, the draw
+        secret: the census header names it as `secret`, and the same route
+        serves it under that hash.
       required: [header, countries, census, awards, pots, pending]
       properties:
         header:
@@ -2597,7 +2606,7 @@ components:
           description: The covering root's ledger header (`root.ledger_hash`).
         countries:
           $ref: "#/components/schemas/Sha256Ref"
-          description: The country list, the 249 codes in order.
+          description: "The country list: the 249 codes in ascending order, lowercase, joined with nothing between them, 498 bytes."
         census:
           description: The census header (`census.hash`); null without a census.
           oneOf:
