@@ -2035,7 +2035,8 @@ components:
         is short then comes from the pots, the largest first, and after them
         from the pending awards (CAPTURETHEFLAG.md §4.5). `slot` =
         floor(`fresh` / 2490); and `carried` = `carried_in` + `fresh` −
-        `paid` + `pending_in` − `pending`.
+        `paid` + `pending_in` − `pending`, less what a shortfall took from
+        the pending awards.
       required: [funding, returned, owed, matured, fresh, slot, awarded, paid, pending_paid, pending_in, pending, carried_in, carried]
       properties:
         funding:
@@ -2067,7 +2068,7 @@ components:
           description: The earlier pending awards paid in the epoch, in full, because it matured.
         pending_in:
           $ref: "#/components/schemas/Amount"
-          description: The pending awards owed before the epoch.
+          description: The pending awards owed before the epoch, before any shortfall.
         pending:
           $ref: "#/components/schemas/Amount"
           description: The pending awards still owed after the epoch.

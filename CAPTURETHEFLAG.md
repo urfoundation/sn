@@ -1005,7 +1005,7 @@ each address is the one to call:
 
 | Contract | Address | Calls |
 | --- | --- | --- |
-| `STSettlement2` | `0xB5e3e23CD1A733410d769b0C95e1c4CA25e821b0` | `ctfCensus(uint256 noId, uint256 epoch)` returns `(bytes32 censusHash, uint64 blockNumber)`, both 0 when none was committed. `noId` is the operator, 1 for UR. `vault()` and `v1Coordinator()` return the next two addresses |
+| `STSettlement2` | `0xB5e3e23CD1A733410d769b0C95e1c4CA25e821b0` | `ctfCensus(uint256 noId, uint256 epoch)` returns `(bytes32 censusHash, uint64 blockNumber)`, both 0 when none was committed, and `ctfSettlementAt(uint256 noId, uint256 epoch)` returns `(address vault, bytes32 hotkey, uint64 firstEpoch)`: the first root starts at `firstEpoch`. `noId` is the operator, 1 for UR. Both calls revert until the contract has the capture the flag upgrade. `vault()` and `v1Coordinator()` return the next two addresses |
 | vault2 | `0xE4865eb1bEbdf5C6A10c9d37f3CCdD59Aee8f20c` | `fundedThrough(uint256 noId, uint256 epoch)`, `rootCount(uint256 noId)`, `roots(uint256 noId, uint256 rootIndex)` for the finalized roots and `pending(uint256 noId)` for the pending one. Here the argument named `noId` is the pool id, 4,294,967,297 for UR's CTF pool |
 | v1 coordinator | `0xC18925925E2B7bb9059b7d696b8c92762AE86406` | `epochStartBlock(uint256 epoch)`, `epochEndBlock(uint256 epoch)`, `bindingAt(bytes16 clientId, uint256 epoch)`, whose first value says whether the client is bound, and the event `FleetBound` |
 | carry contract | in the signed version 3 line, after `carry` | `recycledFor(uint256 epoch)`, and `vault()`, `poolId()` and `coldkey()`, which must be vault2, the CTF pool and the header's `carry_coldkey` |
@@ -1655,8 +1655,7 @@ coordinator's pause guardian, and it holds nothing else.
 
 31. **A second random source.** "Build now, in parallel": the census commits the operator's draw secret, the
     seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
-32. **The award cap.** "5 α": an award is at most 5 α, and the rest stays in its pot. A client that wins as
-    provider and as extender has two awards (§4.5).
+32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
     The version 3 line states `award cap 5 alpha`.
 33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
     joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).

@@ -2457,8 +2457,8 @@ and role, so the first miner to reach a thin country earns far more than one mor
   a provider and an extender (§8.6.8, decision 9).
 - **The census and its commitment.** Right after the end boundary, the server builds epoch `k`'s **census**:
   one row per candidate (role, its own country, unit, unit family, client id), sorted, with per‑country
-  counts of the miners each rule excluded. It holds no coldkeys and no addresses. Within 600 blocks of
-  `end(k)`, NO `n`'s root signer commits `censusHash = sha256(census header)` with
+  counts of the miners each rule excluded. It holds no coldkeys and no addresses. Within half
+  the root window (600 blocks, and 7,200 from epoch 12) of `end(k)`, NO `n`'s root signer commits `censusHash = sha256(census header)` with
   `commitCtfCensus(k, n, censusHash)`, once per epoch, so the candidates are fixed on chain before any
   randomness for the draw exists. No census can be committed while the v1 coordinator is paused, so a pause
   across that window means no draw for the epoch.
@@ -4033,7 +4033,8 @@ starts at least two days after the last one passes.
   of the pot carried into its country and role, and the rest keeps carrying.
 - **CTF census** — the NO's per‑epoch, operator‑attested list of its CTF candidates: role, country, unit label
   and client id, with exclusion counts but no coldkeys or addresses. Its hash is committed on chain
-  (`commitCtfCensus`) within 600 blocks of the epoch's end, before the drand round that seeds the draw exists.
+  (`commitCtfCensus`) within half the root window of the epoch's end (600 blocks, and 7,200 from epoch 12),
+  before the drand round that seeds the draw exists.
 - **Draw / ticket** — in each country and role, the up to five units with the smallest tickets win. Tickets are
   keyed by a seed from the first drand quicknet round at least 60 s after the census commitment, and a unit
   holds one ticket per role, whatever its size.
