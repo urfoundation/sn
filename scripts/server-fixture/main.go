@@ -24,6 +24,10 @@ const fixtureFormat = "urnetwork-server-private-auth-fixture-v1"
 const fixtureKeyName = "fixture-jwt.key"
 const fixtureJwtConfig = "tls_key_paths:\n  - fixture-jwt.key\n"
 
+// The suite's token pair (§7.8), the file server's local/testdata vault names under jwt.yml's pair_key_paths.
+const fixturePairKeyName = "jwt-local-evaluator-pair.pem"
+const fixtureJwtPairConfig = fixtureJwtConfig + "pair_key_paths:\n  - " + fixturePairKeyName + "\n"
+
 // Contains public provenance only, never the generated private key or a token.
 type fixtureReport struct {
 	Format          string `json:"format"`
@@ -105,7 +109,13 @@ func writePrivateFile(path string, data []byte) (returnErr error) {
 
 // All output is owned by one newly created 0700 directory. On a later error,
 // retain that private directory for diagnosis; never recursively remove input.
-func createFixture(parent string, server string) (report fixtureReport, returnErr error) {
+func createFixture(parent string, server string) (fixtureReport, error) {
+	return createFixtureWithPair(parent, server, nil)
+}
+
+// createFixture's workspace, and where pairPem is not nil the suite's token pair
+// beside the signing key, named in jwt.yml's pair_key_paths.
+func createFixtureWithPair(parent string, server string, pairPem []byte) (report fixtureReport, returnErr error) {
 	if err := requirePhysicalDirectory(parent, true); err != nil {
 		return report, fmt.Errorf("fixture parent: %w", err)
 	}
@@ -147,7 +157,14 @@ func createFixture(parent string, server string) (report fixtureReport, returnEr
 	if err := writePrivateFile(filepath.Join(workspace, "vault", fixtureKeyName), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})); err != nil {
 		return report, err
 	}
-	if err := writePrivateFile(filepath.Join(workspace, "vault", "jwt.yml"), []byte(fixtureJwtConfig)); err != nil {
+	jwtConfig := fixtureJwtConfig
+	if pairPem != nil {
+		if err := writePrivateFile(filepath.Join(workspace, "vault", fixturePairKeyName), pairPem); err != nil {
+			return report, err
+		}
+		jwtConfig = fixtureJwtPairConfig
+	}
+	if err := writePrivateFile(filepath.Join(workspace, "vault", "jwt.yml"), []byte(jwtConfig)); err != nil {
 		return report, err
 	}
 	pepper := make([]byte, 32)
