@@ -125,8 +125,9 @@ func releaseRepositoryLockSchema() (required, optional []string) {
 }
 
 // Local modules that the observation fences in its clean snapshot without a
-// hashed field, so retained lock bytes need no field for them.
-var releaseAdmissionOnlySiblingModules = []string{"warp"}
+// hashed field, so retained lock bytes need no field for them. The server and
+// the sidecar link operator-core.
+var releaseAdmissionOnlySiblingModules = []string{"operator-core", "warp"}
 
 type releaseRepository struct {
 	Name string

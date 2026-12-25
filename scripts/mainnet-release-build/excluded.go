@@ -20,7 +20,9 @@ var releaseExcludedModules = []string{
 	"connect/tools/flightgate-devices",
 	"connect/vlessinterop",
 	"sdk/cgo/build",
+	"sdk/egress",
 	"sdk/packaging",
+	"sdk/tools/regionorder",
 	"server/connect/sim-latency/baseline",
 	"server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction",
 	"server/tools/competition-census-memory-projector",
@@ -28,6 +30,7 @@ var releaseExcludedModules = []string{
 	"server/tools/competition-qualification-index",
 	"server/tools/competition-worker-image-archive",
 	"sidecar/cli",
+	"sidecar/goapp/testdata/notes",
 	"sidecar/mlsinterop",
 }
 
