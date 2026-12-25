@@ -167,7 +167,8 @@ vault‑owned pool UID, its **CTF pool**. The CTF pools share a tenth of the pro
 their pools' weights. Each epoch, every one of the 249 ISO 3166‑1 countries has 5 provider and 5 extender **slots** of equal value. The
 NO lists the providers and extenders that were online, passing its checks and in one country
 for at least half of the epoch, and active at its end. It commits that **census** on chain,
-and a drand round published after it draws up to five winners per country and role, with one
+and a drand round published after it, mixed with a secret the NO committed with the census, draws up to
+five winners per country and role, with one
 ticket per /29 IPv4 or /48 IPv6 block. An unwon slot carries into its country's **pot**, and
 each winner takes its slot and a fifth of the pot. Winners are paid to the payout wallet the
 provider pool already uses, and claim beside it. See [`CAPTURETHEFLAG.md`](CAPTURETHEFLAG.md)

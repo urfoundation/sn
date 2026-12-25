@@ -287,7 +287,8 @@ holds one account in each pool and makes one claim per pool, or one batched clai
 
 The CTF pool follows the v2 lifecycle (`VERSION2-FINAL.md` §5):
 
-- **Close.** Anyone may close it within 1,200 blocks of the epoch's end, and the server does so with the
+- **Close.** Anyone may close it within the root window (14,400 blocks of the epoch's end from epoch 12, 1,200
+  before), and the server does so with the
   provider pool.
 - **Commit.** The NO's root signer commits the root.
 - **Approve.** The auditors approve it before the next epoch ends.

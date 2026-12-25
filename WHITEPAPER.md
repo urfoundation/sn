@@ -1269,7 +1269,7 @@ is the NO's only privileged on‑chain act in the miner channel — a *record*, 
 
 From `E_s` the pool settles through two contracts beside the unchanged release 1.0 set: the immutable
 **vault2** (`STSettlementVault2`), which owns the pool UID and holds the funds, and an owner‑upgradeable
-coordinator, `STSettlement2`. Within 1,200 blocks (≈ 4 h) of each epoch's end, vault2 moves the pool
+coordinator, `STSettlement2`. Within the root window (1,200 blocks at launch, 14,400 from epoch 12) of each epoch's end, vault2 moves the pool
 hotkey's realized emission (its movable stake, never registration collateral, §6.3) into escrow and
 snapshots the pool's cumulative funding, so epoch `e` funds
 
@@ -2416,8 +2416,8 @@ and role, so the first miner to reach a thin country earns far more than one mor
   derived at execution, and the registration burns one UID (§14).
 - **Its funding.** It takes `s_ctf · μ · ŵ_n` (§8.5): a tenth of the providers' share, divided across NOs by
   each validator's own pool weights. No validator measures anything for it.
-- **Its settlement.** It settles exactly like the provider pool (§8.3): a close within 1,200 blocks of the
-  epoch's end, a root committed by NO `n`'s root signer, auditor approval before the next epoch ends, the
+- **Its settlement.** It settles exactly like the provider pool (§8.3): a close within the root window
+  (14,400 blocks of the epoch's end from epoch 12, 1,200 before), a root committed by NO `n`'s root signer, auditor approval before the next epoch ends, the
   14,400‑block window with its challenges and demands, and cumulative, permissionless claims that never expire.
   Its ledger keeps v2's accounts, sum tree and claim proofs, and lists each covered epoch's census, awards, pots
   and pending awards where the provider pool lists provider rows (`CAPTURETHEFLAG.md` §5).
@@ -2461,16 +2461,19 @@ and role, so the first miner to reach a thin country earns far more than one mor
   `commitCtfCensus(k, n, censusHash)`, once per epoch, so the candidates are fixed on chain before any
   randomness for the draw exists. No census can be committed while the v1 coordinator is paused, so a pause
   across that window means no draw for the epoch.
-- **The draw.** A drand round published after the commitment seeds it:
+- **The draw.** A drand round published after the commitment, mixed with the operator's draw secret, seeds it:
 
   ```
   ρ_k      = the first drand quicknet round whose time is ≥ ts(B_k) + 60 s        B_k = the commitment's block
-  σ_k      = keccak256("urnetwork/ctf-draw/v1" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k)
+  σ_k      = keccak256("urnetwork/ctf-draw/v2" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k ‖ secret_k)
   winners  = in each country and role, the min(5, units) units with the smallest keccak256(σ_k ‖ role ‖ country ‖ unit)
   member   = in each winning unit, the candidate with the smallest keccak256(σ_k ‖ role ‖ unit ‖ client_id)
   ```
 
-  `rand_k` is the round's randomness, verified against quicknet's public key. Candidates with an active fleet
+  `rand_k` is the round's randomness, verified against quicknet's public key, and `secret_k` the operator's 32‑byte
+  draw secret, which the census header names by its sha256 and the root publishes. This is the draw of an amendment
+  entry of version 3 ([`CAPTURETHEFLAG-DRAW-MIX.md`](CAPTURETHEFLAG-DRAW-MIX.md)); under version 2 the seed has no
+  secret, and its domain is `urnetwork/ctf-draw/v1`. Candidates with an active fleet
   binding at either boundary are left out first. Taking the smallest tickets draws a uniformly random set of
   up to five units. Block producers cannot bias drand, and a second commitment is refused. An operator that
   withholds its commitment gets no draw, and so does a committed census that is not canonical: everything then
