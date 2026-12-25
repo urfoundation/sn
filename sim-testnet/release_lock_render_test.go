@@ -371,7 +371,7 @@ func releaseObservationWorkspaceTest(t *testing.T) (string, *ResolvedConfig) {
 	workspace := t.TempDir()
 	for _, relative := range []string{
 		"sn", "server", "vault", "config", "connect", "sdk", "glog", "quic-go",
-		"goidenticons", "proxy", "userwireguard", "sidecar", "warp", "xops", "sn/evm/lib/forge-std",
+		"goidenticons", "proxy", "userwireguard", "sidecar", "operator-core", "warp", "xops", "sn/evm/lib/forge-std",
 		"sn/evm/lib/openzeppelin-contracts", "sn/evm/lib/openzeppelin-contracts-upgradeable",
 	} {
 		root := filepath.Join(workspace, filepath.FromSlash(relative))
@@ -412,7 +412,7 @@ func TestReleaseLockObservationDoesNotRequireOperatorProxy(t *testing.T) {
 	}
 	expected := []string{
 		"sn", "server", "vault", "platform-config", "connect", "sdk", "glog", "quic-go", "goidenticons", "proxy",
-		"userwireguard", "sidecar", "warp", "xops", "forge-std", "openzeppelin-contracts", "openzeppelin-contracts-upgradeable",
+		"userwireguard", "sidecar", "operator-core", "warp", "xops", "forge-std", "openzeppelin-contracts", "openzeppelin-contracts-upgradeable",
 	}
 	for _, name := range expected {
 		if !names[name] {
@@ -485,6 +485,35 @@ func TestReleaseLockObservationFencesAdmissionOnlyWarp(t *testing.T) {
 	}
 	if _, err := releaseObservationRepositories(cfg); err == nil || !strings.Contains(err.Error(), "github.com/urnetwork/warp") {
 		t.Fatalf("wrong Warp module identity was accepted: %v", err)
+	}
+}
+
+// The server and the sidecar link operator-core, so its checkout is fenced as
+// Warp's is: a dirty one stops the observation, and so does another module in
+// its place.
+func TestReleaseLockObservationFencesOperatorCore(t *testing.T) {
+	workspace, cfg := releaseObservationWorkspaceTest(t)
+	root := filepath.Join(workspace, "operator-core")
+	repositories, err := releaseObservationRepositories(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(repositories, func(repository releaseRepository) bool {
+		return repository.Name == "operator-core" && repository.Root == root
+	}) {
+		t.Fatalf("release observation omitted the operator-core checkout: %+v", repositories)
+	}
+	if err := os.WriteFile(filepath.Join(root, "untracked.go"), []byte("package operatorcore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cleanReleaseRepositorySnapshot(repositories); err == nil || !strings.Contains(err.Error(), "release repository operator-core:") {
+		t.Fatalf("dirty operator-core checkout reached the observation: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.invalid/operator-core\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := releaseObservationRepositories(cfg); err == nil || !strings.Contains(err.Error(), "github.com/urnetwork/operator-core") {
+		t.Fatalf("wrong operator-core module identity was accepted: %v", err)
 	}
 }
 
