@@ -5,7 +5,10 @@ package clientauth
 // New durable registration requires descriptor-relative private custody;
 // legacy authentication remains available on platforms without this owner.
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 type registrationStore struct{}
 
@@ -36,6 +39,14 @@ func (self *registrationStore) write(string, []byte) error {
 // Unsupported platforms cannot inspect or create provider custody.
 func (self *registrationStore) names(int) ([]string, error) {
 	return nil, errors.New("durable client registration custody is unavailable")
+}
+
+func (self *registrationStore) setAsideDirectory(string) (*os.File, error) {
+	return nil, errors.New("durable client registration custody is unavailable")
+}
+
+func (self *registrationStore) moveLeaf(string, *os.File) error {
+	return errors.New("durable client registration custody is unavailable")
 }
 
 func (self *registrationStore) close() error { return nil }
