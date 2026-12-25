@@ -2950,7 +2950,7 @@ components:
     SnLedgerPoolKind:
       type: string
       description: |
-        `pool`: an operator's pool, paying providers and, from epoch 8,
+        `pool`: an operator's pool, paying providers and, from epoch 9,
         extenders. `ctf`: an operator's capture the flag pool. A client that
         does not know a kind shows the entry as a pool.
       enum: [pool, ctf]
