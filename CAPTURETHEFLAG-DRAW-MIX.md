@@ -121,6 +121,8 @@ schema; the cap holds, above and below the slot amount and for pending awards) a
 
 1. **Build it now,** in parallel with the rest of the plan.
 2. **The cap:** 5 α per winner per draw. The version 3 line states `award cap 5 alpha`.
+   - *Clarified 2026‑12‑25, "Yes, 5 per win":* the cap holds for each win. A client that wins as provider and as
+     extender in one epoch has two awards, each of at most 5 α, so up to 10 α together (§4).
 3. **A block hash:** not now; before a second network operator is admitted (§5).
 4. **Version 2:** the signing tool keeps refusing it.
 5. **The secret's key:** a new key in the vault, st.yml's `ctf.draw_secret_key`.

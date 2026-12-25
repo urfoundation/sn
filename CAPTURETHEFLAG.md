@@ -901,6 +901,10 @@ coldkeys. A program that follows §4.3 to §5 gets the example's hashes, seed, w
 - excused samples and exclusions, among them one without a country;
 - a carry that came back 3 rao short, so the epoch is still matured (§4.5).
 
+The example does not reach everything. No award in it comes near the award cap, which `api/ctf-example.json` names as
+`award_cap_rao`. The epoch's funding covers the 3 rao, so nothing is taken from a pot (the shortfall of §4.5). No award
+is pending, and no client is bound to a fleet.
+
 **At today's coverage** about 560 of the 2,490 slots could fill: about 440 provider slots in the 109 provider
 countries and about 120 extender slots. So roughly three quarters of each epoch's fresh amount carries. At
 epoch 4's scale that is about 90 α an epoch, on the order of 4,500 α within a year, cycling through the carry
@@ -1059,9 +1063,26 @@ each address is the one to call:
   message over exactly the line's text: `keccak256("\x19Ethereum Signed Message:\n" ‖ the text's length in bytes, in
   decimal ‖ the text)`. It must recover to `0x16C372dbBb24cd8473345ab13971E40814C8658F`, the key that also signs
   `price.yml`. Every entry of the file has to pass, and to name this chain and subnet: one that does not makes the
-  whole file invalid. The entries stand in the order of their first epochs, and those of versions 2 and 3 for one
-  operator never share a first epoch: a file that breaks this is invalid too. For epoch `k` and an operator, the
-  entry of versions 2 and 3 with the latest first epoch that is not after `k` applies.
+  whole file invalid.
+
+  Every line, of any version, names its chain, subnet and operator in the same order and then its first epoch: the
+  whole number after `from epoch `, in decimal, without sign or leading zeros. The extender pool's line, version 1,
+  reads:
+
+  ```text
+  UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 9, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
+  ```
+
+  So it is operator 1's, and its first epoch is 9. Two separate rules hold for these numbers, and a file that breaks
+  either one is invalid:
+
+  1. **Order,** over the whole file, across all versions and operators: no entry's first epoch is smaller than that of
+     the entry before it. Equal first epochs are allowed here.
+  2. **No shared first epoch,** only within one kind of entry for one operator: two such entries never have the same
+     first epoch. Versions 2 and 3 are one kind, and every other version is a kind of its own.
+
+  For epoch `k` and an operator, the entry of versions 2 and 3 with the latest first epoch that is not after `k`
+  applies.
 - **The objects.** `GET /sn/ledger/object?hash=sha256:…` serves each one, at the operator's `api_url` in
   `https://ur.xyz/operators.yml`, where UR, operator 1, is `bringyour.com`:
 
@@ -1703,6 +1724,8 @@ coordinator's pause guardian, and it holds nothing else.
     seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
 32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
     The version 3 line states `award cap 5 alpha`.
+    - *Clarified 2026‑12‑25, "Yes, 5 per win":* the cap holds for each win. A client that wins as provider and as
+      extender in one epoch has two awards, each of at most 5 α, so up to 10 α together.
 33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
     joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).
 34. **Version 2 is not signed.** The signing tool refuses version 2 lines, so capture the flag starts under

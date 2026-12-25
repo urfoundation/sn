@@ -102,7 +102,7 @@ func TestTheDesignLinesParse(t *testing.T) {
 	// And they are the lines the design documents give.
 	documentGives(t, "../WHITEPAPER.md", extenderLine)
 	documentGives(t, "../CAPTURETHEFLAG.md", ctfLine)
-	// The extender pool's entry is signed, so the white paper gives its first epoch too.
+	// The extender pool's entry is signed, so these documents give its first epoch too.
 	signed, err := os.ReadFile("../amendments.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +121,10 @@ func TestTheDesignLinesParse(t *testing.T) {
 			t.Fatal(err)
 		}
 		found = true
-		if raw, err := os.ReadFile("../WHITEPAPER.md"); err != nil || !strings.Contains(string(raw), line) {
-			t.Fatalf("WHITEPAPER.md does not give the signed line %q: %v", line, err)
+		for _, document := range []string{"../WHITEPAPER.md", "../CAPTURETHEFLAG.md"} {
+			if raw, err := os.ReadFile(document); err != nil || !strings.Contains(string(raw), line) {
+				t.Fatalf("%s does not give the signed line %q: %v", document, line, err)
+			}
 		}
 	}
 	if !found {

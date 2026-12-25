@@ -4,6 +4,7 @@
   "netuid": 25,
   "no_id": 2,
   "amendment_version": 3,
+  "award_cap_rao": 5000000000,
   "first_epoch": 100,
   "carry_coldkey": "0xf2a1c7015d2d145c7d782009bb81459d8bbec7bbcdc162993566a56057855661",
   "previous_epoch": {

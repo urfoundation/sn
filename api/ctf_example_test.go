@@ -29,6 +29,8 @@ import (
 const (
 	exampleChainID = 964
 	exampleNetuid  = 25
+	// The award cap of the version 3 entry, 5 alpha.
+	exampleAwardCapRao = 5_000_000_000
 	// The epoch answer whose whole input is in ctf-example.json.
 	recomputableExample = "CtfEpochResultRecomputable"
 )
@@ -40,6 +42,7 @@ type ctfExampleInput struct {
 	Netuid           uint16 `json:"netuid"`
 	NoID             uint64 `json:"no_id"`
 	AmendmentVersion int    `json:"amendment_version"`
+	AwardCapRao      uint64 `json:"award_cap_rao"`
 	FirstEpoch       uint64 `json:"first_epoch"`
 	CarryColdkey     string `json:"carry_coldkey"`
 	PreviousEpoch    struct {
@@ -223,8 +226,8 @@ func TestOperatorRecomputableExample(t *testing.T) {
 	if err := decoder.Decode(&in); err != nil {
 		t.Fatal(err)
 	}
-	if in.ChainID != exampleChainID || in.Netuid != exampleNetuid || in.AmendmentVersion != 3 || in.PreviousEpoch.Epoch != in.FirstEpoch || in.Epoch.Epoch != in.FirstEpoch+1 {
-		t.Fatalf("chain %d, sn %d, version %d, epochs %d, %d and %d", in.ChainID, in.Netuid, in.AmendmentVersion, in.FirstEpoch, in.PreviousEpoch.Epoch, in.Epoch.Epoch)
+	if in.ChainID != exampleChainID || in.Netuid != exampleNetuid || in.AmendmentVersion != 3 || in.AwardCapRao != exampleAwardCapRao || in.PreviousEpoch.Epoch != in.FirstEpoch || in.Epoch.Epoch != in.FirstEpoch+1 {
+		t.Fatalf("chain %d, sn %d, version %d, award cap %d rao, epochs %d, %d and %d", in.ChainID, in.Netuid, in.AmendmentVersion, in.AwardCapRao, in.FirstEpoch, in.PreviousEpoch.Epoch, in.Epoch.Epoch)
 	}
 
 	carry := [32]byte(exampleBytes(t, in.CarryColdkey, 32))
@@ -247,7 +250,7 @@ func TestOperatorRecomputableExample(t *testing.T) {
 	built, err := ctf.Build(context.Background(), ctf.BuildInput{
 		NoID: in.NoID, ChainID: in.ChainID, Netuid: in.Netuid, Epoch: in.Epoch.Epoch, FirstEpoch: in.FirstEpoch, CarryColdkey: carry, Previous: previous,
 		Epochs: []ctf.EpochInput{{
-			Epoch: in.Epoch.Epoch, Rules: ctf.NewRules(true, 5_000_000_000),
+			Epoch: in.Epoch.Epoch, Rules: ctf.NewRules(true, in.AwardCapRao),
 			Census:   &ctf.CensusInput{Hash: exampleRef(t, census["hash"]), Block: uint64(intOf(t, census["block"])), Time: in.Epoch.CensusBlockTimestamp, Objects: objects},
 			Pulse:    &ctf.Pulse{Round: ctf.DrawRound(in.Epoch.CensusBlockTimestamp), Signature: exampleBytes(t, draw["signature"], 48)},
 			Recycled: *uint256.NewInt(in.Epoch.Returned), Coldkeys: coldkeys,
