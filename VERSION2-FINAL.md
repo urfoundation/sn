@@ -5,7 +5,7 @@ Prepared 2026-10-11. This is the plan of record for version 2. It supersedes
 [VERSION2-REVIEW-RESPONSE.md](VERSION2-REVIEW-RESPONSE.md), resolves the meta
 review ([VERSION2-REVIEW-RESPONSE-META.md](VERSION2-REVIEW-RESPONSE-META.md),
 A1-A6) and records the owner decisions of 2026-10-11. §19, an addendum of
-2026-11-11, adds capture the flag's second pool per operator from epoch 8
+2026-11-11, adds capture the flag's second pool per operator, from epoch 13
 ([CAPTURETHEFLAG.md](CAPTURETHEFLAG.md)).
 
 Two rules govern every choice:
@@ -1995,7 +1995,7 @@ These tracks run in parallel. Dependencies are noted.
 
 Capture the flag ([CAPTURETHEFLAG.md](CAPTURETHEFLAG.md); `WHITEPAPER.md`
 §8.7) gives each operator a second vault2 pool, its CTF pool, from the CTF
-start epoch `E_c = 8`, the owner's decision of 2026-11-11. Of the providers'
+start epoch `E_c = 13` (the first plan of 2026-11-11 was epoch 8). Of the providers'
 share of emission, the provider pools then take 4/10, the CTF pools 1/10
 and the top-level miners 5/10, and the head's share goes to the provider
 pools while no top-level miner is weighted (`WHITEPAPER.md` §8.5). Two

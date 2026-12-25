@@ -3,7 +3,7 @@
 **A per‑country coverage auction beside the provider pool.**
 
 Design, 2026‑11‑11, updated 2026‑11‑12 to describe the implementation as built. From the CTF start epoch
-`E_c` (epoch 8, the owner's decision; §11.2) it amends the steering split of `WHITEPAPER.md` §8.5 and adds a
+`E_c` (epoch 13; the first plan was epoch 8, §11.2) it amends the steering split of `WHITEPAPER.md` §8.5 and adds a
 second settlement v2 pool per network operator (`VERSION2-FINAL.md`). The owner's decisions of 2026‑11‑11
 and 2026‑11‑12 are folded in (§12.1). Every other question the design raised is resolved in §12.2, each with
 its reason, and none is open (§12.4): the last one, third parties blocking the carry contract for good, the
@@ -166,7 +166,7 @@ sheet with its pinned key. This is the mechanism §8.6.7 introduced for `E_x`, a
 the validator and `snclaim` are extended to read it. Capture the flag starts under version 3, for example:
 
 ```
-UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 13, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
 ```
 
 The owner signs it before `E_c` starts, because the signing tool refuses an entry for an epoch that has
@@ -1301,7 +1301,7 @@ extenders compete from the first CTF epoch. CTF's extender conditions use E1 and
 census, whose shadow runs in epochs 6 and 7 exercise them.
 
 *Update, 2026‑12‑09.* Capture the flag did not start with epoch 8; its first epoch is announced once its pool
-is registered. Where this plan says the entry v2, read the entry v3, with `award cap 5 alpha` (§2.4; §12.1,
+is registered. (*Update, 2026‑12‑31:* it is epoch 13, at block 9,852,028, about 2027‑01‑01 at 18:40 UTC.) Where this plan says the entry v2, read the entry v3, with `award cap 5 alpha` (§2.4; §12.1,
 items 31 to 36). Before it is signed:
 
 - the server, validator and `snclaim` releases that read version 3 are out, since a reader that predates it

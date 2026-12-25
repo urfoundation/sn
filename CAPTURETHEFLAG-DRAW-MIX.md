@@ -72,7 +72,7 @@ second network operator is admitted.
 ## 6. The terms: amendment version 3
 
 ```
-UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 12, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 13, capture the flag, ctf pool 4294967297, carry 0x<carry contract>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
 ```
 
 - Version 3 is capture the flag's kind, so from its first epoch it replaces a version 2 entry. Its other terms are
