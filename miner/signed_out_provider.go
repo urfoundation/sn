@@ -71,6 +71,6 @@ const signedOutProviderText = `This device had been signed out, and its old mine
 The old identity is kept in %s
 The next start registers this device as a new miner:
   - Its record starts again.
-  - Set its payout address again with provider setup, or it earns nothing. Skip this if your account has one payout address for all devices.
+  - Set its payout address again with provider setup, or the pool pays it nothing. Skip this if your account has one payout address for all devices.
   - If you bound it to your own hotkey, bind it again. A Top 200 spot claimed in the app chooses its devices by itself.
 `
