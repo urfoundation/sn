@@ -1,5 +1,9 @@
 # Notice: capture the flag starts with epoch 8, beside the provider pool
 
+**Update, December 31, 2026.** Capture the flag starts with epoch 13, at block 9,852,028, about January 1, 2027 at
+18:40: see the [notice of December 31](2026-12-31-capture-the-flag-starts-epoch-13.md). The epochs, blocks and dates
+below are those of the first plan.
+
 November 11, 2026. All times are UTC estimates from block numbers at 12
 seconds per block, as on the mainnet timeline, and can move by a few minutes.
 Finalized chain state governs, and we will update this notice as each step

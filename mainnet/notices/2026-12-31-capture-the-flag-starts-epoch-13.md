@@ -71,9 +71,11 @@ share itself does not change: it is a tenth of the miners' allocation, as before
 | Capture the flag | none | 1/10 |
 | Top-level miners | 3/10 | 5/10 |
 
-So from epoch 13 the provider pools' part becomes smaller, and the top-level miners' part larger. While no top-level
-miner is weighted, the provider pools also get the top-level miners' share: the whole providers' share through epoch
-12, and 9/10 of it from epoch 13.
+So from epoch 13 the provider pools' part becomes smaller, and the top-level miners' part larger. For the same share
+of the usage, a provider in the pool gets about 43% less alpha from epoch 13 than through epoch 12 (4/10 instead of
+7/10 of the providers' share), as long as the emission stays the same and top-level miners are weighted. While no
+top-level miner is weighted, the provider pools also get the top-level miners' share: the whole providers' share
+through epoch 12, and 9/10 of it from epoch 13.
 
 At epoch 4's scale, the providers' share was 1,195.84 α. Capture the flag then gets about 119.58 α an epoch, and a
 slot is worth about 0.048 α; a country with no eligible miners adds about 0.48 α to its two pots each epoch. These
