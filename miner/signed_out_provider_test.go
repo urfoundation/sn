@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/docopt/docopt-go"
 
@@ -159,7 +160,8 @@ func TestSignedOutProviderStaysBlockedWithoutASignInByAPerson(t *testing.T) {
 		want     bool
 	}{
 		"code":                             {docopt.Opts{"auth": true}, false, true},
-		"password in a terminal":           {docopt.Opts{"auth": true, "--user_auth": "synthetic"}, true, true},
+		"password typed in a terminal":     {docopt.Opts{"auth": true, "--user_auth": "synthetic"}, true, true},
+		"password given in a terminal":     {docopt.Opts{"auth": true, "--user_auth": "synthetic", "--password": "synthetic"}, true, false},
 		"password in a script":             {docopt.Opts{"auth": true, "--user_auth": "synthetic"}, false, false},
 		"auth-provide in a terminal":       {docopt.Opts{"auth-provide": true}, true, false},
 		"an operator's hotkey, a terminal": {docopt.Opts{"auth": true, "--hotkey_seed_file": "/synthetic"}, true, false},
@@ -167,6 +169,130 @@ func TestSignedOutProviderStaysBlockedWithoutASignInByAPerson(t *testing.T) {
 		if got := signInByPerson(c.opts, c.terminal); got != c.want {
 			t.Errorf("%s: a sign-in by a person = %t, want %t", name, got, c.want)
 		}
+	}
+}
+
+// Every place that speaks about a signed-out device names the sign-in, never
+// a backup or an unfinished registration: the old identity is refused for good,
+// so neither helps.
+func TestSignedOutProviderIsToldToSignInAgain(t *testing.T) {
+	dir := phase2State(t)
+	cliRun = func(string, ...string) (string, error) { return "", errors.New("no service manager in tests") }
+	defer func() { cliRun = defaultCliRun }()
+	jwtPath := filepath.Join(dir, "jwt")
+	writeState(t, dir, "jwt", fakeJwt(map[string]any{"network_name": "synthetic"}))
+	writeState(t, dir, ".provider.key", strings.Repeat("k", 32))
+	writeState(t, dir, ".provider.jwt.rejected", "blocked")
+	refused := error(&clientauth.RegistrationRefusedError{Code: "client_revoked"})
+	require := func(place string, said string, want string) {
+		t.Helper()
+		if !strings.Contains(said, want) {
+			t.Errorf("%s: %q, want %q", place, said, want)
+		}
+		for _, wrong := range []string{"backup", "Restore", "restore", "didn't finish", "incomplete"} {
+			if strings.Contains(said, wrong) {
+				t.Errorf("%s speaks of %q: %q", place, wrong, said)
+			}
+		}
+	}
+
+	// a person's start, and a service's, which goes on to register after the
+	// next sign-in
+	var out, errOut bytes.Buffer
+	if !signedOutProviderStart(readMinerDevice(), true, &errOut) {
+		t.Fatal("a signed-out provider's start wasn't stopped")
+	}
+	require("start", errOut.String(), signedOutProviderStartText)
+	if signedOutProviderStart(readMinerDevice(), false, &errOut) || !providePreflight(docopt.Opts{}, true, nil, &out, &errOut) {
+		t.Fatal("a service's start was stopped")
+	}
+
+	// the end of a run
+	for _, err := range []error{refused, nil} {
+		out.Reset()
+		var log bytes.Buffer
+		ui := &startTerminalUi{out: &out, log: &log, stop: make(chan struct{}), stopped: make(chan struct{})}
+		close(ui.stopped)
+		ui.finish(err, false)
+		require("finish", out.String(), signedOutProviderStartText)
+	}
+
+	// the log of a service
+	event := providerAuthenticationRecoveryEvent(refused, jwtPath)
+	if event != providerSignedOut {
+		t.Fatalf("event = %d, want the signed-out one", event)
+	}
+	sink := &providerDiagnosticRecorder{records: make(chan []byte, 1)}
+	newProviderDiagnosticTestOwner(t, sink).observe(event, 0, true, refused, 0, nil)
+	record := string(sink.next(t))
+	require("log", record, signedOutProviderStartText)
+	if !strings.Contains(record, `"event":"signed_out"`) {
+		t.Errorf("log = %s", record)
+	}
+
+	// status
+	report, code := buildMinerStatusReport(time.Now())
+	if report.State != "needs_setup" || code != minerExitNeedsSetup || report.Next != "provider setup" {
+		t.Errorf("status = %s/%d/%q", report.State, code, report.Next)
+	}
+	out.Reset()
+	statusCmd(docopt.Opts{}, &out)
+	require("status", out.String(), "signed out")
+
+	// setup doesn't offer the old sign-in: only a new one helps
+	out.Reset()
+	errOut.Reset()
+	if code := setupCmd(docopt.Opts{"--yes": true}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "auth code") {
+		t.Errorf("setup = %d %q", code, errOut.String())
+	}
+	require("setup", out.String(), signedOutProviderSetupText)
+
+	// a working slot beside the blocked one: a sign-in wouldn't help, so the
+	// old answers stay
+	writeState(t, dir, ".provider-0123456789abcdef.jwt", "synthetic")
+	if readMinerDevice().signedOut || providerAuthenticationRecoveryEvent(refused, jwtPath) != providerStartupRecoveryRequired {
+		t.Error("a device with a working slot reads as signed out")
+	}
+}
+
+// A sign-in that changes nothing for a signed-out provider says what does.
+func TestSignInThatLeavesASignedOutProviderSaysWhy(t *testing.T) {
+	fixture := newProviderRegistrationFixture(t)
+	var registered connect.Id
+	hooks, stop := providerSelfRegistrationStop(&registered)
+	if err := fixture.run(t.Context(), false, hooks); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	jwtPath := filepath.Join(fixture.dir, "jwt")
+	password := docopt.Opts{"auth": true, "--user_auth": "synthetic", "--password": "synthetic"}
+	var out bytes.Buffer
+	if err := setAsideSignedOutProvider(password, jwtPath, &out); err != nil || out.Len() != 0 {
+		t.Fatalf("a sign-in for a working provider said %q, %v", out.String(), err)
+	}
+
+	signOutProviderSlot(t, fixture.dir, ".provider.jwt")
+	if err := setAsideSignedOutProvider(password, jwtPath, &out); err != nil || out.String() != signedOutProviderSignInText+"\n" {
+		t.Fatalf("a password on the command line: %q, %v", out.String(), err)
+	}
+
+	// the provider still runs and owns its key
+	owner, err := clientauth.OpenProviderClientKey(t.Context(), filepath.Join(fixture.dir, ".provider.key"), clientauth.ProviderClientKeyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := docopt.Opts{"auth": true, "<auth_code>": "synthetic-code"}
+	err = setAsideSignedOutProvider(code, jwtPath, &out)
+	if closeErr := owner.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err == nil || err.Error() != signedOutProviderRunningText {
+		t.Fatalf("a sign-in beside a running provider: %v", err)
+	}
+	if dirs := signedOutProviderDirs(t, fixture.dir); len(dirs) != 0 {
+		t.Fatalf("set aside in %v", dirs)
+	}
+	if err := setAsideSignedOutProvider(code, jwtPath, &out); err != nil || len(signedOutProviderDirs(t, fixture.dir)) != 1 {
+		t.Fatal("the stopped provider wasn't set aside", err)
 	}
 }
 

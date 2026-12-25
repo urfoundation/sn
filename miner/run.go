@@ -1093,7 +1093,7 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		byClientJwt, clientId, err := authenticateProvider(proxyCtx, api, networkJwtPath, clientJwtPath, keyOwner, providerRegistrationSlot(proxySettings), allowRegistration, self.registrationRetry, output, index)
 		if err != nil {
 			if proxyCtx.Err() == nil {
-				output.observe(providerAuthenticationRecoveryEvent(err), index, true, err, 0, nil)
+				output.observe(providerAuthenticationRecoveryEvent(err, networkJwtPath), index, true, err, 0, nil)
 			}
 			return err
 		}

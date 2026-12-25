@@ -118,7 +118,11 @@ func setupCmd(opts docopt.Opts, stdout io.Writer, stderr io.Writer) int {
 	run.heading("Sign in")
 	signIn := readMinerSignIn()
 	needSignIn := !signIn.signedIn
-	if signIn.signedIn {
+	if readMinerDevice().signedOut {
+		// only a new sign-in brings the device back
+		needSignIn = true
+		run.warn(signedOutProviderSetupText)
+	} else if signIn.signedIn {
 		name := ""
 		if signIn.networkName != "" {
 			name = fmt.Sprintf(" to network %q", signIn.networkName)

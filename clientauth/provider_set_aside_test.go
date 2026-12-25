@@ -92,7 +92,7 @@ func TestSetAsideSignedOutProviderWaitsForItsOwner(t *testing.T) {
 	}
 	defer owner.Close()
 	before := setAsideNames(t, filepath.Dir(path))
-	if moved, err := SetAsideSignedOutProvider(filepath.Join(filepath.Dir(path), "jwt"), time.Unix(1, 0)); !errors.Is(err, errRegistrationOwnerActive) || moved != "" {
+	if moved, err := SetAsideSignedOutProvider(filepath.Join(filepath.Dir(path), "jwt"), time.Unix(1, 0)); !errors.Is(err, ErrProviderRunning) || moved != "" {
 		t.Fatal("moved a running provider's identity", moved, err)
 	}
 	if after := setAsideNames(t, filepath.Dir(path)); !slices.Equal(before, after) {

@@ -438,12 +438,17 @@ func (self *registrationStore) removeHeld(name string) error {
 // never refused by a reader, so the open is retried briefly before the
 // violation is reported.
 func (self *registrationStore) openForDelete(name string) (*os.File, error) {
+	return self.openEntryForDelete(name, windows.FILE_NON_DIRECTORY_FILE)
+}
+
+// openEntryForDelete is openForDelete with the caller's create options.
+func (self *registrationStore) openEntryForDelete(name string, options uint32) (*os.File, error) {
 	const attempts = 20
 	const interval = 25 * time.Millisecond
 	var err error
 	for attempt := 0; attempt < attempts; attempt++ {
 		var file *os.File
-		file, err = ntOpenRelative(self.directory, name, windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE)
+		file, err = ntOpenRelative(self.directory, name, windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, windows.FILE_OPEN, options)
 		if err == nil {
 			return file, nil
 		}
@@ -610,7 +615,8 @@ func (self *registrationStore) setAsideDirectory(name string) (*os.File, error) 
 // moveLeaf renames one entry into a directory of setAsideDirectory under its
 // own name, durable in both before the caller proceeds. The caller has checked
 // that the name is free there. An entry can be a directory (a slot's wallet
-// consents), which openForDelete refuses.
+// consents), which openForDelete refuses; a reader's brief hold is waited out
+// the same way.
 func (self *registrationStore) moveLeaf(name string, directory *os.File) error {
 	if invalidLeaf(name) {
 		return errors.New("registration set-aside leaf is invalid")
@@ -618,7 +624,7 @@ func (self *registrationStore) moveLeaf(name string, directory *os.File) error {
 	if err := self.check(); err != nil {
 		return err
 	}
-	leaf, err := ntOpenRelative(self.directory, name, windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, windows.FILE_OPEN, 0)
+	leaf, err := self.openEntryForDelete(name, 0)
 	if err != nil {
 		return err
 	}

@@ -26,30 +26,46 @@ const (
 	providerKeyLockName = ".provider.key.registration.lock"
 )
 
+// ErrProviderRunning means that a running provider owns the identity, so
+// nothing moved.
+var ErrProviderRunning = errors.New("the provider is still running")
+
+// SignedOutProvider reports whether the provider identity beside the network
+// token at networkPath is blocked in every slot, so that no start uses it and
+// a person's sign-in sets it aside. It reads names only and takes no lock.
+func SignedOutProvider(networkPath string) (bool, error) {
+	names, err := directoryNames(filepath.Dir(networkPath))
+	return err == nil && signedOutProvider(names), err
+}
+
 // SetAsideSignedOutProvider moves the provider identity beside the network
 // token at networkPath into a dated directory there, and returns that
 // directory. It moves an identity only when every slot of it is blocked, and
 // returns "" with nothing changed for any other: a slot with a credential or
 // without a rejection, a file it doesn't know, a missing key, and a directory
 // that also holds a validator's measurement role. A running provider holds the
-// key's lock, so its identity never moves. The caller decides that a person
-// signed in; no start, renewal or hotkey sign-in calls this.
+// key's lock, so its identity never moves (ErrProviderRunning). The caller
+// decides that a person signed in; no start, renewal or hotkey sign-in calls
+// this.
 //
 // The key moves first and the rejections last, each durable before the next
 // one, so a stop in between leaves an identity that is still refused, and the
 // next sign-in finishes the same directory.
 func SetAsideSignedOutProvider(networkPath string, now time.Time) (_ string, returnErr error) {
 	// an ordinary sign-in takes no lock and leaves no file
-	names, err := directoryNames(filepath.Dir(networkPath))
-	if err != nil || !signedOutProvider(names) {
+	if signedOut, err := SignedOutProvider(networkPath); err != nil || !signedOut {
 		return "", err
 	}
 	store, err := openRegistrationStore(filepath.Join(filepath.Dir(networkPath), providerKeyName))
+	if errors.Is(err, errRegistrationOwnerActive) {
+		return "", ErrProviderRunning
+	}
 	if err != nil {
 		return "", err
 	}
 	defer func() { returnErr = errors.Join(returnErr, store.close()) }()
-	if names, err = store.names(4096); err != nil || !signedOutProvider(names) {
+	names, err := store.names(4096)
+	if err != nil || !signedOutProvider(names) {
 		return "", err
 	}
 	leaves := signedOutProviderLeaves(names)
