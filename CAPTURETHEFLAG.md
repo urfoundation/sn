@@ -179,7 +179,7 @@ UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the fl
 ```
 
 The entry is a line of `amendments.yml`, beside `price.yml`, published at `https://ur.xyz/amendments.yml` and
-signed over its text with the price sheet's pinned key. The `amendment` package reads it, and `cli/amendment`
+signed over its text with the price sheet's pinned key (§8 names the key and the format). The `amendment` package reads it, and `cli/amendment`
 signs it (`mainnet/SETTLEMENT-AMENDMENTS.md`). Only the chain, sn, operator, first epoch, carry and, in
 version 3, the award cap vary: the carry must be in EIP‑55 checksum form, the ctf pool must be `2^32 + no`,
 and the cap is whole α or `no award cap`.
@@ -963,8 +963,7 @@ and approves nothing that does not reproduce exactly:
    reason to cancel a draw. A committed census that is not canonical gives no draw, as an uncommitted one
    does: the commitment is write‑once, so refusing the root would leave the epoch, and every root after it,
    unbuildable. §4.3 lists everything that makes a census canonical, its schema and its draw secret included.
-   If `ctfCensus(n, k)` is not set,
-   the epoch has no draw.
+   If `ctfCensus(n, k)` is not set, the epoch has no draw.
 2. **Seed.** `ρ_k` follows from the timestamp of `B_k`. The pulse verifies against quicknet's key. Under
    version 3 the draw secret the root publishes matches the census's reference; a secret that is missing,
    or served with other bytes, is a missing object, never a reason to cancel the draw. `σ_k` follows.
@@ -1000,6 +999,38 @@ objects, and UR's watcher runs it beside the provider pool's (the example units
 - **An archive RPC.** Those reads are of past blocks' state, made once the audit draws an epoch, so the check
   needs an archive RPC, as the validator does. On a node without one it says so and does not approve. It
   still challenges a provable fault or demands an unverifiable root from the published objects, then fails.
+
+**Where a checker finds each value.** Everything here is public. The contracts are on SN25's EVM, chain id 964, and
+each address is the one to call:
+
+| Contract | Address | Calls |
+| --- | --- | --- |
+| `STSettlement2` | `0xB5e3e23CD1A733410d769b0C95e1c4CA25e821b0` | `ctfCensus(uint256 noId, uint256 epoch)` returns `(bytes32 censusHash, uint64 blockNumber)`, both 0 when none was committed. `noId` is the operator, 1 for UR. `vault()` and `v1Coordinator()` return the next two addresses |
+| vault2 | `0xE4865eb1bEbdf5C6A10c9d37f3CCdD59Aee8f20c` | `fundedThrough(uint256 noId, uint256 epoch)`, `rootCount(uint256 noId)`, `roots(uint256 noId, uint256 rootIndex)` for the finalized roots and `pending(uint256 noId)` for the pending one. Here the argument named `noId` is the pool id, 4,294,967,297 for UR's CTF pool |
+| v1 coordinator | `0xC18925925E2B7bb9059b7d696b8c92762AE86406` | `epochStartBlock(uint256 epoch)`, `epochEndBlock(uint256 epoch)`, `bindingAt(bytes16 clientId, uint256 epoch)`, whose first value says whether the client is bound, and the event `FleetBound` |
+| carry contract | in the signed version 3 line, after `carry` | `recycledFor(uint256 epoch)`, and `vault()`, `poolId()` and `coldkey()`, which must be vault2, the CTF pool and the header's `carry_coldkey` |
+
+- **At which block.** Funding, roots, the census commitment and `recycledFor` are read at one finalized block, the
+  same for all. `ts(B_k)` is the timestamp of the block that `ctfCensus` names.
+- **The boundaries.** `start(k)` is `epochStartBlock(k)`, and `end(k)` is `epochEndBlock(k)`: the first block of
+  epoch `k + 1`, not the last one of `k`. The API's `end_block` is the last block of `k`, so it is one lower.
+- **Fleet bindings.** Ask `bindingAt(clientId, k)` twice, in the state of block `start(k)` and in the state of block
+  `end(k)`. A client bound at either one is left out. Bound means that the binding is valid in `k`, was not
+  cleaned up by then, and that its hotkey still holds the same UID in that block's state.
+  - The event only shows whom to ask, instead of every candidate: `FleetBound(bytes16 indexed clientId, bytes32
+    indexed fleetId, bytes32 indexed hotkey, uint16 uid, uint64 generation, uint64 validFromEpoch, uint64
+    validToEpoch)`, from block 9,240,028 on. It matters when `k` is from `validFromEpoch` to `validToEpoch`.
+- **The RPC.** The two binding reads need a node that keeps old state, such as `https://archive.chain.opentensor.ai`.
+- **The signed entry.** `https://ur.xyz/amendments.yml` lists each `line` with its `signature`, 65 bytes
+  `r ‖ s ‖ v`, with `v` 27 or 28 and `s` in the lower half of the curve order. The signature is EIP‑191's personal
+  message over exactly the line's text: `keccak256("\x19Ethereum Signed Message:\n" ‖ the text's length in bytes, in
+  decimal ‖ the text)`. It must recover to `0x16C372dbBb24cd8473345ab13971E40814C8658F`, the key that also signs
+  `price.yml`. Every entry of the file has to pass, and to name this chain and subnet: one that does not makes the
+  whole file invalid. For epoch `k` and an operator, the entry of versions 2 and 3 with the latest first epoch that
+  is not after `k` applies.
+- **The objects.** `GET /sn/ledger/object?hash=sha256:…` serves each one, at the operator's `api_url` in
+  `https://ur.xyz/operators.yml`. The chain gives the first reference, the `ledgerHash` of `roots` or `pending`: it is
+  the header, which names the others.
 
 The CTF statement (§9.1) publishes the per‑country counts and amounts, so concentration and jumps between
 epochs show.

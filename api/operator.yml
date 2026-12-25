@@ -1987,7 +1987,7 @@ components:
           type: integer
         end_block:
           type: integer
-          description: The epoch's last block. Presence counts through it.
+          description: The epoch's last block. Presence counts through it. The contracts call the block after it the epoch's end.
         draw_at:
           $ref: "#/components/schemas/Timestamp"
           description: |
