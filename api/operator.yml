@@ -29,9 +29,11 @@ info:
       keyed. A unit is one ticket in its country's draw for a role, whatever
       its size.
     - **The draw**. Right after an epoch ends the operator commits the
-      census of candidates on chain. A drand quicknet round published at
-      least 60 seconds after the commitment seeds the draw of up to five
-      winning units per country and role, so nobody can steer it.
+      census of candidates on chain, and with it a secret of its own. A
+      drand quicknet round published at least 60 seconds after the
+      commitment, mixed with that secret, seeds the draw of up to five
+      winning units per country and role. The secret is published with the
+      epoch's root, so anyone can recompute the draw (`CtfDraw.seed`).
     - **Pots**. A slot nobody wins adds its amount to its country's pot for
       that role. Each winner takes its own slot and a fifth of the pot
       carried into its country and role, and the rest keeps carrying.
@@ -330,7 +332,7 @@ paths:
       description: |
         Everything needed to check one epoch's draw and its arithmetic: the
         census commitment (its hash and block, the candidate and unit counts
-        and the exclusion counts), the drand round and the seed it gave, the
+        and the exclusion counts), the drand round and the draw's seed, the
         epoch's amounts, every country's units, winners and pots in and
         out, every award with its winner's coldkey, the pending awards still
         owed after the epoch, and the root that covers it. The ledger objects
@@ -2569,10 +2571,21 @@ components:
         seed:
           $ref: "#/components/schemas/Bytes32"
           description: |
-            keccak256("urnetwork/ctf-draw/v1" ‖ chain id ‖ netuid ‖ pool id ‖
-            epoch ‖ census hash ‖ randomness). Each unit's ticket is
+            keccak256("urnetwork/ctf-draw/v2" ‖ chain id ‖ netuid ‖ pool id ‖
+            epoch ‖ census hash ‖ randomness ‖ secret), the integers
+            big-endian: chain id, pool id and epoch in 8 bytes, netuid in 2.
+            The secret is the operator's, 32 bytes, committed with the census
+            before the drand round exists: the census header
+            (`objects.census`) names its sha256 as `secret`, and
+            `GET /sn/ledger/object` serves it under that hash once the
+            epoch's root is committed. Each unit's ticket is
             keccak256(seed ‖ role ‖ country ‖ unit); the smallest tickets
             win.
+
+            This is the draw of a version 3 settlement amendment. An epoch
+            under a version 2 one has no secret, and its census header names
+            none: its seed is keccak256("urnetwork/ctf-draw/v1" ‖ the same
+            fields up to the randomness).
 
     CtfEpochObjects:
       type: object

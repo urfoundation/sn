@@ -2465,12 +2465,15 @@ and role, so the first miner to reach a thin country earns far more than one mor
 
   ```
   ρ_k      = the first drand quicknet round whose time is ≥ ts(B_k) + 60 s        B_k = the commitment's block
-  σ_k      = keccak256("urnetwork/ctf-draw/v1" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k)
+  σ_k      = keccak256("urnetwork/ctf-draw/v2" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k ‖ secret_k)
   winners  = in each country and role, the min(5, units) units with the smallest keccak256(σ_k ‖ role ‖ country ‖ unit)
   member   = in each winning unit, the candidate with the smallest keccak256(σ_k ‖ role ‖ unit ‖ client_id)
   ```
 
-  `rand_k` is the round's randomness, verified against quicknet's public key. Candidates with an active fleet
+  `rand_k` is the round's randomness, verified against quicknet's public key, and `secret_k` the operator's 32‑byte
+  draw secret, which the census header names by its sha256 and the root publishes. This is the draw of an amendment
+  entry of version 3 ([`CAPTURETHEFLAG-DRAW-MIX.md`](CAPTURETHEFLAG-DRAW-MIX.md)); under version 2 the seed has no
+  secret, and its domain is `urnetwork/ctf-draw/v1`. Candidates with an active fleet
   binding at either boundary are left out first. Taking the smallest tickets draws a uniformly random set of
   up to five units. Block producers cannot bias drand, and a second commitment is refused. An operator that
   withholds its commitment gets no draw, and so does a committed census that is not canonical: everything then
