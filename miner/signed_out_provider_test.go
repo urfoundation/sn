@@ -335,3 +335,60 @@ func TestSignInLeavesAnIdentityWithAWorkingSlot(t *testing.T) {
 	}
 	requireClientRevoked(t, fixture.run(t.Context(), false, hooks))
 }
+
+// `provider auth --operator` signs in to one operator, whose identity has its
+// own directory: a code sets that one aside when it was signed out, and a
+// hotkey, which no person types, doesn't. The device's other identity stays.
+func TestOperatorSignInSetsItsSignedOutProviderAside(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("URNETWORK_STATE_DIR", base)
+	operator := newTestWalletOperator(t, testAliceKeypair(t))
+	operator.setList(t, operator.operator("local.example"))
+	dir := filepath.Dir(operatorJwtPath(base, "local.example"))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	identity := map[string]string{".provider.key": strings.Repeat("k", 32), ".provider.jwt.rejected": "blocked"}
+	for _, of := range []string{base, dir} {
+		for name, text := range identity {
+			if err := os.WriteFile(filepath.Join(of, name), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	signIn := func(how string) string {
+		t.Helper()
+		opts := parseArgsForTest(t, []string{"auth", "--operator=local.example", how, "--operators-url=" + operator.listUrl(), "-f"})
+		var out bytes.Buffer
+		if err := operatorAuth(t.Context(), opts, testNoLoginPrompts(t), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	if out := signIn("--hotkey_seed_file=" + writeTestSeedFile(t, testAliceSeedHex)); !strings.Contains(out, signedOutProviderSignInText) || len(signedOutProviderDirs(t, dir)) != 0 {
+		t.Fatalf("a hotkey's sign-in set aside %v and said %q", signedOutProviderDirs(t, dir), out)
+	}
+	out := signIn(testAuthCode)
+	dirs := signedOutProviderDirs(t, dir)
+	if len(dirs) != 1 || !strings.Contains(out, dirs[0]) {
+		t.Fatalf("a code's sign-in set aside %v and said %q, want one directory and its name", dirs, out)
+	}
+	for name, text := range identity {
+		if kept, err := os.ReadFile(filepath.Join(dirs[0], name)); err != nil || string(kept) != text {
+			t.Fatalf("%s wasn't kept: %q, %v", name, kept, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s stayed: %v", name, err)
+		}
+		if other, err := os.ReadFile(filepath.Join(base, name)); err != nil || string(other) != text {
+			t.Fatalf("the device's other identity changed: %s %q, %v", name, other, err)
+		}
+	}
+	if dirs := signedOutProviderDirs(t, base); len(dirs) != 0 {
+		t.Fatalf("the device's other identity was set aside in %v", dirs)
+	}
+}
