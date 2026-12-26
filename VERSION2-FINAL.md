@@ -511,9 +511,16 @@ schema can have them.
 the extender pool's first epoch on, unless that entry has `providers: null`,
 and in no other entry. The first epoch is the one in the signed settlement
 amendment for the extender pool, version 1 in `https://ur.xyz/amendments.yml`.
+If an operator has several entries of version 1, the smallest first epoch
+counts: every such entry has the same terms, so a later one changes nothing.
 For operator 1 on SN25 it is epoch 9. The component has these keys:
 
-- `bytes` is `Z`, the epoch's extender pool bytes, before the cap below.
+- `bytes` is `Z`, the epoch's extender pool bytes, before the cap below. A
+  contract's bytes are split evenly over the hops that carried it. `Z` sums the
+  shares that no provider earns: those of the operator's own platform endpoints,
+  and those of hops on the network of the device that opened the contract. Only
+  contracts paid from a data balance count, and none of the operator's declared
+  measurement or test traffic.
 - `census` lists chunks of 98-byte rows, one row for each extender the operator
   knew in the epoch, eligible or not, sorted by `client_id`, then
   `extender_id`:
@@ -527,9 +534,18 @@ For operator 1 on SN25 it is epoch 9. The component has these keys:
   | `unit_family` (0 none, 4 IPv4, 6 IPv6) | 1 |
   | `flags` | 1 |
 
-  The flags are active `0x01`, gated `0x02`, canary `0x04`, declared own
-  `0x08`, revoked `0x10`, duplicate `0x20` and head-bound `0x40`. A row is
-  eligible when its flags are exactly `0x01` and its `coldkey` is not zero.
+  | Flag | Set when |
+  | --- | --- |
+  | active `0x01` | at the epoch's end, the extender's record is active and not revoked, and at least one of its addresses is active |
+  | gated `0x02` | the extender is on a network of the operator's own permanent fleet |
+  | canary `0x04` | it is one of the operator's test extenders |
+  | declared own `0x08` | it is on another network that the operator declares it controls |
+  | revoked `0x10` | its record was revoked by the epoch's end |
+  | duplicate `0x20` | it shares its provider's `client_id`, an active IPv4 address or an active IPv6 /64 with other active extenders, directly or through others, and is not the first of them by `client_id`, then `extender_id` |
+  | head-bound `0x40` | its provider's `client_id` has an active fleet binding at the epoch's start or end boundary |
+
+  A row is eligible when its flags are exactly `0x01` and its `coldkey` is not
+  zero.
 - `relay` lists chunks of 24-byte rows `client_id(16) ‖ relay_bytes(8)`, sorted
   by `client_id` and unique. Each has `relay_bytes > 0` and the `client_id` of
   a census row.
@@ -563,10 +579,10 @@ the eligible extenders.
 `R` and `W + Z'` are below 2^64; a root with more is refused.
 
 The census and the relay rows are attested by the operator, as the provider
-rows are (§6.2). One flag is not: head-bound is set exactly when the client has
-an active fleet binding at the epoch's start or end boundary, and the validator
-checks it. WHITEPAPER.md §8.6 says which contracts count toward `Z` and what
-each flag stands for.
+rows are (§6.2). One flag is not: the validator checks head-bound against the
+chain. The full rule for `Z` and for eligible extenders is §8.6.2 of the white
+paper, WHITEPAPER.md beside this document in
+`https://github.com/urfoundation/sn`. No check of a root needs it.
 
 **How the components allocate.** For each covered epoch `K` of the walk (§6.4):
 

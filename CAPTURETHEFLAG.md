@@ -1065,9 +1065,16 @@ each address is the one to call:
   `price.yml`. Every entry of the file has to pass, and to name this chain and subnet: one that does not makes the
   whole file invalid.
 
-  Every line, of any version, names its chain, subnet and operator in the same order and then its first epoch: the
-  whole number after `from epoch `, in decimal, without sign or leading zeros. The extender pool's line, version 1,
-  reads:
+  Every line, of any version, starts with exactly these words, with a number in place of each `<…>`. Nothing else
+  stands before or between them:
+
+  ```text
+  UR settlement amendment v<version>: chain <chain id>, sn <subnet>, no <operator>, from epoch <first epoch>,
+  ```
+
+  All five are whole numbers in decimal, without sign or leading zeros. After the last comma and a space come the
+  version's own terms, separated by a comma and a space too. A line that starts in any other way makes the whole file
+  invalid. The extender pool's line, version 1, reads:
 
   ```text
   UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 9, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
@@ -1093,6 +1100,10 @@ each address is the one to call:
       api_url: https://api.bringyour.com
       connect_url: wss://connect.bringyour.com
   ```
+
+  The list names operators by domain and not by number. To find the address of operator `n`, ask every listed `api_url`
+  for the header, by the `ledgerHash` that the chain holds for `n`'s pool. The one that serves it is right, whatever its
+  domain, because the bytes match the hash. If none serves it, the header is a missing object.
 
   The list is signed in two comment lines at its end (`docs/OPERATOR-DISCOVERY.md`, section 2). A checker of the
   objects does not depend on that: each object is checked against its hash, so a wrong address can only leave one
