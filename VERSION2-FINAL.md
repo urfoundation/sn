@@ -560,9 +560,13 @@ the eligible extenders.
 5. An extender's `usage_bytes` is the sum of its two parts, and its `coldkey` is
    the one in its census row. The share rows sum to `Z'`.
 
+`R` and `W + Z'` are below 2^64; a root with more is refused.
+
 The census and the relay rows are attested by the operator, as the provider
-rows are (§6.2). WHITEPAPER.md §8.6 says which contracts count toward `Z` and
-what each flag stands for.
+rows are (§6.2). One flag is not: head-bound is set exactly when the client has
+an active fleet binding at the epoch's start or end boundary, and the validator
+checks it. WHITEPAPER.md §8.6 says which contracts count toward `Z` and what
+each flag stands for.
 
 **How the components allocate.** For each covered epoch `K` of the walk (§6.4):
 
