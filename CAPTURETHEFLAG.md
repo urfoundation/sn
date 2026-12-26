@@ -89,24 +89,31 @@ The cede rules apply in this order:
    rule 2. From `E_c` rule 2's 4 : 5 replaces θ even then.
 4. **With no provider weight at all** the SN25 row is reserve‑only, as today (§8.5).
 
-From `E_c`, with no head fleet as today, the SN25 row is pool 9/100, CTF 1/100 and the two `ur‑reserve`
-recipients 9/20 each, about u16 [13107, 1456, 65535, 65535]. Once fleets are weighted it is pool 4/100, CTF
-1/100, head 5/100 and the recipients 9/20 each, about [5825, 1456, 7282, 65535, 65535]. With a fleet and the
-CTF channel empty, pool and head share 1/10 as 4 : 5, about [6473, 8091, 65535, 65535]. Before `E_c`, and
-with the CTF channel empty and no fleet, the row stays today's, about [14563, 65535, 65535]. Every entry stays
-under the 32768 cap, so the cap leaves each row unchanged. The treasury policy (μ = 1/10, cap 32768) is
-unchanged.
+In December 2026 fleets are weighted. So from `E_c` the SN25 row is pool 4/100, CTF 1/100, head 5/100, which
+the weighted fleets share, and the two `ur‑reserve` recipients 9/20 each, about u16 [5825, 1456, 7282, 65535,
+65535]. Before `E_c` it is pool 7/100, head 3/100 and the recipients 9/20 each, about [10194, 4369, 65535,
+65535]. The other cases from `E_c`:
+
+- With a fleet and the CTF channel empty, pool and head share 1/10 as 4 : 5, about [6473, 8091, 65535, 65535].
+- Without a weighted fleet the row is pool 9/100, CTF 1/100 and the recipients 9/20 each, about [13107, 1456,
+  65535, 65535].
+- With the CTF channel empty and no fleet it is pool 1/10 and the recipients 9/20 each, about [14563, 65535,
+  65535], the same as before `E_c` without a fleet.
+
+Every entry stays under the 32768 cap, so the cap leaves each row unchanged. The treasury policy (μ = 1/10, cap
+32768) is unchanged.
 
 **Magnitudes at epoch 4's scale.** In epoch 4 the providers' share funded the pool with 1,195.84 α, all of
-`μ`, since no fleet was weighted. Before fleets, CTF then gets about 119.58 α per epoch and the pool about
-1,076.26 α. Once fleets are weighted, the pool gets about 478.34 α and the head about 597.92 α. A slot is
-worth about 0.048 α. A country with no miners grows its two pots by about 0.48 α per epoch, roughly 25 α a
-year.
+`μ`, since no fleet was weighted then. At that scale CTF gets about 119.58 α per epoch, with or without a
+weighted fleet. With one, the pool gets about 478.34 α and the head about 597.92 α. Without one, the pool gets
+about 1,076.26 α. A slot is worth about 0.048 α. A country with no miners grows its two pots by about 0.48 α
+per epoch, roughly 25 α a year.
 
 **θ.** From `E_c` the three shares replace §8.5's θ (3/10 in policy v1). The nominal head share rises from
-3/10 to 5/10 and the nominal pool share falls from 7/10 to 4/10. This changes nothing until a fleet is
-weighted. It also makes §8.5's hard constraint easier to meet: the lowest‑paid top miner should earn at least
-as much as the highest‑paid pool provider.
+3/10 to 5/10 and the nominal pool share falls from 7/10 to 4/10. While a fleet is weighted, these are the
+shares that pool and head get. Without one, the head's share goes to the pool. The change also makes §8.5's
+hard constraint easier to meet: the lowest‑paid top miner should earn at least as much as the highest‑paid
+pool provider.
 
 ### 2.2 Across operators
 

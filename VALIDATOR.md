@@ -1279,11 +1279,13 @@ for each NO n whose CTF pool resolves:
 ```
 
 On mainnet's treasury row, where the providers' row is 1/10 and each of the two
-`ur-reserve` recipients 9/20, that is pool 9/100, CTF 1/100 and 9/20 each with no head
-fleet, u16 `[13107, 1456, 65535, 65535]`, and pool 4/100, CTF 1/100 and head 5/100 once
-fleets are weighted. Every entry stays under the 32768 cap. Before `E_c` the row is
-θ's, `[14563, 65535, 65535]`. `weights_version_key` does not change: support is each
-validator's choice, and Yuma clips a dissenting row by about 1/100.
+`ur-reserve` recipients 9/20, that is pool 4/100, CTF 1/100, head 5/100 and 9/20 each,
+u16 `[5825, 1456, 7282, 65535, 65535]`, while fleets are weighted, as they are in
+December 2026. Without a weighted fleet it is pool 9/100, CTF 1/100 and 9/20 each,
+`[13107, 1456, 65535, 65535]`. Every entry stays under the 32768 cap. Before `E_c` the
+row is θ's, `[10194, 4369, 65535, 65535]`, and `[14563, 65535, 65535]` without a
+weighted fleet. `weights_version_key` does not change: support is each validator's
+choice, and Yuma clips a dissenting row by about 1/100.
 
 **`E_c` and the shares** come from the signed settlement amendment entry v2 in force
 for each operator and decision epoch (`CAPTURETHEFLAG.md` §2.4), read like the price

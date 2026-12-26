@@ -1486,20 +1486,21 @@ zeroes its CTF pool too. The cede rules apply in this order:
    NO has a CTF pool registered for the epoch, or when no NO's pool has weight. Its share then joins rule 2.
 4. **With no provider weight at all** the row is reserve‑only, as before.
 
-On SN25 with no head fleet, the row (pool, CTF, the two recipients) is [9/100, 1/100, 9/20, 9/20], about u16
-[13107, 1456, 65535, 65535]. Once fleets are weighted it is pool 4/100, CTF 1/100, head 5/100 and the
-recipients 9/20 each. The pool, CTF and head entries stay far under the 32768 cap, the recipients stay at 9/20
-each as before, and the treasury policy (μ = 1/10, cap 32768) is unchanged. A selected head fleet that rounds to
-zero in `u16` is still left out of the row and named in it, as above: with the head at 5/100, under about
-1/14,563 of the head with the CTF channel weighted, or 1/16,181 with it empty; a CTF pool that rounds to zero
-refuses the row, as a pool does. In epoch 4 the providers' share funded the pool with 1,195.84 α, all of `μ`. At that
-scale the CTF pools get about 119.58 α an epoch and the pool about 1,076.26 α. Once fleets are weighted, the
-pool gets about 478.34 α and the head about 597.92 α.
+On SN25, where fleets are weighted in December 2026, the row (pool, CTF, head, the two recipients) is [4/100,
+1/100, 5/100, 9/20, 9/20], about u16 [5825, 1456, 7282, 65535, 65535]. Without a weighted fleet the row (pool, CTF,
+the two recipients) is [9/100, 1/100, 9/20, 9/20], about [13107, 1456, 65535, 65535]. The pool, CTF and head
+entries stay far under the 32768 cap, the recipients stay at 9/20 each as before, and the treasury policy (μ =
+1/10, cap 32768) is unchanged. A selected head fleet that rounds to zero in `u16` is still left out of the row and
+named in it, as above: with the head at 5/100, under about 1/14,563 of the head with the CTF channel weighted, or
+1/16,181 with it empty; a CTF pool that rounds to zero refuses the row, as a pool does. In epoch 4 the providers'
+share funded the pool with 1,195.84 α, all of `μ`. At that scale the CTF pools get about 119.58 α an epoch, the
+pool about 478.34 α and the head about 597.92 α. Without a weighted fleet, the pool gets about 1,076.26 α.
 
 The three shares are fixed by the signed amendment entry v2 (§8.7.5), not by a successor policy, whose new hash
 would leave every payout consent outside the new epochs' domain. Changing them takes a later signed entry. The
 nominal head share rises from θ = 3/10 (policy v1) to 5/10, and the nominal pool share falls from 7/10 to 4/10.
-That changes nothing until a fleet is weighted, and it makes the hard constraint below easier to meet. Each
+While a fleet is weighted, these are the shares that pool and head get; without one, the head's share goes to
+the pool. The change makes the hard constraint below easier to meet. Each
 validator chooses whether to support CTF, and Yuma makes that a stake‑majority choice (§8.7.4).
 
 Every share goes to **real recipients** (top miners; vault-owned pool UIDs; on SN25, `ur‑reserve`'s
