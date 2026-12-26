@@ -518,8 +518,8 @@ For operator 1 on SN25 it is epoch 9. The component has these keys:
 - `bytes` is `Z`, the epoch's extender pool bytes, before the cap below. A
   contract's bytes are split evenly over the hops that carried it. `Z` sums the
   shares that no provider earns: those of the operator's own platform endpoints,
-  and those of hops on the network of the device that opened the contract. Only
-  contracts paid from a data balance count, and none of the operator's declared
+  and those of hops on the network that pays for the contract. Only contracts
+  paid from a data balance count, and none of the operator's declared
   measurement or test traffic.
 - `census` lists chunks of 98-byte rows, one row for each extender the operator
   knew in the epoch, eligible or not, sorted by `client_id`, then
@@ -539,7 +539,7 @@ For operator 1 on SN25 it is epoch 9. The component has these keys:
   | active `0x01` | at the epoch's end, the extender's record is active and not revoked, and at least one of its addresses is active |
   | gated `0x02` | the extender is on a network of the operator's own permanent fleet |
   | canary `0x04` | it is one of the operator's test extenders |
-  | declared own `0x08` | it is on another network that the operator declares it controls |
+  | declared own `0x08` | it is on another network that the operator controls: one that it declares, or one with a test extender of its own |
   | revoked `0x10` | its record was revoked by the epoch's end |
   | duplicate `0x20` | it shares its provider's `client_id`, an active IPv4 address or an active IPv6 /64 with other active extenders, directly or through others, and is not the first of them by `client_id`, then `extender_id` |
   | head-bound `0x40` | its provider's `client_id` has an active fleet binding at the epoch's start or end boundary |
