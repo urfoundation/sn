@@ -1104,7 +1104,9 @@ each address is the one to call:
   The list names operators by domain and not by number. To find the address of operator `n`, ask every listed `api_url`
   for the header, by the `ledgerHash` that the chain holds for `n`'s pool. Any address that serves bytes with this hash
   will do, whatever its domain. If it lacks another object, ask the others too: each object is checked against its own
-  hash. An object that none of them serves is missing.
+  hash. Status 404 means that an address does not have the object now. Any other answer without the right bytes, or no
+  answer, means only that it cannot serve the object now. Neither is final: an object that none of them serves is
+  missing (§4.3) until one of them does.
 
   The list is signed in two comment lines at its end (`docs/OPERATOR-DISCOVERY.md`, section 2). A checker of the
   objects does not depend on that: each object is checked against its hash, so a wrong address can only leave one
