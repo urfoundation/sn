@@ -472,30 +472,123 @@ operator's blob store, served publicly and retained by the validator. The
 objects are:
 
 - **Header** (JSON, at most 256 KiB). `ledgerHash = sha256(header bytes)` is
-  committed on chain:
+  committed on chain, whichever schema the header names:
 
   ```
-  {"schema":"urnetwork-payout-ledger-v2","no_id":N,"epoch":E,
-   "epochs":[{"epoch":K,"providers":["sha256:…",…] | null},…],
+  {"schema":"urnetwork-payout-ledger-v3","no_id":N,"epoch":E,
+   "epochs":[{"epoch":K,"providers":["sha256:…",…] | null,
+              "recovery":[{"epoch":S,"amount":A,"providers":["sha256:…",…] | null},…],
+              "extenders":{"bytes":Z,"census":["sha256:…",…],"relay":["sha256:…",…],"rows":["sha256:…",…]}},…],
    "accounts":["sha256:…",…]}
   ```
 
-- **Provider chunks**: 57-byte rows (§6.2), globally sorted by `client_id`,
-  131,072 rows per chunk except the last. `providers: []` means no rows.
+  An entry of `epochs` has `recovery` and `extenders` only when the epoch has
+  such a component (below).
+- **Provider chunks**: 57-byte rows (§6.2), globally sorted by `client_id`.
+  `providers: []` means no rows.
+- **Census, relay and share-row chunks** of an extender component (below).
 - **Account chunks**: 48-byte rows `coldkey(32) ‖ cumulative(16)` in account
-  order, 131,072 rows per chunk except the last.
+  order.
+
+Every chunk of a list has 131,072 rows except the last, which has 1 to
+131,072. An empty list has no chunks and is written `[]`. All integers in rows
+are unsigned big-endian.
+
+**Schema.** A header names `urnetwork-payout-ledger-v3` exactly when at least
+one entry of its `epochs` has an `extenders` component. Every other header
+names `urnetwork-payout-ledger-v2`. Nothing else differs between the two: the
+other keys, the canonical form, the accounts, the sum tree and the hash rule
+are the same.
+
+**Recovery components.** `recovery` lists funding of earlier epochs that
+reached the pool with epoch `K`'s funding (§16). Each component names its
+source epoch `S`, the amount `A > 0` in rao, and the provider rows of epoch `S`,
+or `null` when the operator declares those unrecoverable. The source epochs are
+below `K`, ascending and distinct, and the amounts sum to at most `f_K`. Either
+schema can have them.
+
+**Extender components.** `extenders` is in the entry of each covered epoch from
+the extender pool's first epoch on, unless that entry has `providers: null`,
+and in no other entry. The first epoch is the one in the signed settlement
+amendment for the extender pool, version 1 in `https://ur.xyz/amendments.yml`.
+For operator 1 on SN25 it is epoch 9. The component has these keys:
+
+- `bytes` is `Z`, the epoch's extender pool bytes, before the cap below.
+- `census` lists chunks of 98-byte rows, one row for each extender the operator
+  knew in the epoch, eligible or not, sorted by `client_id`, then
+  `extender_id`:
+
+  | Field | Bytes |
+  | --- | --- |
+  | `extender_id` | 16 |
+  | `client_id` of the extender's provider | 16 |
+  | `coldkey` (zero without a wallet; may be zero on a row that is not eligible) | 32 |
+  | `unit`, a label of the address block (zero when not active) | 32 |
+  | `unit_family` (0 none, 4 IPv4, 6 IPv6) | 1 |
+  | `flags` | 1 |
+
+  The flags are active `0x01`, gated `0x02`, canary `0x04`, declared own
+  `0x08`, revoked `0x10`, duplicate `0x20` and head-bound `0x40`. A row is
+  eligible when its flags are exactly `0x01` and its `coldkey` is not zero.
+- `relay` lists chunks of 24-byte rows `client_id(16) ‖ relay_bytes(8)`, sorted
+  by `client_id` and unique. Each has `relay_bytes > 0` and the `client_id` of
+  a census row.
+- `rows` lists the share rows: 57-byte rows like provider rows, with
+  `head_excluded = 0`, sorted by `client_id`. There is one for each eligible
+  extender with a share above zero.
+
+In the census, both ids are nonzero, no `extender_id` repeats, and no other flag
+bit is set. A row has a unit and a family of 4 or 6 exactly when it is active,
+and one unit has one family. No row is both active and revoked, and only an
+active row is a duplicate. Of one client's active rows, every one after the
+first is a duplicate. A client's rows that name a coldkey name the same one.
+
+The share rows follow from the rest of the entry. Let `W` be the `usage_bytes`
+summed over the epoch's eligible provider rows, `r` the relay bytes of an
+eligible extender's client (0 without a relay row), and `R` the sum of `r` over
+the eligible extenders.
+
+1. `Z' = min(Z, W)`, or 0 when no census row is eligible.
+2. `Z_r = floor(Z' / 2)` when `R > 0`, else 0. `Z_u = Z' − Z_r`.
+3. **By unit.** Sort the `M` units that hold an eligible extender ascending.
+   Unit `j`, from 0, gets `z_j = floor(Z_u / M)`, plus 1 when `j < Z_u mod M`.
+   Within it, sort its `m` eligible extenders by `client_id`. Extender `i`,
+   from 0, gets `floor(z_j / m)`, plus 1 when `i < z_j mod m`.
+4. **By relay bytes.** Each eligible extender gets `floor(Z_r·r / R)`. The bytes
+   left over go one each to the largest remainders `Z_r·r mod R`, ties going to
+   the lower `client_id`. With `R = 0` there is no such part.
+5. An extender's `usage_bytes` is the sum of its two parts, and its `coldkey` is
+   the one in its census row. The share rows sum to `Z'`.
+
+The census and the relay rows are attested by the operator, as the provider
+rows are (§6.2). WHITEPAPER.md §8.6 says which contracts count toward `Z` and
+what each flag stands for.
+
+**How the components allocate.** For each covered epoch `K` of the walk (§6.4):
+
+- Each recovery component whose rows have `ΣW > 0` allocates its amount `A` from
+  those rows (§6.3). The walk then goes on with `f_K` less these amounts in
+  place of `f_K`. The amount of any other component stays in `f_K`.
+- The share rows count as eligible rows beside the epoch's provider rows, so a
+  coldkey with both has one `W_c`.
+
+An extender component and the rows of a recovery component are fixed inputs,
+like the epoch's provider rows (§6.4).
 
 **Canonical form.** A header is canonical only if decoding it with unknown
 fields refused, then re-encoding it, reproduces the bytes exactly. The rules:
 
 - compact JSON with no whitespace and no trailing newline;
-- keys in the order shown, all present;
-- `null` only for `providers`;
-- integers as JSON numbers;
+- keys in the order shown, all present, except `recovery` and `extenders`. An
+  entry without such a component leaves the key out: it never has
+  `"recovery":[]`, and neither key is ever `null`;
+- `null` only for `providers`, of an entry or of a recovery component;
+- integers as JSON numbers, in decimal digits only, below 2^64;
 - chunk references as `sha256:` followed by 64 lowercase hex digits.
 
 Everything else a verifier needs it reads from chain: boundaries, block
-hashes, funding, the previous root and the pending root.
+hashes, funding, the previous root and the pending root. Only the extender
+pool's first epoch comes from the signed amendment.
 
 **Writing objects.** The operator writes every object with put-if-absent
 under its sha256 (`server/startifact/artifact.go:109-153`). Objects are not
@@ -574,7 +667,9 @@ root `F_k`, any of the pool's, named by its index `k`, at an index `i` below
 | --- | --- |
 | Header | at most 256 KiB, at most 96 covered epochs, about 3,500 chunk references |
 | Account chunks | 6 MiB each |
-| Provider chunks | about 7.1 MiB each |
+| Provider and share-row chunks | about 7.1 MiB each |
+| Census chunks | about 12.3 MiB each |
+| Relay chunks | 3 MiB each |
 | Accounts at 1M | 48 MB (about 46 MiB, 8 chunks) |
 | Provider rows at 1M, per covered epoch with rows | 57 MB (about 54 MiB, 8 chunks) |
 

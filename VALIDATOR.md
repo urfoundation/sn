@@ -1360,9 +1360,10 @@ header then fails.
 
 From `E_x`, the first epoch of the extender pool amendment (`WHITEPAPER.md` §8.6, epoch 9 on
 SN25), a covered epoch's root carries an extender component, and its header names the schema
-`urnetwork-payout-ledger-v3`: `Z`, the census chunks and the share-row chunks of the even split of
-`Z' = min(Z, W_k)` over the census's eligible extenders, which are allocated with the provider rows.
-A root that covers no such epoch keeps the v2 header byte for byte.
+`urnetwork-payout-ledger-v3`: `Z`, the census chunks, the relay-row chunks and the share-row chunks of
+the split of `Z' = min(Z, W_k)` over the census's eligible extenders, which are allocated with the
+provider rows (`VERSION2-FINAL.md` §6.5). A root that covers no such epoch keeps the v2 header byte
+for byte.
 
 **`E_x`** comes from the signed settlement amendment entry v1 in force for each operator, read from
 `https://ur.xyz/amendments.yml` by the settlement v2 audit:
