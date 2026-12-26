@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"strings"
@@ -79,6 +80,32 @@ func TestSealVerifyAndRoundTrip(t *testing.T) {
 	}
 	if err := stolen.Verify(signer); err == nil {
 		t.Fatal("a statement from another key verified")
+	}
+}
+
+// Every recovery code but the signed one is refused, those outside the allowed
+// range too. Run it with CGO_ENABLED=0 as well, as the services are built.
+func TestAStatementVerifiesOnlyWithItsRecoveryCode(t *testing.T) {
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	statement := sample()
+	if err := statement.Seal(key); err != nil {
+		t.Fatal(err)
+	}
+	signature, err := hex.DecodeString(strings.TrimPrefix(statement.Signature, "0x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := signature[crypto.RecoveryIDOffset]
+	for code := range 256 {
+		signature[crypto.RecoveryIDOffset] = byte(code)
+		changed := *statement
+		changed.Signature = "0x" + hex.EncodeToString(signature)
+		if err := changed.Verify(statement.Signer); (err == nil) != (byte(code) == signed) {
+			t.Errorf("recovery code %d: %v, the signed one is %d", code, err, signed)
+		}
 	}
 }
 

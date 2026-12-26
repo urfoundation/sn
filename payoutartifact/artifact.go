@@ -319,7 +319,8 @@ func VerifyWithContext(ctx context.Context, artifact *Artifact) error {
 		return errors.New("artifact content hash mismatch")
 	}
 	signature, err := hex.DecodeString(strings.TrimPrefix(artifact.Signature, "0x"))
-	if err != nil || len(signature) != crypto.SignatureLength {
+	// the recovery code is 0 to 3
+	if err != nil || len(signature) != crypto.SignatureLength || 3 < signature[crypto.RecoveryIDOffset] {
 		return errors.New("invalid artifact signature")
 	}
 	publicKey, err := crypto.SigToPub(hash[:], signature)
