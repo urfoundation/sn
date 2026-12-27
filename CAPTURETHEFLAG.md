@@ -138,9 +138,10 @@ No CTF‑specific measurement is needed:
   change. A validator set to `off` treats the CTF channel as empty (rule 3) and audits no CTF pool. The
   setting, like any configured amendment line (`amendment_fallback`, §2.4), is part of each decision's
   configuration, so replay reaches the same row.
-- **Yuma decides what is paid.** Each CTF UID's incentive is the κ‑stake‑weighted median of the validators'
-  weights for it. A CTF pool is paid only while validators holding more than half of the active stake
-  support it.
+- **Yuma decides what is paid.** Each CTF UID's incentive is the stake‑weighted mean of the validators' weights
+  for it, each clipped at their κ‑stake‑weighted median. A CTF pool is paid only while validators holding more
+  than half of the active stake support it, and it gets its full share only while the others support it too: a
+  validator that gives it nothing lowers the mean by its stake.
   - Validators that support CTF while consensus does not have their CTF weight clipped.
   - Validators that do not support it while consensus does are clipped where they overweight the pool or
     head.

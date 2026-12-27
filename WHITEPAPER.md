@@ -2532,9 +2532,10 @@ takes 2.45 α in its first epoch (`CAPTURETHEFLAG.md` §6).
 - **One decision.** Each validator decides whether to weight the CTF pools. The release has a setting
   (`ctf: support | off`), and its sample configuration sets `support`. A validator set to `off` treats the CTF
   channel as empty (§8.5, rule 3).
-- **Yuma decides what is paid.** Each CTF UID's incentive is the κ‑stake‑weighted median of the validators'
-  weights for it, so a CTF pool is paid only while validators holding more than half of the active stake
-  support it. Validators that support CTF while consensus does not have their CTF weight clipped, and those
+- **Yuma decides what is paid.** Each CTF UID's incentive is the stake‑weighted mean of the validators' weights
+  for it, each clipped at their κ‑stake‑weighted median. So a CTF pool is paid only while validators holding more
+  than half of the active stake support it, and it gets its full share only while the others support it too.
+  Validators that support CTF while consensus does not have their CTF weight clipped, and those
   that do not while consensus does are clipped where they overweight the pool or head. Either way the gap is
   about 1/100 of the row, so the vtrust cost is small. Partner
   validators need nothing for epoch 8: until a release of theirs supports CTF, Yuma clips their weights by
