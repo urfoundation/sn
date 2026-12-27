@@ -211,6 +211,7 @@ require (
 	github.com/urnetwork/sidecar v0.0.0 // indirect
 	github.com/urnetwork/sidecar/smtpproof v0.0.0 // indirect
 	github.com/urnetwork/userwireguard v0.0.0 // indirect
+	github.com/urnetwork/warp v0.0.0 // indirect
 	github.com/veraison/go-cose v1.3.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect

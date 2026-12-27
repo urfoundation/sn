@@ -94,6 +94,8 @@ func TestServerFixtureSuiteSatisfiesActualResourceCensus(t *testing.T) {
 		}
 		count++
 	}
+	// the sidecar's evaluator key pair and main's idempotency pepper each add
+	// one resource to the base census of 28
 	wantCount := 30
 	if strings.Contains(string(manifest), "\nvault=ipinfo.yml\n") {
 		wantCount = 32
