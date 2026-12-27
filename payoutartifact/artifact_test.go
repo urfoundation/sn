@@ -2,6 +2,7 @@ package payoutartifact
 
 import (
 	"bytes"
+	"encoding/hex"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,25 @@ func TestDecodeAcceptsOnlyCanonicalReconstructableArtifact(t *testing.T) {
 	}
 	if _, err := Decode(append(append([]byte(nil), value...), []byte(`{}`)...)); err == nil {
 		t.Fatal("trailing JSON value was accepted")
+	}
+}
+
+// Every recovery code but the signed one is refused, those outside the allowed
+// range too. Run it with CGO_ENABLED=0 as well, as the services are built.
+func TestAnArtifactVerifiesOnlyWithItsRecoveryCode(t *testing.T) {
+	artifact := testArtifact(t)
+	signature, err := hex.DecodeString(strings.TrimPrefix(artifact.Signature, "0x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := signature[crypto.RecoveryIDOffset]
+	for code := range 256 {
+		signature[crypto.RecoveryIDOffset] = byte(code)
+		changed := *artifact
+		changed.Signature = "0x" + hex.EncodeToString(signature)
+		if err := Verify(&changed); (err == nil) != (byte(code) == signed) {
+			t.Errorf("recovery code %d: %v, the signed one is %d", code, err, signed)
+		}
 	}
 }
 

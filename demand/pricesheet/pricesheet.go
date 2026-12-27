@@ -130,6 +130,10 @@ func (e *Entry) Verify(chainID uint64, netuid uint16, signer common.Address) err
 	if signature[crypto.RecoveryIDOffset] >= 27 {
 		signature[crypto.RecoveryIDOffset] -= 27
 	}
+	// the recovery code is 0 to 3
+	if code := signature[crypto.RecoveryIDOffset]; 3 < code {
+		return fmt.Errorf("pricesheet: entry for epoch %d has the recovery code %d", e.EffectiveEpoch, code)
+	}
 	public, err := crypto.SigToPub(textHash(message), signature)
 	if err != nil {
 		return fmt.Errorf("pricesheet: entry for epoch %d: %w", e.EffectiveEpoch, err)

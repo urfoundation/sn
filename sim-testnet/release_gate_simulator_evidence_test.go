@@ -23,8 +23,8 @@ const releaseGateSimulatorEvidenceAllRenderSelector = releaseGateSimulatorEviden
 const releaseGateSimulatorEvidenceOwnerSkip = " -skip '^(TestRuntimeEvidenceLaunchV2TemplateReachesGeneratedSetupAndRender|TestValidatorEvidenceCarryPublicOverrideRequiresCompleteClonedHeads|TestRuntimeEvidenceOwnedReservedStagingRerenderReplacesProvisionalConfig|TestRuntimeProvisionalStagingRenderBindsRetainedAuthority|TestRuntimeProvisionalStagingRejectsChangedSourceAndAuthority)$'"
 
 // The solidity phase's companion packages, ./protocol, ./stabi and
-// ./sim-testnet/gencontracts, declare tests of only these two families.
-const releaseGateCompanionEvidenceSelector = "^Test(ValidatorEvidence|ClientKeyHistory)"
+// ./sim-testnet/gencontracts, declare tests of only these families.
+const releaseGateCompanionEvidenceSelector = "^Test(ValidatorEvidence|ClientKeyHistory|ClientKeyObservation|ClientKeyRegistration)"
 
 // Follow direct same-package identifier calls through test helpers so a new
 // full-launch wrapper cannot rejoin ordinary work. Dynamic calls are outside this classifier.

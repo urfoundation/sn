@@ -108,6 +108,10 @@ func (self List) Verify(signature *Signature, chainID uint64, netuid uint16, sig
 	if raw[crypto.RecoveryIDOffset] >= 27 {
 		raw[crypto.RecoveryIDOffset] -= 27
 	}
+	// the recovery code is 0 to 3
+	if code := raw[crypto.RecoveryIDOffset]; 3 < code {
+		return fmt.Errorf("the operator list signature has the recovery code %d", code)
+	}
 	public, err := crypto.SigToPub(accounts.TextHash([]byte(self.Message(chainID, netuid, signature.Serial))), raw)
 	if err != nil {
 		return fmt.Errorf("the operator list signature does not recover: %w", err)
