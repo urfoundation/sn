@@ -95,7 +95,7 @@ func TestProductionRuntime602DoesNotHoldSteering(t *testing.T) {
 	}
 }
 
-// The unreviewed 603 is still refused and held.
+// The unreviewed 604 is still refused and held.
 func TestProductionRuntime602RetainsTheUnreviewedNeighbourRefusal(t *testing.T) {
 	fixture := newProductionSuccessor50xTestFixture(t, true, 502)
 	native, cfg := fixture.rpc.native, fixture.cfg
@@ -106,12 +106,12 @@ func TestProductionRuntime602RetainsTheUnreviewedNeighbourRefusal(t *testing.T) 
 		t.Fatal(err)
 	}
 	useProductionSuccessor602(t, fixture)
-	fixture.successorVersion["specVersion"] = 603
+	fixture.successorVersion["specVersion"] = 604
 	err := authenticatePinnedNativeRuntimeAtContext(t.Context(), native, cfg, mainnetRuntimeTestBlock(170))
 	if err == nil || !strings.Contains(err.Error(), "not a successor") {
-		t.Fatalf("603 was not refused: %v", err)
+		t.Fatalf("604 was not refused: %v", err)
 	}
 	if held := productionSteeringRuntimeHoldOf(observeReleaseError(err)); held == nil {
-		t.Fatalf("the 603 refusal is not held: %v", err)
+		t.Fatalf("the 604 refusal is not held: %v", err)
 	}
 }
