@@ -63,8 +63,11 @@ carries, as an unfilled slot does. Every rao is still allocated.
 
 ## What this changes in the payout
 
-From epoch 13, the providers' share of SN25 emission is split three ways, as the entry above states. The providers'
-share itself does not change: it is a tenth of the miners' allocation, as before.
+From epoch 13, the providers' share of SN25 emission is split three ways, as the entry above states. The split does
+not change the providers' share itself, which is 10% of the miners' allocation. A separate change is planned for the
+first half of January: UR's validator would then weight 15% for the providers, and the Network Capacity Reserve's
+part would fall from 90% to 85%. Each validator sets its own weights. Providers would be paid the full 15% only once
+the other validators weight it too; while some still weight 10%, it would be less.
 
 | Channel | Until epoch 12 ends | From epoch 13 |
 | --- | ---: | ---: |
@@ -72,21 +75,32 @@ share itself does not change: it is a tenth of the miners' allocation, as before
 | Capture the flag | none | 1/10 |
 | Top-level miners | 3/10 | 5/10 |
 
+As parts of SN25's miner emission, with all validators weighting them:
+
+| Channel | Until epoch 12 ends | From epoch 13, at 10% | At the planned 15% |
+| --- | ---: | ---: | ---: |
+| Provider pools | 7% | 4% | 6% |
+| Capture the flag | none | 1% | 1.5% |
+| Top-level miners | 3% | 5% | 7.5% |
+| Network Capacity Reserve | 90% | 90% | 85% |
+
 So from epoch 13 the provider pools' part becomes smaller, and the top-level miners' part larger. For the same share
 of the usage, a provider in the pool gets about 43% less alpha from epoch 13 than through epoch 12 (4/10 instead of
-7/10 of the providers' share), as long as the emission stays the same and top-level miners are weighted. While no
+7/10 of the providers' share). With a providers' share of 15%, it would be about 14% less (6% instead of 7% of the
+miner emission). Both hold as long as the emission stays the same and top-level miners are weighted. While no
 top-level miner is weighted, the provider pools also get the top-level miners' share: the whole providers' share
 through epoch 12, and 9/10 of it from epoch 13.
 
-At epoch 4's scale, the providers' share was 1,195.84 α. Capture the flag then gets about 119.58 α an epoch, and a
-slot is worth about 0.048 α; a country with no eligible miners adds about 0.48 α to its two pots each epoch. These
-are the pools' funding at epoch 4's scale, not a forecast. Rewards are paid in alpha, the token of SN25, whose value
-changes and can fall. What a miner receives depends on its uptime, on how many others are eligible in its country and
-on the network's emission, and miners pay their own costs, such as power and data.
+At epoch 4's scale, the providers' share was 1,195.84 α. With all validators weighting it, capture the flag then
+gets about 119.58 α an epoch, and a slot is worth about 0.048 α; a country with no eligible miners adds about 0.48 α
+to its two pots each epoch. For a whole epoch at 15%, that would be about 179.38 α, 0.072 α and 0.72 α. These are
+the pools' funding at epoch 4's scale, not a forecast. Rewards are paid in alpha, the token of SN25, whose value
+changes and can fall. What a miner receives depends on its uptime, on how many others are eligible in its country
+and on the network's emission, and miners pay their own costs, such as power and data.
 
 Validators do not measure or probe capture the flag miners. Each validator chooses whether to weight the capture the
-flag pool, and the pool is paid while validators holding more than half of the stake do. UR's validator weights it
-from epoch 13.
+flag pool, and the pool is paid while validators holding more than half of the stake do. It gets its full share only
+while the other validators weight it too. UR's validator weights it from epoch 13.
 
 ## Same wallet, same claims
 
@@ -118,7 +132,8 @@ every slot carries forward into its country's pot, and the first winners are dra
 payout wallet they already use.
 
 **Validators:** run the sn release v2026.12.22-1131888770 or later. It reads the version 3 entry and weights the
-capture the flag pool unless your configuration sets `ctf: off`.
+capture the flag pool unless your configuration sets `ctf: off`. For the planned 15%, you will need a newer release,
+which the mainnet timeline will name, and your own treasury approval signed for 15%.
 
 Every country's slots and pots are at [ur.xyz/ctf](https://ur.xyz/ctf), which counts down to the start. The milestones
 are on the [mainnet timeline](https://ur.xyz/mainnet#capture-the-flag-starts). The design is
