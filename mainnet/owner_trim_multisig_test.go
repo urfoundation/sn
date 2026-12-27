@@ -10,6 +10,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"go/scanner"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -405,8 +407,17 @@ func TestOwnerTrimMultisigRequestBindsNamedSignatoryAndOwner(t *testing.T) {
 // LAUNCH.md's hard rule keeps SN25 ownership with ur-owner. No tool in this
 // module builds a coldkey-swap call today; a tool that starts to must refuse a
 // source equal to SubnetOwner(25) and replace this tripwire with that refusal's
-// own test. Retained third-party and evidence sources are not tools.
+// own test. Retained third-party and evidence sources are not tools, and what a
+// source says about the call in a Go comment or in a docstring listed here
+// builds nothing. Any other mention fails until somebody has read it.
 func TestOwnerTrimMultisigNoToolBuildsColdkeySwap(t *testing.T) {
+	docstrings := map[string][]string{
+		"mainnet/guardian_associate.py": {
+			`"""announce_coldkey_swap's commitment: BlakeTwo256 of the destination."""`,
+			`"""announce_coldkey_swap_v2's commitment (swap_coldkey.rs coldkey_swap_v2_announcement_hash)."""`,
+			"\"\"\"The live reservation of `hotkey` as a coldkey swap's destination, if any (swap_coldkey.rs).\"\"\"",
+		},
+	}
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -437,6 +448,16 @@ func TestOwnerTrimMultisigNoToolBuildsColdkeySwap(t *testing.T) {
 			return err
 		}
 		scanned++
+		if extension == ".go" {
+			raw = goSourceWithoutComments(raw)
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		for _, docstring := range docstrings[filepath.ToSlash(relative)] {
+			raw = bytes.Replace(raw, []byte(docstring), nil, 1)
+		}
 		for _, marker := range markers {
 			if bytes.Contains(raw, []byte(marker)) {
 				t.Errorf("%s names %s; refuse a source equal to SubnetOwner(25) per the LAUNCH.md hard rule", path, marker)
@@ -446,6 +467,21 @@ func TestOwnerTrimMultisigNoToolBuildsColdkeySwap(t *testing.T) {
 	})
 	if err != nil || scanned < 100 {
 		t.Fatal("module tool sources were not scanned", scanned, err)
+	}
+}
+
+// The file's tokens, one per line. The scanner leaves the comments out.
+func goSourceWithoutComments(source []byte) []byte {
+	files := token.NewFileSet()
+	var tokens scanner.Scanner
+	tokens.Init(files.AddFile("", files.Base(), len(source)), source, nil, 0)
+	code := []byte{}
+	for {
+		_, kind, literal := tokens.Scan()
+		if kind == token.EOF {
+			return code
+		}
+		code = append(append(code, literal...), '\n')
 	}
 }
 
