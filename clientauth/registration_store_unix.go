@@ -247,6 +247,53 @@ func (self *registrationStore) write(name string, raw []byte) (returnErr error) 
 	return errors.Join(self.directory.Sync(), self.check())
 }
 
+// setAsideDirectory opens a private directory in this one, made when absent.
+func (self *registrationStore) setAsideDirectory(name string) (_ *os.File, returnErr error) {
+	if name == "" || filepath.Base(name) != name || name == "." || name == ".." {
+		return nil, errors.New("registration set-aside leaf is invalid")
+	}
+	if err := self.check(); err != nil {
+		return nil, err
+	}
+	if err := unix.Mkdirat(int(self.directory.Fd()), name, 0700); err != nil && !errors.Is(err, unix.EEXIST) {
+		return nil, err
+	}
+	fd, err := unix.Openat(int(self.directory.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	directory := os.NewFile(uintptr(fd), filepath.Join(self.path, name))
+	defer func() {
+		if returnErr != nil {
+			returnErr = errors.Join(returnErr, directory.Close())
+		}
+	}()
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return nil, err
+	}
+	if stat.Uid != uint32(os.Geteuid()) || stat.Mode&0077 != 0 {
+		return nil, errors.New("registration set-aside directory must be private")
+	}
+	return directory, errors.Join(self.directory.Sync(), self.check())
+}
+
+// moveLeaf renames one entry into a directory of setAsideDirectory under its
+// own name, durable in both before the caller proceeds. The caller has checked
+// that the name is free there.
+func (self *registrationStore) moveLeaf(name string, directory *os.File) error {
+	if name == "" || filepath.Base(name) != name || name == "." || name == ".." {
+		return errors.New("registration set-aside leaf is invalid")
+	}
+	if err := self.check(); err != nil {
+		return err
+	}
+	if err := unix.Renameat(int(self.directory.Fd()), name, int(directory.Fd()), name); err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), self.directory.Sync(), self.check())
+}
+
 // Releasing the lock and directory is part of the caller's completed result.
 func (self *registrationStore) close() error {
 	if self == nil {

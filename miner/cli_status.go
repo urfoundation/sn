@@ -193,6 +193,11 @@ func buildMinerStatusReport(now time.Time) (minerStatusReport, int) {
 		report.Problems = append(report.Problems, "not signed in")
 		report.Next = "provider setup"
 		code = minerExitNeedsSetup
+	case device.signedOut && !(report.Running && report.Connected):
+		report.State = "needs_setup"
+		report.Problems = append(report.Problems, "this device was signed out")
+		report.Next = "provider setup"
+		code = minerExitNeedsSetup
 	case !device.registered && !(report.Running && report.Connected):
 		report.State = "needs_setup"
 		report.Problems = append(report.Problems, "this device isn't registered yet")
@@ -261,6 +266,8 @@ func statusCmd(opts docopt.Opts, stdout io.Writer) int {
 		w.row(true, "Device", "registered, miner identity "+shortId(report.ClientId))
 	case report.Registered:
 		w.row(true, "Device", "registered")
+	case readMinerDevice().signedOut:
+		w.row(false, "Device", "signed out")
 	case readMinerDevice().hasKey:
 		w.row(false, "Device", "registration didn't finish")
 	case report.SignedIn:

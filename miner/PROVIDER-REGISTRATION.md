@@ -36,6 +36,22 @@ comes from the configured server and its network principal.
   creation also requires no retained provider history. This flag never clears
   an operation, first-send anchor, existing-client marker, rejection or
   key-identity mismatch.
+- A signed-out provider starts again after a new sign-in, as a new provider.
+  Every slot of its identity is blocked (below), and no start, flag or renewal
+  clears that. `provider login` with an auth code, or with a password typed in
+  a terminal, moves the blocked identity into `provider-signed-out-<utc time>` in the state
+  directory, prints where, and deletes nothing
+  (`clientauth.SetAsideSignedOutProvider`); the next start registers the device
+  as one that never registered. The new provider has a new key and client id:
+  its record starts again, and a device's own payout address and an onchain
+  binding stay with the old id. An operator with their own hotkey binds the new
+  one; for a spot claimed in the app the server chooses the devices. Nothing
+  moves while a slot still has its credential, a provider runs, a `.provider`
+  file is unknown, or the directory holds a measurement role. `auth-provide`, a
+  hotkey sign-in, a password on the command line and a password without a
+  terminal move nothing. Until then a start reports `signed_out`, and `provider
+  start` in a terminal stops and names the sign-in. A capture launch keeps needing its original
+  identity and never registers by itself.
 - An ordinary restart with retained key/marker and operation or credential
   needs no creation flag. A persisted request can resume without the flag even
   if it has not received its first reply.
@@ -97,7 +113,8 @@ bootstrap/rejection reads and refresh/logout credential writes use the same
 physical custody. Renaming or replacing the state directory stops new work
 before it can select replacement files. A completed response cannot write into
 a substituted directory. Provider revocation retains a sticky `blocked` marker;
-fresh network login does not erase this recovery requirement.
+a fresh network login never erases it, and only sets the whole blocked identity
+aside when a person made it (Operator decisions).
 Device setup receives the retained seed and must return the same seed. Its
 best-effort certificate/extender writes cannot overwrite the critical client
 key. File ownership, private modes, no-follow opens, link refusal and directory
