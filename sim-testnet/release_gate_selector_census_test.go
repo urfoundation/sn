@@ -561,10 +561,10 @@ func TestReleaseGateSelectorCensusRefusesThePreFixHeadBoundSelector(t *testing.T
 
 // The companion evidence selector that copied the simulator's families fails
 // the census on each of the eight that ./protocol, ./stabi and
-// ./sim-testnet/gencontracts never declared, while its two live families pass.
+// ./sim-testnet/gencontracts never declared, while its live families pass.
 func TestReleaseGateSelectorCensusRefusesThePreFixCompanionEvidenceSelector(t *testing.T) {
 	t.Parallel()
-	const fixed = "validator_evidence_tests='^Test(ValidatorEvidence|ClientKeyHistory)'"
+	const fixed = "validator_evidence_tests='^Test(ValidatorEvidence|ClientKeyHistory|ClientKeyObservation|ClientKeyRegistration)'"
 	const preFix = "validator_evidence_tests='^Test(ValidatorEvidence|RuntimeEvidenceV2|RuntimeEvidence|EvidenceRelay|EvmTxManager|ClientKeyHistory|RuntimeProvisional|ProvisionalRelay|RelayContinuation|EvidencePolicy)'"
 	raw, err := os.ReadFile("../scripts/test-release-1.0-producer-gate.sh")
 	if err != nil {
