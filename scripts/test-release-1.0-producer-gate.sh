@@ -170,7 +170,7 @@ release_phase_settlement() {
   cd "$sn_repo"
   # This near-complete validator census exceeds the implicit ten-minute budget.
   # Scope its aggregate allowance here; individual stress deadlines stay fixed.
-  producer_tests='^Test(Tunnel|Attempt|DiskAttempt|TrailPolicyDepth|StatsWrite|StatsSnapshotWrite|StatsMultiBatch|StatsSettlement|Deposited|ReleaseMeasurement|ReleaseStatsV2Runtime|ReleaseHeadV2|IntentStore|SteeringIntent|ExactPoolQuality|HeadEMA|ReleaseSteeringLoop|ReleaseSettlementRefresh|ReleaseEvidenceV2|ReleaseActivationV2|ReleaseBootstrapV2|ReleaseActivationHistoryV2|ReleaseInitialBoundaryV2|ReleaseStartupV2|ReleaseStartupVerified|ReleaseStartupOwnerV2|ValidatorEvidenceCensusV2|ChainEvidence|RunRelease|ValidatorEvidence|ValidatorUpload|ReleaseClientKeyHistory|ReleaseClientKeyAuthority|ReleaseRuntimeV2|ArtifactHttpObservation|NativeSourceHash|IntentV2|ReleaseNativeCaptureV2|ReleaseCaptureV2|ReleaseArchiveV2|ReleaseHistoryAdoptionV2|ReleaseNativeObservationV2|ProductionLoader|ConsentRecoveryManaged|EvidenceConsentRecovery|PreparedDepositAuditRecovery)'
+  producer_tests='^Test(Tunnel|Attempt|DiskAttempt|TrailPolicyDepth|StatsWrite|StatsSnapshotWrite|StatsMultiBatch|StatsSettlement|Deposited|ReleaseMeasurement|ReleaseStatsV2Runtime|ReleaseHeadV2|IntentStore|SteeringIntent|ExactPoolQuality|HeadEMA|ReleaseSteeringLoop|ReleaseSettlementRefresh|ReleaseEvidenceV2|ReleaseActivationV2|ReleaseBootstrapV2|ReleaseActivationHistoryV2|ReleaseInitialBoundaryV2|ReleaseStartupV2|ReleaseStartupVerified|ReleaseStartupOwnerV2|ValidatorEvidenceCensusV2|ChainEvidence|RunRelease|ValidatorEvidence|ValidatorUpload|ReleaseClientKeyHistory|ReleaseClientKeyAuthority|ReleaseClientKeyCapture|ReleaseStartupSign|ReleaseOperatorAPIIdentity|StartupHistoryPastRetention|ValidatorClassAwait|ValidatorAPITransport|ValidatorAPICredential|ReleaseRuntimeV2|ArtifactHttpObservation|NativeSourceHash|IntentV2|ReleaseNativeCaptureV2|ReleaseCaptureV2|ReleaseArchiveV2|ReleaseHistoryAdoptionV2|ReleaseNativeObservationV2|ProductionLoader|ConsentRecoveryManaged|EvidenceConsentRecovery|PreparedDepositAuditRecovery)'
   go test ./validator -run "$producer_tests" -count=1 -parallel=4 -timeout 90m
   go test -race ./validator -run "$producer_tests" -count=1 -parallel=4 -timeout 90m
 }
@@ -374,7 +374,7 @@ release_phase_solidity() {
 
   # The companion's Go wire/signature and generated ABI controls are distinct
   # from the real Solidity behavior. Simulator owners are admitted below.
-  validator_evidence_tests='^Test(ValidatorEvidence|ClientKeyHistory)'
+  validator_evidence_tests='^Test(ValidatorEvidence|ClientKeyHistory|ClientKeyObservation|ClientKeyRegistration)'
   go test ./protocol ./stabi ./sim-testnet/gencontracts -run "$validator_evidence_tests" -count=1
   go test -race ./protocol ./stabi ./sim-testnet/gencontracts -run "$validator_evidence_tests" -count=1
 }
@@ -530,7 +530,7 @@ release_phase_server_db() {
   test_env_validate_suite_resource_manifest "$TEST_ENV_SUITE_RESOURCE_MANIFEST" "$WARP_VAULT_HOME" "$WARP_CONFIG_HOME"
   # Real JWT/body ownership, signed key history and reserved Redis quotas use
   # this gate's private services; neither a compile nor Forge exercises them.
-  evidence_source_tests='^Test(StAttempt|StReserved|StClientKeyHistory|StClientKeyPublication|StClientKeyRegistrationCohort|StClientKeyRegistrationReadiness|SnAttempt|SnReserved|SnClientKey|MigrationCatalog|PublishedMigration|MainVersion650MigratesThroughClientKeyAppend|TransferContractOpenPlanRepairMigrationOrder|ApplyDbMigrations|ContractResultErrorSeparatesReliabilityFromAccountFailures|RedisCanceled|RedisHealthyPublication|RedisConfirmedPublication|StClientKeyRegistrationRotatesFromHeadWithoutRegistration$|StClientKeyRegistrationStoresNoRegistrationCopy$)'
+  evidence_source_tests='^Test(StAttempt|StReserved|StClientKeyHistory|StClientKeyPublication|StClientKeyRegistrationCohort|StClientKeyRegistrationReadiness|GetClientKeyHistory|SnAttempt|SnReserved|SnClientKey|MigrationCatalog|PublishedMigration|MainVersion650MigratesThroughClientKeyAppend|TransferContractOpenPlanRepairMigrationOrder|ApplyDbMigrations|ContractResultErrorSeparatesReliabilityFromAccountFailures|RedisCanceled|RedisHealthyPublication|RedisConfirmedPublication|StClientKeyRegistrationRotatesFromHeadWithoutRegistration$|StClientKeyRegistrationStoresNoRegistrationCopy$)'
   go test ./api -run "$evidence_source_tests" -count=1
   go test -race ./api -run "$evidence_source_tests" -count=1
   go test ./api/handlers -run "$evidence_source_tests" -count=1
