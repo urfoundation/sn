@@ -968,11 +968,11 @@ without a permanent population, and of countries with no realistic presence, gro
 visible on the grid. They cost only the carry cycle's gas, and every rao of them stays in the CTF pool's
 accounts. A later signed entry could cap pots or release such pots to the countries that have winners.
 
-**Privacy.** The census publishes a country and a unit label for every candidate's client id. Award rows
-add the winners' coldkeys. No address is ever published. Each census labels its units, in both roles, with a
-key the operator draws at random for that census and never stores: one unit has one label within the census,
-so the draw and its awards, which carry the census's labels, are unchanged, but a label joins no other census
-and no verify evidence (owner decision, 2026‑12‑12: "Fresh key per build").
+**Privacy.** The census publishes a country and a unit label for every candidate's client id. Award rows add the
+winners' coldkeys. No address is ever published. Each census labels its units, in both roles, with a key the
+operator draws at random for that census and never stores: one unit has one label within the census, so the draw
+and its awards, which carry the census's labels, are unchanged, but a label joins no other census and no verify
+evidence (owner decision, 2026‑12‑12).
 
 - An extender's client id can now be tied to a country. That gives no route to its address, which the
   directory design keeps rationed (§8.6.4).
@@ -1700,61 +1700,56 @@ coordinator's pause guardian, and it holds nothing else.
 
 *2026‑11‑12, after the owner reviewed the build:*
 
-18. **The carry fix.** "Merge the carry fix, go ahead." The carry keeps a residual of its own on vault2's
-    escrow hotkey, pins the pool hotkey as its auto‑stake destination and opts out of third‑party
-    staking‑hotkey growth, and the guardian makes its coldkey a hotkey account before its creation (§4.6,
-    §12.2 row 24). It replaces the first carry, which anyone could block for good (§12.4).
-19. **The guardian, now.** "Urgent, on chain: go ahead." A guardian coldkey makes vault2's coldkey a hotkey
+18. **The carry fix is part of the build.** The carry keeps a residual of its own on vault2's escrow hotkey,
+    pins the pool hotkey as its auto‑stake destination and opts out of third‑party staking‑hotkey growth, and
+    the guardian makes its coldkey a hotkey account before its creation (§4.6, §12.2 row 24). It replaces the
+    first carry, which anyone could block for good (§12.4).
+19. **The guardian goes first.** Ahead of the other steps, a guardian coldkey makes vault2's coldkey a hotkey
     account, sent through the MEV shield (`MevShield.submit_encrypted`), and checks that it holds it (§4.6,
     §11.2 step 0).
-20. **The build's departures are accepted.** In the owner's words, "accept the updates": this document
-    describes the implementation as built, and each departure from the first draft stands, with its reason
-    in §12.2. They are a unit's country (row 9), the folded operation and its execution plan (row 17), no
-    draw for a census that is not canonical (row 19), fleet‑bound candidates left out before the draw
-    (row 20), the 8‑rao tolerance (row 21), a shortfall taken from the largest pot (row 22), the pause gate
-    on census commitments (row 23), and rows 25 to 34.
-21. **Country pages that differ only by name.** "Go ahead": a country page whose text differs from another's
-    only by the country's name is `noindex` until it has data of its own or a local note (§9.2). It replaces
-    the decision of 2026‑11‑11 to index all 249 from launch (`design/ctf/SEO.md` §2.1).
-22. **Old apps during a CTF pool fault.** "Accept recommendation": a client that does not send
-    `partial=true` gets the provider pool as before, without the CTF pool it cannot read, rather than an
-    error (§9.1, §10).
-23. **Counsel's review.** "Accepted, pass on this": the launch does not wait for counsel's review of the
-    questions `design/ctf/SEO.md` §3 raises.
-24. **The won‑slot line shows every unclaimed win.** It "should show for all unclaimed wins", not only the
-    latest draw's (§10).
-25. **One auth for every app.** "We want all the apps to have the same auth and functionality as much as
-    possible": `GET /sn/ctf/client` accepts a client token or a network token, and every app, ur.io
-    included, shows the won‑slot line (§9.1, §10).
-26. **External wallets.** "Claim the largest if not enough gas for both sounds correct": a wallet that cannot
-    pay for the batch claims the largest account alone (§10).
+20. **The build's departures are accepted.** This document describes the implementation as built, and each
+    departure from the first draft stands, with its reason in §12.2. They are a unit's country (row 9), the
+    folded operation and its execution plan (row 17), no draw for a census that is not canonical (row 19),
+    fleet‑bound candidates left out before the draw (row 20), the 8‑rao tolerance (row 21), a shortfall taken
+    from the largest pot (row 22), the pause gate on census commitments (row 23), and rows 25 to 34.
+21. **Country pages that differ only by name.** A country page whose text differs from another's only by the
+    country's name is `noindex` until it has data of its own or a local note (§9.2). It replaces the decision of
+    2026‑11‑11 to index all 249 from launch (`design/ctf/SEO.md` §2.1).
+22. **Old apps during a CTF pool fault.** A client that does not send `partial=true` gets the provider pool as
+    before, without the CTF pool it cannot read, rather than an error (§9.1, §10).
+23. **Counsel's review.** The launch does not wait for counsel's review of the questions `design/ctf/SEO.md` §3
+    raises.
+24. **The won‑slot line shows every unclaimed win,** not only the latest draw's (§10).
+25. **One auth for every app.** All apps sign in alike and offer the same functions as far as possible:
+    `GET /sn/ctf/client` accepts a client token or a network token, and every app, ur.io included, shows the
+    won‑slot line (§9.1, §10).
+26. **External wallets.** A wallet that cannot pay for the batch claims the largest account alone (§10).
 27. **The claim minimum everywhere.** "Below the claim minimum" shows on any pool account under the minimum,
     lone or not, in every app, as Android does (§10).
-28. **An auction.** "We should call it an auction": this document calls capture the flag an auction. Its
-    technical terms stay as they are: the census, the draw, the drand seed and the chance to win.
-29. **Every operator, on the page.** "Every network operator participates as part of the protocol", and
-    "ur.xyz should aggregate across all network operators as a default rule": the `/ctf` pages combine every
-    operator of the operator list, sum what adds up and show each operator's own odds (§9.2).
-30. **Start mining opens the miner guide.** "I prefer we actually link to the start mining docs", which "can
-    mention URnetwork as an easy alternative to mine from an app": the pages' Start mining links open
-    `/docs/miner`, and the guide names URnetwork's apps, with a link to ur.io (§9.2).
+28. **An auction.** This document calls capture the flag an auction. Its technical terms stay as they are: the
+    census, the draw, the drand seed and the chance to win.
+29. **Every operator, on the page.** Every network operator takes part under the protocol, and ur.xyz combines
+    all of them by default: the `/ctf` pages combine every operator of the operator list, sum what adds up and
+    show each operator's own odds (§9.2).
+30. **Start mining opens the miner guide.** The pages' Start mining links open `/docs/miner`, and the guide
+    names URnetwork's apps as an easy way to mine, with a link to ur.io (§9.2).
 
 *2026‑12‑09, a draw that does not rest on drand alone (`CAPTURETHEFLAG-DRAW-MIX.md`):*
 
-31. **A second random source.** "Build now, in parallel": the census commits the operator's draw secret, the
-    seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
-32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
+31. **A second random source,** built before the launch: the census commits the operator's draw secret, the seed
+    mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
+32. **The award cap is 5 α.** A winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
     The version 3 line states `award cap 5 alpha`.
     - *Clarified 2026‑12‑25:* the cap holds for each win. A client that wins as provider and as
       extender in one epoch has two awards, each of at most 5 α, so up to 10 α together.
-33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
-    joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).
+33. **A block hash later.** Not for the launch: a later block hash of a proof‑of‑work chain joins the draw, by a
+    new version of the entry, before a second network operator is admitted (§12.3).
 34. **Version 2 is not signed.** The signing tool refuses version 2 lines, so capture the flag starts under
     version 3. Readers still read version 2.
-35. **The draw secret's key.** "New vault key": st.yml's `ctf.draw_secret_key`, held in the vault only, from
+35. **The draw secret's key.** A key of its own, st.yml's `ctf.draw_secret_key`, held in the vault only, from
     which the server derives each epoch's secret.
-36. **The notice.** "At CTF launch": the launch notice and the `/ctf` pages describe the mixed draw and the
-    cap when capture the flag starts.
+36. **The notice.** The launch notice and the `/ctf` pages describe the mixed draw and the cap when capture the
+    flag starts.
 
 ### 12.2 Resolved in this design
 
@@ -1765,7 +1760,7 @@ them on 2026‑11‑12 (§12.1, item 20).
 |---|---|---|---|
 | 1 | How is CTF divided across NOs? | By each validator's own pool weights `ŵ_n` | It needs no CTF measurement, and it follows demand and quality like the pool. |
 | 2 | Where does an empty CTF channel's share go? | To pool and head 4 : 5, each ceding to the other when empty | That is today's behaviour whenever CTF is absent. |
-| 3 | How does a validator choose? | A `ctf` setting, `support` in the sample config | The user's "support it or not". Yuma makes it a stake‑majority choice. |
+| 3 | How does a validator choose? | A `ctf` setting, `support` in the sample config | Each validator supports it or not. Yuma makes it a stake‑majority choice. |
 | 4 | How are the split and `E_c` fixed? | A signed amendment entry v2, not a successor policy | A new policy hash would leave every payout consent outside the new epochs' domain. |
 | 5 | Which on‑chain identity? | The vault2 pool `2^32 + n`, through an `STSettlement2` upgrade | One UID, no fake operator, and the consents' NO domain stays the same. |
 | 6 | What sets the uniform amount? | Fresh funding ÷ 2,490, with the remainder by slot order | Returned carry pays only what it is owed. |
