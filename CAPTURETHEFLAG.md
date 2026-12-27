@@ -1745,7 +1745,7 @@ coordinator's pause guardian, and it holds nothing else.
     seed mixes it with drand's round, and the root reveals it (§4.3, §4.4), from a version 3 entry (§2.4).
 32. **The award cap.** "5 α": a winner takes at most 5 α from one draw, and the rest stays in its pot (§4.5).
     The version 3 line states `award cap 5 alpha`.
-    - *Clarified 2026‑12‑25, "Yes, 5 per win":* the cap holds for each win. A client that wins as provider and as
+    - *Clarified 2026‑12‑25:* the cap holds for each win. A client that wins as provider and as
       extender in one epoch has two awards, each of at most 5 α, so up to 10 α together.
 33. **A block hash later.** "Not now; before a second operator": a later block hash of a proof‑of‑work chain
     joins the draw, by a new version of the entry, before a second network operator is admitted (§12.3).
