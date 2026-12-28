@@ -21,12 +21,6 @@ var releaseExcludedModules = []string{
 	"connect/vlessinterop",
 	"sdk/cgo/build",
 	"sdk/packaging",
-	"server/connect/sim-latency/baseline",
-	"server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction",
-	"server/tools/competition-census-memory-projector",
-	"server/tools/competition-qa-capacity-guard",
-	"server/tools/competition-qualification-index",
-	"server/tools/competition-worker-image-archive",
 }
 
 // An excluded module that the workspace holds: its directory and the module

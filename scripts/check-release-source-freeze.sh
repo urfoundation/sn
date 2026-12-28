@@ -60,11 +60,6 @@ live_modules=(
 # - connect/vlessinterop tests the VLESS client against Xray-core.
 # - sdk/cgo/build holds native build output and no package.
 # - sdk/packaging builds and publishes the language packages around sdk/cgo.
-# - server/connect/sim-latency/baseline is a separate dataset. Its module
-#   boundary keeps preserved analysis inputs out of executable server packages.
-#   Its prelaunch-cold-r9-2026-10-25/principal-reproduction module is part of
-#   that dataset.
-# - server/tools/competition-* are standalone competition tools.
 # The mainnet release builder refuses any module graph or binary that contains
 # one of them (scripts/mainnet-release-build/excluded.go).
 non_release_modules=(
@@ -72,12 +67,6 @@ non_release_modules=(
   connect/vlessinterop
   sdk/cgo/build
   sdk/packaging
-  server/connect/sim-latency/baseline
-  server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction
-  server/tools/competition-census-memory-projector
-  server/tools/competition-qa-capacity-guard
-  server/tools/competition-qualification-index
-  server/tools/competition-worker-image-archive
 )
 
 # Release builds compile the gVisor fork through the gvisor.dev/gvisor

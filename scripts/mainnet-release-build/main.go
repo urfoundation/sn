@@ -70,8 +70,8 @@ type buildRole struct {
 // All currently selected source commands survive composition, including monitors
 // and maintenance commands omitted by the historical seven-binary inventory.
 // The sim-latency competition ended on 2026-12-21: its worker image and its
-// competitiondbinit and competitionpatch commands left the release set. The
-// server keeps their source, and the api still serves the published results.
+// competitiondbinit and competitionpatch commands left the release set, and
+// their source left the server. The api still serves the published results.
 func releaseRoles() []buildRole {
 	roles := []buildRole{
 		{Id: "sn-mainnet", Repository: "sn", Package: "./mainnet", Capabilities: []string{"mainnet-control", "root-service", "root-monitor", "operator-monitor", "owner-signing", "bootstrap-chain", "bootstrap-contracts", "activate-validators", "repair-validator"}},

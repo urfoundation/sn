@@ -1429,24 +1429,18 @@ func TestLocalReleaseGateRechecksCompleteWorkspaceAtEnd(t *testing.T) {
 	if !strings.Contains(script, `git -C "$workspace/$repo" diff --check`) || !strings.Contains(script, `git -C "$workspace/$repo" diff --cached --check`) {
 		t.Fatal("local release gate does not check both unstaged and staged patches")
 	}
-	if !strings.Contains(script, `go list ./... | grep -Ev '^github[.]com/urnetwork/server/connect/sim-latency(/|$)'`) ||
+	if !strings.Contains(script, `server_package_list="$(go list ./...)"`) ||
 		!strings.Contains(script, `go test "${server_packages[@]}" -run '^$'`) {
 		t.Fatal("local release gate does not compile the executable server packages in SN scope")
-	}
-	for _, unrelated := range []string{`/baseline/verify.sh`, `go test ./connect/sim-latency`, `go test -race ./connect/sim-latency`} {
-		if strings.Contains(script, unrelated) {
-			t.Fatalf("SN release gate includes unrelated calibration qualification: %s", unrelated)
-		}
 	}
 	if err := verifyReleaseGateSubtensorInfrastructureScope(script); err != nil {
 		t.Fatal(err)
 	}
-	// A mapfile process substitution masks go-list/grep failure even under
+	// A mapfile process substitution masks go-list failure even under
 	// `set -euo pipefail`, potentially turning a broken package census into an
 	// empty successful compile gate. Materialize and validate the pipeline
 	// result before splitting it into the argv array.
 	if strings.Contains(script, `mapfile -t server_packages < <(go list`) ||
-		!strings.Contains(script, `server_package_list="$(go list ./... | grep -Ev '^github[.]com/urnetwork/server/connect/sim-latency(/|$)')"`) ||
 		!strings.Contains(script, `[[ -n "$server_package_list" ]]`) ||
 		!strings.Contains(script, `mapfile -t server_packages <<<"$server_package_list"`) {
 		t.Fatal("local release gate can mask a failed or empty executable server package census")
@@ -1741,10 +1735,7 @@ var releaseSourceFreezeLiveModules = []string{
 
 var releaseSourceFreezeNonReleaseModules = []string{
 	"connect/tools/flightgate-devices", "connect/vlessinterop", "sdk/cgo/build",
-	"sdk/packaging", "server/connect/sim-latency/baseline",
-	"server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction",
-	"server/tools/competition-census-memory-projector", "server/tools/competition-qa-capacity-guard",
-	"server/tools/competition-qualification-index", "server/tools/competition-worker-image-archive",
+	"sdk/packaging",
 }
 
 // The gVisor fork reaches release binaries through local replacements: its
@@ -1809,19 +1800,6 @@ func releaseSourceFreezeFixture(t *testing.T) string {
 			}
 			moduleName := "example.invalid/" + strings.ReplaceAll(module, "/", "-")
 			if err := os.WriteFile(filepath.Join(moduleRoot, "go.mod"), []byte("module "+moduleName+"\n\ngo 1.24\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if repo == "server" {
-			archiveRoot := filepath.Join(root, "connect", "sim-latency", "baseline")
-			readme := "Preserved measurement inputs are Go test source files.\nThe module file is covered by the manifest.\n"
-			if err := os.WriteFile(filepath.Join(archiveRoot, "README.md"), []byte(readme), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(archiveRoot, "MANIFEST.sha256"), []byte("fixture\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(archiveRoot, "verify.sh"), []byte("#!/usr/bin/env bash\nset -euo pipefail\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -2105,7 +2083,7 @@ func TestReleaseGatesFenceEverySiblingThatSNReplaces(t *testing.T) {
 func TestReleaseSourceFreezeRejectsDirtyVerifierBeforeExecution(t *testing.T) {
 	workspace := releaseSourceFreezeFixture(t)
 	marker := filepath.Join(workspace, "verifier-executed")
-	verifier := filepath.Join(workspace, "server", "connect", "sim-latency", "baseline", "verify.sh")
+	verifier := filepath.Join(workspace, "server", "verify.sh")
 	body := "#!/usr/bin/env bash\nset -euo pipefail\ntouch \"" + marker + "\"\n"
 	if err := os.WriteFile(verifier, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
@@ -2310,26 +2288,6 @@ func TestReleaseSourceFreezeRejectsUnclassifiedGoModule(t *testing.T) {
 	output, err := exec.Command("../scripts/check-release-source-freeze.sh", workspace).CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "module inventory differs") || !strings.Contains(string(output), "server/new-module") {
 		t.Fatalf("unclassified Go module was accepted: %v\n%s", err, output)
-	}
-}
-
-// A separately classified dataset stays outside the live tidy census and is
-// not independently qualified by the SN release gate.
-func TestReleaseSourceFreezeExcludesNonReleaseDatasetQualification(t *testing.T) {
-	scriptBytes, err := os.ReadFile("../scripts/check-release-source-freeze.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(scriptBytes)
-	const dataset = "server/connect/sim-latency/baseline"
-	if !slices.Contains(releaseSourceFreezeModuleArray(t, script, "non_release_modules"), dataset) ||
-		slices.Contains(releaseSourceFreezeModuleArray(t, script, "live_modules"), dataset) ||
-		!strings.Contains(script, `"${live_modules[@]}" "${non_release_modules[@]}"`) ||
-		!strings.Contains(script, "GOWORK=off go mod tidy -diff") {
-		t.Fatal("source freeze does not classify the excluded dataset separately from every live tidy module")
-	}
-	if strings.Contains(script, "/verify.sh") || strings.Contains(script, "MANIFEST.sha256") {
-		t.Fatal("source freeze executes qualification for an excluded dataset")
 	}
 }
 

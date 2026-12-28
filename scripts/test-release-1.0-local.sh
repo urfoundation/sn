@@ -652,9 +652,8 @@ release_phase_server_unit() {
   go test ./router -run 'TestTrie' -count=1
   go test ./model -run '^Test(VerifyEgressExactIndexAndPrefixScoreAreIndependent|StTransactionAdvisoryLockKeyUsesEthereumNonceScope|StHeadBoundCkeysFromEvents(WindowOverlap|UnbindDodge)|ParseHeadEventCkey)$' -count=1
   go test ./taskworker/work -run '^TestStSettlementTasksRejectStaleCoordinatorPayloads$' -count=1
-  # The separate calibration harness and its archived inputs are outside SN
-  # finalization. Keep a nonempty executable server package census.
-  server_package_list="$(go list ./... | grep -Ev '^github[.]com/urnetwork/server/connect/sim-latency(/|$)')"
+  # Keep a nonempty executable server package census.
+  server_package_list="$(go list ./...)"
   [[ -n "$server_package_list" ]]
   mapfile -t server_packages <<<"$server_package_list"
   go test "${server_packages[@]}" -run '^$'
