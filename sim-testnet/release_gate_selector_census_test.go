@@ -586,9 +586,9 @@ func TestReleaseGateSelectorCensusRefusesThePreFixCompanionEvidenceSelector(t *t
 }
 
 // A renamed regression fails the census through its own alternative, nested,
-// held by a variable or passed to a test binary: one of the two names of the
-// local gate's HF-1 group, a family of a producer gate variable, and the
-// exports builder's native-fee export.
+// held by a variable or alone: one of the two names of the local gate's HF-1
+// group, a family of a producer gate variable, and the exports builder's
+// server export.
 func TestReleaseGateSelectorCensusRefusesARenamedAlternative(t *testing.T) {
 	t.Parallel()
 	local := readReleaseGateLocalScript(t)
@@ -618,7 +618,7 @@ func TestReleaseGateSelectorCensusRefusesARenamedAlternative(t *testing.T) {
 	for _, change := range []struct{ script, old, new, stale string }{
 		{script: local, old: "StHeadBoundCkeysFromEvents(WindowOverlap|UnbindDodge)", new: "StHeadBoundCkeysFromEvents(WindowOverlap|UnbindDodgeRenamed)", stale: "^TestStHeadBoundCkeysFromEventsUnbindDodgeRenamed$ selects no test of ../../server/model"},
 		{script: string(producer), old: producerAssignment, new: renamedProducerAssignment, stale: "^TestProductionLoaderRenamed selects no test of ../validator"},
-		{script: string(builder), old: "'^TestNativeFeeOutcomeExportSettlementFixtures$'", new: "'^TestNativeFeeOutcomeExportSettlementFixturesRenamed$'", stale: "^TestNativeFeeOutcomeExportSettlementFixturesRenamed$ selects no test of ../mainnet"},
+		{script: string(builder), old: "'^TestExportEconomicConservationFeeInputs$'", new: "'^TestExportEconomicConservationFeeInputsRenamed$'", stale: "^TestExportEconomicConservationFeeInputsRenamed$ selects no test of ../../server/strecovery"},
 	} {
 		if strings.Count(change.script, change.old) != 1 {
 			t.Fatalf("the mutation names no unique text: %q", change.old)

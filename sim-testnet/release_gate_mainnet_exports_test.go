@@ -1,9 +1,8 @@
 package main
 
 // The qualification exports: sn-mainnet-exports builds every export that
-// ./mainnet's tests and the server's public native-fee tests consume, offline,
-// from the working checkouts, into the gate's private storage, and every
-// ./mainnet shard and server-db's native-fee owner waits for it and runs with
+// ./mainnet's tests consume, offline, from the working checkouts, into the
+// gate's private storage, and every ./mainnet shard waits for it and runs with
 // its variables, or fails without them.
 
 import (
@@ -59,23 +58,8 @@ var releaseGateMainnetGoExporters = []struct {
 	{checkout: "server", directory: "strecovery", command: `URNETWORK_ECONOMIC_FEE_EXPORT_DIR="$output/economic-fee" go test ./strecovery -run '^TestExportEconomicConservationFeeInputs$' -count=1`, test: "TestExportEconomicConservationFeeInputs", variables: []string{"URNETWORK_ECONOMIC_FEE_EXPORT_DIR"}},
 }
 
-// The builder's native-fee export: the mainnet.test image it builds where the
-// image stays, the image's run that exports the server's settlement fixtures,
-// the test, and the variable it reads.
-var releaseGateMainnetNativeFeeExporter = struct {
-	assignment, build, run, test, variable string
-}{
-	assignment: `verifier="$output/native-fee-verifier/mainnet.test"`,
-	build:      `go test -c -o "$verifier" ./mainnet`,
-	run:        `URNETWORK_NATIVE_FEE_EXPORT_DIRECTORY="$output/native-fee" "$verifier" -test.run '^TestNativeFeeOutcomeExportSettlementFixtures$' -test.timeout 10m`,
-	test:       "TestNativeFeeOutcomeExportSettlementFixtures",
-	variable:   "URNETWORK_NATIVE_FEE_EXPORT_DIRECTORY",
-}
-
-// The sources whose URNETWORK_ names are the exports' variables: ./mainnet's,
-// and the server's public native-fee tests, which server-db runs with the
-// exports' environment.
-var releaseGateMainnetExportConsumers = []string{"../mainnet/*.go", "../../server/controller/st_native_fee_settlement_public_test.go", "../../server/model/st_native_fee_settlement_public_test.go"}
+// The sources whose URNETWORK_ names are the exports' variables.
+const releaseGateMainnetExportConsumers = "../mainnet/*.go"
 
 // The builder's Cargo commands, each in tools/runtime-metadata-probe.
 const releaseGateMainnetCargoBuild = "build --offline --locked --bin runtime-historical-capture --bin runtime-historical-proof"
@@ -107,13 +91,9 @@ func releaseGateMainnetExportsRequiredKiB(t *testing.T) int {
 
 // The exports' variables, read once for every test that needs them.
 var releaseGateMainnetExportCensus = sync.OnceValues(func() ([]string, error) {
-	var paths []string
-	for _, pattern := range releaseGateMainnetExportConsumers {
-		matches, err := filepath.Glob(pattern)
-		if err != nil || len(matches) == 0 {
-			return nil, fmt.Errorf("export consumer census %s: %d files, %v", pattern, len(matches), err)
-		}
-		paths = append(paths, matches...)
+	paths, err := filepath.Glob(releaseGateMainnetExportConsumers)
+	if err != nil || len(paths) == 0 {
+		return nil, fmt.Errorf("export consumer census %s: %d files, %v", releaseGateMainnetExportConsumers, len(paths), err)
 	}
 	name := regexp.MustCompile(`^URNETWORK_[A-Z0-9_]+$`)
 	seen := map[string]bool{}
@@ -145,8 +125,8 @@ var releaseGateMainnetExportCensus = sync.OnceValues(func() ([]string, error) {
 	return variables, nil
 })
 
-// Every URNETWORK_ name that ./mainnet's default build and the server's
-// public native-fee tests spell, but the named non-exports, sorted.
+// Every URNETWORK_ name that ./mainnet's default build spells, but the named
+// non-exports, sorted.
 func releaseGateMainnetExportVariables(t *testing.T) []string {
 	t.Helper()
 	variables, err := releaseGateMainnetExportCensus()
@@ -200,8 +180,7 @@ func releaseGateMainnetExportUnset(script string) ([]string, error) {
 }
 
 // Every export variable is one row of the builder's table of exports, from sn
-// or the server, with its own relative path, or of its table of digests, of a
-// file of an export, and one name of the gate's unset.
+// or the server, with its own relative path, and one name of the gate's unset.
 func verifyReleaseGateMainnetExportCoverage(script, builder string, variables []string) error {
 	rows, err := releaseGateMainnetBuilderTable(builder, "exports")
 	if err != nil {
@@ -214,16 +193,6 @@ func verifyReleaseGateMainnetExportCoverage(script, builder string, variables []
 			return fmt.Errorf("the builder's export row %q", row)
 		}
 		built, paths = append(built, row[0]), append(paths, top)
-	}
-	digests, err := releaseGateMainnetBuilderTable(builder, "digests")
-	if err != nil {
-		return err
-	}
-	for _, row := range digests {
-		if !slices.Contains(rows, [3]string{strings.TrimSuffix(row[0], "_SHA256"), row[1], row[2]}) {
-			return fmt.Errorf("the builder's digest row %q digests no export of its file", row)
-		}
-		built = append(built, row[0])
 	}
 	slices.Sort(built)
 	if !slices.Equal(built, variables) {
@@ -314,17 +283,16 @@ func releaseGateGoTestFunctions(t *testing.T, directory string) map[string]strin
 	return functions
 }
 
-// Every export variable that ./mainnet's tests and the server's public
-// native-fee tests read is an export the exports job builds, from sn or the
-// server, and a name the gate drops from its caller's environment: no test
-// lacks an export, nor reads a stale one. Each Rust root and Go exporter the
-// builder runs is a real test that writes what the builder gives it, and the
-// native-fee export runs from the image that the verifier export names.
+// Every export variable that ./mainnet's tests read is an export the exports
+// job builds, from sn or the server, and a name the gate drops from its
+// caller's environment: no test lacks an export, nor reads a stale one. Each
+// Rust root and Go exporter the builder runs is a real test that writes what
+// the builder gives it.
 func TestReleaseGateMainnetExportsCoverEveryExportVariable(t *testing.T) {
 	t.Parallel()
 	script, builder := readReleaseGateLocalScript(t), readReleaseGateMainnetExportsBuilder(t)
 	variables := releaseGateMainnetExportVariables(t)
-	if len(variables) < 21 || !slices.Contains(variables, "URNETWORK_NATIVE_CAPTURE_ENGINE") || !slices.Contains(variables, "URNETWORK_ECONOMIC_FEE_FIXTURE_DIR") || !slices.Contains(variables, "URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER_SHA256") {
+	if len(variables) < 18 || !slices.Contains(variables, "URNETWORK_NATIVE_CAPTURE_ENGINE") || !slices.Contains(variables, "URNETWORK_ECONOMIC_FEE_FIXTURE_DIR") {
 		t.Fatalf("the consumers read only the exports %q", variables)
 	}
 	if err := verifyReleaseGateMainnetExportCoverage(script, builder, variables); err != nil {
@@ -345,12 +313,6 @@ func TestReleaseGateMainnetExportsCoverEveryExportVariable(t *testing.T) {
 		},
 		"a shared path": func() error {
 			return verifyReleaseGateMainnetExportCoverage(script, strings.Replace(builder, "URNETWORK_NATIVE_YUMA_FIXTURE_DIR yuma sn", "URNETWORK_NATIVE_YUMA_FIXTURE_DIR yuma-capacity sn", 1), variables)
-		},
-		"a lost digest": func() error {
-			return verifyReleaseGateMainnetExportCoverage(script, strings.Replace(builder, "digests='URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER_SHA256 ", "digests='URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER_DIGEST ", 1), variables)
-		},
-		"a digest of another file": func() error {
-			return verifyReleaseGateMainnetExportCoverage(script, strings.Replace(builder, "URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER_SHA256 native-fee-verifier/mainnet.test sn", "URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER_SHA256 native-fee/pair.json sn", 1), variables)
 		},
 	} {
 		if err := change(); err == nil {
@@ -406,22 +368,6 @@ func TestReleaseGateMainnetExportsCoverEveryExportVariable(t *testing.T) {
 				t.Fatalf("%s does not read %s", exporter.test, variable)
 			}
 		}
-	}
-	exports, err := releaseGateMainnetBuilderTable(builder, "exports")
-	if err != nil {
-		t.Fatal(err)
-	}
-	native := releaseGateMainnetNativeFeeExporter
-	if !slices.Contains(exports, [3]string{"URNETWORK_NATIVE_FEE_SETTLEMENT_VERIFIER", strings.TrimSuffix(strings.TrimPrefix(native.assignment, `verifier="$output/`), `"`), "sn"}) {
-		t.Fatalf("the verifier export is not the image %s", native.assignment)
-	}
-	for _, line := range []string{native.assignment, "  " + native.build, "  " + native.run} {
-		if strings.Count(builder, "\n"+line+"\n") != 1 {
-			t.Fatalf("the builder does not run %s once: %s", native.test, line)
-		}
-	}
-	if body, found := releaseGateGoTestFunctions(t, "../mainnet")[native.test]; !found || !strings.Contains(body, strconv.Quote(native.variable)) {
-		t.Fatalf("%s is no test of ../mainnet that reads %s", native.test, native.variable)
 	}
 }
 
@@ -514,8 +460,8 @@ func TestReleaseGateMainnetShardsAwaitTheExports(t *testing.T) {
 }
 
 // The gate drops every export variable it inherits before any job exists,
-// only the shard owner and server-db's native-fee owner read the exports job's
-// environment, and a shard's test run sees exactly that environment's values.
+// only the shard owner reads the exports job's environment, and a shard's test
+// run sees exactly that environment's values.
 func TestReleaseGateMainnetShardsTakeTheVariablesOnlyFromTheExports(t *testing.T) {
 	t.Parallel()
 	variables := releaseGateMainnetExportVariables(t)
@@ -546,10 +492,8 @@ func TestReleaseGateMainnetShardsTakeTheVariablesOnlyFromTheExports(t *testing.T
 		}
 	}
 	owner := regexp.MustCompile(`(?ms)^release_gate_mainnet_shard\(\) \{\n(.*?)^\}$`).FindAllStringSubmatch(script, -1)
-	nativeFee := regexp.MustCompile(`(?ms)^  release_gate_server_native_fee\(\) \{\n(.*?)^  \}$`).FindAllStringSubmatch(script, -1)
-	if strings.Count(script, `"$release_gate_mainnet_exports/environment.sh"`) != 2 || len(owner) != 1 || strings.Count(owner[0][1], "\n  source \"$release_gate_mainnet_exports/environment.sh\"\n") != 1 ||
-		len(nativeFee) != 1 || strings.Count(nativeFee[0][1], "\n    source \"$release_gate_mainnet_exports/environment.sh\"\n") != 1 {
-		t.Fatal("the shard owner and the native-fee owner are not the two readers of the exports' environment")
+	if strings.Count(script, `"$release_gate_mainnet_exports/environment.sh"`) != 1 || len(owner) != 1 || strings.Count(owner[0][1], "\n  source \"$release_gate_mainnet_exports/environment.sh\"\n") != 1 {
+		t.Fatal("the shard owner is not the one reader of the exports' environment")
 	}
 	names := releaseGatePackageTestList(t, releaseGateMainnetShards)
 	fixture := newReleaseGateShardFixture(t, "./mainnet", names)
@@ -680,9 +624,8 @@ func releaseGateQueueLogs(t *testing.T, root string) string {
 
 // A copy of the builder in a workspace whose sn and server are Git checkouts,
 // with cargo, go and df replaced on PATH by recorders: cargo build writes both
-// engines, cargo test writes into each _OUT directory it is given, each go
-// test writes what its exporter would, and go test -c writes a recording image
-// whose run writes the native-fee settlement fixtures.
+// engines, cargo test writes into each _OUT directory it is given, and each go
+// test writes what its exporter would.
 type releaseGateMainnetExportsBuild struct {
 	root, workspace, calls string
 }
@@ -717,15 +660,7 @@ case "$2" in
   ./validator) for name in authority artifact original; do printf '{"%s":1}' "$name" > "$URNETWORK_PROVIDER_ATTEMPT_COMPLETED_EXPORT_DIR/$name.json"; done; mkdir -m 700 "$URNETWORK_PROVIDER_ATTEMPT_COMPLETED_EXPORT_DIR/scratch" ;;
   ./payoutartifact) [[ -f "$URNETWORK_PROVIDER_WORK_ATTEMPT_ARTIFACT" ]] && printf '{"work":1}' > "$URNETWORK_PROVIDER_WORK_EXPORT_DIR/inventory.json" ;;
   ./strecovery) printf '{"fee":1}' > "$URNETWORK_ECONOMIC_FEE_EXPORT_DIR/success.json" ;;
-  -c) cp -- "$(dirname -- "$0")/mainnet.test" "$4" ;;
 esac
-`
-
-// The image the fake go test -c writes.
-const releaseGateMainnetFakeImage = `#!/usr/bin/env bash
-printf 'mainnet.test %s|%s|%s\n' "$*" "$PWD" "$(env | grep '^URNETWORK_' | LC_ALL=C sort | tr '\n' ' ')" >> "$FAKE_CALLS"
-[[ "${FAKE_SKIP:-}" != URNETWORK_NATIVE_FEE_EXPORT_DIRECTORY ]] || exit 0
-for mode in pair missing fractional-conflict; do printf '{"%s":1}' "$mode" > "$URNETWORK_NATIVE_FEE_EXPORT_DIRECTORY/$mode.json"; done
 `
 
 const releaseGateMainnetFakeDf = `#!/usr/bin/env bash
@@ -738,7 +673,7 @@ func newReleaseGateMainnetExportsBuild(t *testing.T) *releaseGateMainnetExportsB
 	root := t.TempDir()
 	self := &releaseGateMainnetExportsBuild{root: root, workspace: filepath.Join(root, "workspace"), calls: filepath.Join(root, "calls")}
 	builder := readReleaseGateMainnetExportsBuilder(t)
-	for _, directory := range []string{"sn/scripts", "sn/tools/runtime-metadata-probe", "sn/mainnet", "server", "bin"} {
+	for _, directory := range []string{"sn/scripts", "sn/tools/runtime-metadata-probe", "server", "bin"} {
 		path := filepath.Join(self.workspace, directory)
 		if directory == "bin" {
 			path = filepath.Join(root, "bin")
@@ -750,7 +685,7 @@ func newReleaseGateMainnetExportsBuild(t *testing.T) *releaseGateMainnetExportsB
 	if err := os.WriteFile(filepath.Join(self.workspace, "sn", "scripts", "build-mainnet-exports.sh"), []byte(builder), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"cargo": releaseGateMainnetFakeCargo, "go": releaseGateMainnetFakeGo, "df": releaseGateMainnetFakeDf, "mainnet.test": releaseGateMainnetFakeImage} {
+	for name, body := range map[string]string{"cargo": releaseGateMainnetFakeCargo, "go": releaseGateMainnetFakeGo, "df": releaseGateMainnetFakeDf} {
 		if err := os.WriteFile(filepath.Join(root, "bin", name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -797,12 +732,11 @@ func (self *releaseGateMainnetExportsBuild) commit(t *testing.T, repository stri
 }
 
 // The builder checks the free space beside its new private directory, then
-// runs the reviewed offline Cargo builds from the pinned toolchain alone, the
-// three Go exporters, and the native-fee export from the image it builds in
-// the directory, removes the Cargo target, records each export file's source
-// commit and SHA-256, and writes an environment naming every export and the
-// image's digest last. It reads the checkouts that other jobs share without
-// writing their index, even when its stat information is stale.
+// runs the reviewed offline Cargo builds from the pinned toolchain alone and
+// the three Go exporters, removes the Cargo target, records each export file's
+// source commit and SHA-256, and writes an environment naming every export
+// last. It reads the checkouts that other jobs share without writing their
+// index, even when its stat information is stale.
 func TestReleaseGateMainnetExportsBuildEveryExportOffline(t *testing.T) {
 	t.Parallel()
 	self := newReleaseGateMainnetExportsBuild(t)
@@ -818,7 +752,7 @@ func TestReleaseGateMainnetExportsBuildEveryExportOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The builder names its exports by the directory's path with no symbolic
-	// link, which its native-fee image sees as its own.
+	// link.
 	root, err := filepath.EvalSymlinks(self.root)
 	if err != nil {
 		t.Fatal(err)
@@ -858,12 +792,6 @@ func TestReleaseGateMainnetExportsBuildEveryExportOffline(t *testing.T) {
 		_, arguments, _ := strings.Cut(exporter.command, " go ")
 		exporters = append(exporters, "go "+strings.ReplaceAll(arguments, "'", "")+"|"+directory+"|"+environment)
 	}
-	native := releaseGateMainnetNativeFeeExporter
-	image := filepath.Join(output, "native-fee-verifier", "mainnet.test")
-	_, arguments, _ := strings.Cut(native.run, `"$verifier" `)
-	exporters = append(exporters,
-		strings.ReplaceAll(native.build, `"$verifier"`, image)+"|"+filepath.Join(self.workspace, "sn")+"|",
-		"mainnet.test "+strings.ReplaceAll(arguments, "'", "")+"|"+filepath.Join(self.workspace, "sn", "mainnet")+"|"+native.variable+"="+filepath.Join(output, "native-fee")+" ")
 	want := append([]string{
 		"df -Pk -- " + self.root,
 		"cargo " + releaseGateMainnetCargoBuild + "|" + probe + "|" + target + "|unset|0",
@@ -904,21 +832,6 @@ func TestReleaseGateMainnetExportsBuildEveryExportOffline(t *testing.T) {
 			relative, _ := filepath.Rel(output, file)
 			wantManifest = append(wantManifest, row[0]+" "+row[2]+"@"+commits[row[2]]+" sha256:"+hex.EncodeToString(digest[:])+" "+relative)
 		}
-	}
-	digests, err := releaseGateMainnetBuilderTable(builder, "digests")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range digests {
-		raw, err := os.ReadFile(filepath.Join(output, row[1]))
-		if err != nil {
-			t.Fatal(err)
-		}
-		digest := sha256.Sum256(raw)
-		wantEnvironment = append(wantEnvironment, "export "+row[0]+"=sha256:"+hex.EncodeToString(digest[:]))
-	}
-	if info, err := os.Stat(image); err != nil || info.Mode().Perm() != 0o500 {
-		t.Fatalf("the native-fee image is not read-only: %v", err)
 	}
 	if got := strings.Split(strings.TrimSuffix(string(environment), "\n"), "\n"); !slices.Equal(got, wantEnvironment) {
 		t.Fatalf("the environment is\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantEnvironment, "\n"))
@@ -989,17 +902,14 @@ func TestReleaseGateMainnetExportsRefuseAnExistingOrRelativeDirectory(t *testing
 	}
 }
 
-// A Rust root or the native-fee image that writes nothing, a failed Go
-// exporter and a failed image build each fail the build, which then writes no
-// environment.
+// A Rust root that writes nothing and a failed Go exporter each fail the
+// build, which then writes no environment.
 func TestReleaseGateMainnetExportsRefuseAMissingOrFailedExport(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ extra, report string }{
 		{"FAKE_SKIP=URNETWORK_NATIVE_YUMA_FIXTURE_OUT", "mainnet exports: URNETWORK_NATIVE_YUMA_FIXTURE_DIR is absent or empty: "},
 		{"FAKE_SKIP=URNETWORK_NATIVE_EXECUTION_FIXTURE_OUT", "mainnet exports: URNETWORK_NATIVE_EXECUTION_FIXTURE is absent or empty: "},
 		{"FAKE_FAIL=./payoutartifact", ""},
-		{"FAKE_SKIP=URNETWORK_NATIVE_FEE_EXPORT_DIRECTORY", "mainnet exports: URNETWORK_NATIVE_FEE_SETTLEMENT_FIXTURE_DIRECTORY is absent or empty: "},
-		{"FAKE_FAIL=-c", ""},
 	} {
 		self := newReleaseGateMainnetExportsBuild(t)
 		output := filepath.Join(self.root, "exports")
