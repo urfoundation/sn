@@ -119,6 +119,46 @@ func addOperation(t *testing.T, chain *fakeChain, account string, callHash byte,
 	chain.set(key, value)
 }
 
+// More open operations on one account than a node answers for in one request
+// are all read, in several requests.
+func TestOperationsBeyondOneStorageRequestAreAllRead(t *testing.T) {
+	fixture := loadFinneyFixture(t)
+	chain := newFakeChain(t, fixture)
+	entry, err := testRegistry(t, chain.spec).entry("Multisig", "Multisigs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	depositor := bytes.Repeat([]byte{0x22}, 32)
+	const operations = 2*maxStorageKeys + 1
+	keys, want := make([][]byte, operations), make([][]byte, operations)
+	for index := range operations {
+		callHash := binary.BigEndian.AppendUint32(bytes.Repeat([]byte{0xb1}, 28), uint32(index))
+		key, err := storageKey(entry, hexBytes(t, captureDeployment), callHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[index] = key
+		if index%maxStorageKeys == 7 {
+			continue // an absent key stays nil in its place
+		}
+		want[index] = concat(binary.LittleEndian.AppendUint32(nil, uint32(index)), depositor)
+		chain.set(key, want[index])
+	}
+	reader := &chainReader{caller: chain, head: chain.head}
+	values, err := reader.raws(context.Background(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(values) != operations {
+		t.Fatalf("%d values, want %d", len(values), operations)
+	}
+	for index := range values {
+		if !bytes.Equal(values[index], want[index]) || (values[index] == nil) != (want[index] == nil) {
+			t.Fatalf("key %d: value %x, want %x", index, values[index], want[index])
+		}
+	}
+}
+
 // Runtime 501's first on-chain signal: CI's hash-only approve_as_multi on the
 // deployment multisig (9693847/10, under runtime 499), 22 minutes before
 // enactment. Hash-only on a SudoUncheckedSetCode delegate counts.

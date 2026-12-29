@@ -224,7 +224,8 @@ func (self *chainReader) value(ctx context.Context, pallet string, item string, 
 	return value, true, nil
 }
 
-// The raw values of many keys at the head in one request, nil when absent.
+// The raw values of many keys at the head, nil when absent. At most
+// keysPerPage keys go in one request: nodes refuse longer key lists.
 func (self *chainReader) raws(ctx context.Context, keys [][]byte) ([][]byte, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -233,23 +234,25 @@ func (self *chainReader) raws(ctx context.Context, keys [][]byte) ([][]byte, err
 	for index, key := range keys {
 		params[index] = encodeHex(key)
 	}
-	var sets []struct {
-		Changes [][2]*string `json:"changes"`
-	}
-	if err := self.caller.call(ctx, &sets, "state_queryStorageAt", params, self.head); err != nil {
-		return nil, err
-	}
 	values := map[string][]byte{}
-	for _, set := range sets {
-		for _, change := range set.Changes {
-			if change[0] == nil || change[1] == nil {
-				continue
+	for batch := range slices.Chunk(params, keysPerPage) {
+		var sets []struct {
+			Changes [][2]*string `json:"changes"`
+		}
+		if err := self.caller.call(ctx, &sets, "state_queryStorageAt", batch, self.head); err != nil {
+			return nil, err
+		}
+		for _, set := range sets {
+			for _, change := range set.Changes {
+				if change[0] == nil || change[1] == nil {
+					continue
+				}
+				value, err := decodeHex(*change[1])
+				if err != nil {
+					return nil, err
+				}
+				values[strings.ToLower(*change[0])] = value
 			}
-			value, err := decodeHex(*change[1])
-			if err != nil {
-				return nil, err
-			}
-			values[strings.ToLower(*change[0])] = value
 		}
 	}
 	out := make([][]byte, len(keys))
