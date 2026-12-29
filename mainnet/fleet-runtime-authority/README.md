@@ -32,10 +32,11 @@ the same evening, to 508 at block 9,737,440 on 2026-12-16, to 509 at block 9,750
 on 2026-12-18, to 600 at block 9,751,811 the same evening, to 601 at block 9,773,892 on
 2026-12-21, to 602 at block 9,781,144 on 2026-12-22 and to 603 at block 9,816,432 on
 2026-12-27. `runtime-603.json` lists 603, which Finney runs, so fleet commands that use
-it work. The public provider release `v2026.12.22-1131888770` works with it, register and
-publish included: mainnet fleet commands check the runtime against this document, not
+it work. Public provider releases from `v2026.12.17-1127213230` on work with it, register
+and publish included: mainnet fleet commands check the runtime against this document, not
 against the program's own list of runtimes, to which `c5f845dc` adds 603 for validators
-and the api. Finney ran
+and the api. The releases of November 22 and 28 can't sign `register` or `publish` under
+603. Finney ran
 507 (`runtime-507.json`; source `c105acbe`, the v507 tag and release published at 23:34Z
 on 2026-12-15, after the 22:21Z enactment, which carries `32715a64`, set_children
 refusing an empty childkey update below the stake threshold, beside the spec version
