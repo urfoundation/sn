@@ -20,7 +20,7 @@ says how one comes to exist.
 | `node-subtensor` 600/3/1, `:code` `0x334855c0480954ea8f29ec080bf073fc6df55448b8a37c581de2983472f18a27`, source `e51a5410` | [`runtime-600.json`](runtime-600.json) | `b7eafed4b6e3c4d5059312b072e2f25638a1a61b51073d094dd122ae7b22a3df` | 2026-12-18 |
 | `node-subtensor` 602/3/1, `:code` `0x2100c33536a3970b725ffea30b93234c13348884b5276fba01dd61fb1942ec67`, source `2b776f21` | [`runtime-602.json`](runtime-602.json) | `6e68768296018c75a16f9ad10a5f2bc7932fff502ec3ba6a4da2825199020b20` | 2026-12-23 |
 | `node-subtensor` 603/3/1, `:code` `0x7cedc4921cd7e2e6c88de0fb8a9d0ea43236f0a6b6cb8d5969c8724e273d698d`, source `8f13c444` | [`runtime-603.json`](runtime-603.json) | `0385d7a82aef6bb5c2913939db8177a4a12db0d9a74a062e9797e6a215b65a83` | 2026-12-29 |
-| `node-subtensor` 604/3/1, `:code` `0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf`, source `c8bd005c` | [`runtime-604.json`](runtime-604.json) | `PENDING_SHA256_OF_APPROVED_RUNTIME_604_DOCUMENT` | PENDING |
+| `node-subtensor` 604/3/1, `:code` `0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf`, source `c8bd005c` | [`runtime-604.json`](runtime-604.json) | `535609568acb29dffe397606c217e6b1928e5f8a82b88f3585a40ace502f01ea` | 2026-12-30 |
 
 Fetch the current document's exact bytes with
 `curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-604.json`,

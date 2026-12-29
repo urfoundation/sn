@@ -7,7 +7,7 @@
   "coordinator": "0xc18925925e2b7bb9059b7d696b8c92762ae86406",
   "runtime_source_commit": "c8bd005c7df37d4144a8d11881c51f6cfd2392d1",
   "runtime_review_scope": "urnetwork-fleet-register-commitment-frontier-v1",
-  "runtime_review_sha256": "PENDING_SHA256_OF_SIGNED_OFF_RUNTIME_604_REVIEW_________________",
+  "runtime_review_sha256": "92de0bb3fb6097ea6e94d9c84eab978fb92c9ca98a7958a87303f5d14a16e553",
   "runtime_version": {
     "specName": "node-subtensor",
     "specVersion": 604,
