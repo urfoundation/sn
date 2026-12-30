@@ -36,6 +36,12 @@ const (
 	wsWriteBuffer = 1024
 )
 
+// A client reads what the node sends for its own requests, such as a whole
+// block. A block that carries a runtime upgrade is larger than the limit on
+// the requests a server accepts, so a client's websocket has the same limit as
+// its HTTP responses.
+const maximumWebsocketResponseBytes = maximumHttpResponseBytes
+
 var wsBufferPool = new(sync.Pool)
 
 // NewWSServer creates a new websocket RPC server around an API provider.
@@ -62,7 +68,7 @@ func (s *Server) WebsocketHandler(allowedOrigins []string) http.Handler {
 			log.Debug("WebSocket upgrade failed", "err", err)
 			return
 		}
-		codec := newWebsocketCodec(conn)
+		codec := newWebsocketCodec(conn, maxRequestContentLength)
 		s.ServeCodec(codec, OptionMethodInvocation|OptionSubscriptions)
 	})
 }
@@ -148,7 +154,7 @@ func DialWebsocket(ctx context.Context, endpoint, origin string) (*Client, error
 			}
 			return nil, hErr
 		}
-		return newWebsocketCodec(conn), nil
+		return newWebsocketCodec(conn, maximumWebsocketResponseBytes), nil
 	})
 }
 
@@ -169,7 +175,7 @@ func wsClientHeaders(endpoint, origin string) (string, http.Header, error) {
 	return endpointURL.String(), header, nil
 }
 
-func newWebsocketCodec(conn *websocket.Conn) ServerCodec {
-	conn.SetReadLimit(maxRequestContentLength)
+func newWebsocketCodec(conn *websocket.Conn, maximumBytes int64) ServerCodec {
+	conn.SetReadLimit(maximumBytes)
 	return newCodec(conn, conn.WriteJSON, conn.ReadJSON)
 }
