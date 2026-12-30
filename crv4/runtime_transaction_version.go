@@ -109,6 +109,10 @@ import "slices"
 // runtime604 on upstream's development network; its metadata only adds an
 // unconsumed call, event and storage item. It is pre-admitted from there.
 // Pinned in runtime605_metadata_test.go.
+// Runtime606 and runtime607 (subtensor PR 3606) keep transaction version 3 and
+// runtime604's metadata apart from the spec version, so every consumed call,
+// event, storage item and signed extension is unchanged; 605 was taken back.
+// Pinned in runtime606_metadata_test.go and runtime607_metadata_test.go.
 // Any other identity, including a later spec at transaction version 2 or 3 or
 // the proposed 496 that was never enacted, stays outside the family until its
 // own review.
@@ -134,6 +138,8 @@ var reviewedRaisedTransactionVersions = []RuntimeVersionIdentity{
 	{SpecName: "node-subtensor", SpecVersion: 603, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 604, TransactionVersion: 3, StateVersion: 1},
 	{SpecName: "node-subtensor", SpecVersion: 605, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 606, TransactionVersion: 3, StateVersion: 1},
+	{SpecName: "node-subtensor", SpecVersion: 607, TransactionVersion: 3, StateVersion: 1},
 }
 
 // Reports whether this exact identity raised its transaction version above the

@@ -93,8 +93,8 @@ func (self *substrateHttpRepeatedZero) Read(value []byte) (int, error) {
 	return n, nil
 }
 
-// Both response owners must preserve 16 MiB of native event bytes after hex
-// expansion; the smaller websocket/server-request bound is not interchangeable.
+// Both HTTP response owners must preserve 16 MiB of native event bytes after hex
+// expansion; the smaller bound on a server's requests is not interchangeable.
 func TestSubstrateHttpLargeEventWireAllowance(t *testing.T) {
 	calls, closes := 0, 0
 	client := newSubstrateReadHttpDecoratedFixture(t, substrateReadHttpResponseLimit, substrateReadHttpTestRoundTripper(func(request *http.Request) (*http.Response, error) {
