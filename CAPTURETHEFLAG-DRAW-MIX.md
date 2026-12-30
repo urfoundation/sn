@@ -31,7 +31,8 @@ So the draw mixes in a second source that does not depend on drand, and until th
   σ_k = keccak256("urnetwork/ctf-draw/v2" ‖ chain_id:u64 ‖ netuid:u16 ‖ pool_id:u64 ‖ k:u64 ‖ censusHash ‖ rand_k ‖ secret_k)
   ```
 
-  Tickets, member tickets and the rest of §4.4 are unchanged.
+  The integers are big‑endian, and `secret_k` is the object's 32 bytes. Tickets, member tickets and the rest of §4.4
+  are unchanged.
 - **The reveal.** The root that first covers `k` publishes the secret object with its other objects, before its header.
   Anyone checks it against the reference in the committed census and recomputes the draw.
 
@@ -51,9 +52,9 @@ So the draw mixes in a second source that does not depend on drand, and until th
 
 - A version 3 line states the cap in whole α, `award cap N alpha`, or `no award cap`. The owner chose 5 α
   (§10).
-- Under a cap, a winner's award takes its slot amount first, then its pot share, together at most the cap. What the cap
-  holds back stays in the winner's pot and carries, as an unfilled slot does. A pending award (§4.5) is capped when it is
-  made. Every rao is still allocated: the root's total stays `fundedThrough[e]`.
+- The cap holds for each award, one win in one country and role. A client that wins as provider and as extender has two
+  awards. An award takes its slot amount first, then its pot share, together at most the cap. What the cap holds back
+  stays in that pot and carries, as an unfilled slot does. A pending award (§4.5) is capped when it is made. Every rao is still allocated: the root's total stays `fundedThrough[e]`.
 - The auditor recomputes the cap, so it refuses a root that pays more, or less.
 - The operator's routes estimate with it too: `win_estimate` (GET /sn/ctf, `api/operator.yml`) is at most the cap of the
   entry in force for the current epoch, whose draw is the next, and null while the server cannot read that entry.
@@ -120,6 +121,8 @@ schema; the cap holds, above and below the slot amount and for pending awards) a
 
 1. **Build it now,** in parallel with the rest of the plan.
 2. **The cap:** 5 α per winner per draw. The version 3 line states `award cap 5 alpha`.
+   - *Clarified 2026‑12‑25:* the cap holds for each win. A client that wins as provider and as
+     extender in one epoch has two awards, each of at most 5 α, so up to 10 α together (§4).
 3. **A block hash:** not now; before a second network operator is admitted (§5).
 4. **Version 2:** the signing tool keeps refusing it.
 5. **The secret's key:** a new key in the vault, st.yml's `ctf.draw_secret_key`.

@@ -1269,7 +1269,7 @@ is the NO's only privileged on‑chain act in the miner channel — a *record*, 
 
 From `E_s` the pool settles through two contracts beside the unchanged release 1.0 set: the immutable
 **vault2** (`STSettlementVault2`), which owns the pool UID and holds the funds, and an owner‑upgradeable
-coordinator, `STSettlement2`. Within 1,200 blocks (≈ 4 h) of each epoch's end, vault2 moves the pool
+coordinator, `STSettlement2`. Within the root window (1,200 blocks at launch, 14,400 from epoch 12) of each epoch's end, vault2 moves the pool
 hotkey's realized emission (its movable stake, never registration collateral, §6.3) into escrow and
 snapshots the pool's cumulative funding, so epoch `e` funds
 
@@ -1486,20 +1486,21 @@ zeroes its CTF pool too. The cede rules apply in this order:
    NO has a CTF pool registered for the epoch, or when no NO's pool has weight. Its share then joins rule 2.
 4. **With no provider weight at all** the row is reserve‑only, as before.
 
-On SN25 with no head fleet, the row (pool, CTF, the two recipients) is [9/100, 1/100, 9/20, 9/20], about u16
-[13107, 1456, 65535, 65535]. Once fleets are weighted it is pool 4/100, CTF 1/100, head 5/100 and the
-recipients 9/20 each. The pool, CTF and head entries stay far under the 32768 cap, the recipients stay at 9/20
-each as before, and the treasury policy (μ = 1/10, cap 32768) is unchanged. A selected head fleet that rounds to
-zero in `u16` is still left out of the row and named in it, as above: with the head at 5/100, under about
-1/14,563 of the head with the CTF channel weighted, or 1/16,181 with it empty; a CTF pool that rounds to zero
-refuses the row, as a pool does. In epoch 4 the providers' share funded the pool with 1,195.84 α, all of `μ`. At that
-scale the CTF pools get about 119.58 α an epoch and the pool about 1,076.26 α. Once fleets are weighted, the
-pool gets about 478.34 α and the head about 597.92 α.
+On SN25, where fleets are weighted in December 2026, the row (pool, CTF, head, the two recipients) is [4/100,
+1/100, 5/100, 9/20, 9/20], about u16 [5825, 1456, 7282, 65535, 65535]. Without a weighted fleet the row (pool, CTF,
+the two recipients) is [9/100, 1/100, 9/20, 9/20], about [13107, 1456, 65535, 65535]. The pool, CTF and head
+entries stay far under the 32768 cap, the recipients stay at 9/20 each as before, and the treasury policy (μ =
+1/10, cap 32768) is unchanged. A selected head fleet that rounds to zero in `u16` is still left out of the row and
+named in it, as above: with the head at 5/100, under about 1/14,563 of the head with the CTF channel weighted, or
+1/16,181 with it empty; a CTF pool that rounds to zero refuses the row, as a pool does. In epoch 4 the providers'
+share funded the pool with 1,195.84 α, all of `μ`. At that scale the CTF pools get about 119.58 α an epoch, the
+pool about 478.34 α and the head about 597.92 α. Without a weighted fleet, the pool gets about 1,076.26 α.
 
 The three shares are fixed by the signed amendment entry v2 (§8.7.5), not by a successor policy, whose new hash
 would leave every payout consent outside the new epochs' domain. Changing them takes a later signed entry. The
 nominal head share rises from θ = 3/10 (policy v1) to 5/10, and the nominal pool share falls from 7/10 to 4/10.
-That changes nothing until a fleet is weighted, and it makes the hard constraint below easier to meet. Each
+While a fleet is weighted, these are the shares that pool and head get; without one, the head's share goes to
+the pool. The change makes the hard constraint below easier to meet. Each
 validator chooses whether to support CTF, and Yuma makes that a stake‑majority choice (§8.7.4).
 
 Every share goes to **real recipients** (top miners; vault-owned pool UIDs; on SN25, `ur‑reserve`'s
@@ -1528,8 +1529,9 @@ against the tail.
 
 ### 8.6 Intra‑platform traffic credited to extenders — amendment (approved 2026‑11‑10)
 
-> **Amendment approved by the owner on 2026‑11‑10.** It takes effect from epoch 8 (`E_x = 8`) once the
-> signed amendment entry is published (§8.6.7). The billing change in §8.6.7 has been live since 2026‑11‑11.
+> **Amendment approved by the owner on 2026‑11‑10.** It takes effect from epoch 9 (`E_x = 9`), by the signed amendment
+> entry in [`amendments.yml`](amendments.yml) (§8.6.7). The first plan was epoch 8, and the dates in this section are
+> that plan's. The billing change in §8.6.7 has been live since 2026‑11‑11.
 > It amends settlement v2 only (epochs from `E_s`). From `E_x` it also amends §8.2's provider usage for
 > same‑network traffic (§8.6.2). Release 1.0 epochs and their `share_bps` leaves are untouched. The base rule
 > is the owner's request of 2026‑11‑10: contracts that settle with zero participants, because the data was
@@ -1642,22 +1644,21 @@ J3: its even hop shares on the contracts it was an extender party of, from the s
 earning window as `Z`, funded and not measurement. A share on the origin's network is `z_c`, never `x`'s, so
 it adds nothing to `r_x`. Like the census, the relay bytes are operator‑attested (§8.6.4).
 
-**Unit.** A unit is a /29 IPv4 or /48 IPv6 prefix, at the granularity of the scoring unit of routable‑IP
-breadth (§8.4). The signed policy sets that granularity once for both (§15.2), so the two cannot drift. A
-census publishes each unit as a label: a keyed hash of the prefix under a key the operator draws at random
-for that census alone and never stores (owner decision, 2026‑12‑12: "Fresh key per build"). Within one
-census a label names one prefix, so the split below groups by it; across censuses, and against the egress
-hashes of the verify evidence, labels join nothing. Each eligible extender belongs to exactly one unit: its IPv4
-address's /29 when that address is active, else its IPv6 address's /48. This mirrors a provider's head
-score, which pins its IPv4 hash first and is never doubled by a second family (`VALIDATOR.md` §8.1).
-"Active" here is the test of E1.
+**Unit.** A unit is a /29 IPv4 or /48 IPv6 prefix, at the granularity of the scoring unit of routable‑IP breadth
+(§8.4). The signed policy sets that granularity once for both (§15.2), so the two cannot drift. A census
+publishes each unit as a label: a keyed hash of the prefix under a key the operator draws at random for that
+census alone and never stores (owner decision, 2026‑12‑12). Within one census a label names one prefix, so the
+split below groups by it; across censuses, and against the egress hashes of the verify evidence, labels join
+nothing. Each eligible extender belongs to exactly one unit: its IPv4 address's /29 when that address is active,
+else its IPv6 address's /48. This mirrors a provider's head score, which pins its IPv4 hash first and is never
+doubled by a second family (`VALIDATOR.md` §8.1). "Active" here is the test of E1.
 
 **Intra‑platform contract.** A contract of NO `n` is intra‑platform when its service endpoint is one of
 `n`'s registered **platform endpoints**: a client identity the operator itself runs to serve a platform
 feature. The operator registers it, and it is recorded on the contract when the contract is created, never
 inferred from a missing participant.
-- **The test is "on an operator network"** (owner, 2026‑11‑12). The registry admits only an active client on
-  one of `n`'s own networks: its durable fleet or a network it declares it controls, as in E5. It
+- **The test is being on an operator network** (owner decision, 2026‑11‑12). The registry admits only an active
+  client on one of `n`'s own networks: its durable fleet or a network it declares it controls, as in E5. It
   never admits one on a declared measurement network.
 - **The kinds are fixed by the signed entry.** At `E_x` they are sidecar's edge platform clients, its TLS,
   SMTP and MX edges: tlsedge, smtpedge and mxedge (§8.6.6). The registry refuses any other kind. A new kind
@@ -1667,10 +1668,10 @@ A platform endpoint is one of the contract's `n_c` hops, but it earns no share o
 intra‑platform bytes in `z_c`, even when the origin is on its network. When it is the contract's only hop,
 that share is all of `b_c`.
 
-**Extenders count as one of `n_c` (Q7).** The owner decided on 2026‑11‑11: "extenders count for one of n in
-payout weighting for contracts". From `E_x`, on every contract, each extender party is one of the contract's
-`n_c` hops and keeps its share `s_{c,i}` as provider usage, exactly as it does today (J3), unless it is on the
-origin's network (below).
+**Extenders count as one of `n_c` (Q7).** This is the owner's decision of 2026‑11‑11 on how a contract's payout
+is weighted. From `E_x`, on every contract, each extender party is one of the contract's `n_c` hops and keeps
+its share `s_{c,i}` as provider usage, exactly as it does today (J3), unless it is on the origin's network
+(below).
 
 - **How `n_c` is counted.** `P_c` is the usual gathering: the service endpoint, the stream's intermediaries
   and the extender parties of both endpoints, less the origin. Each distinct client counts once. An extender
@@ -1732,8 +1733,7 @@ provider.
 
 **Eligible extender.** An extender `x` of NO `n` is eligible for epoch `k` when all of these hold:
 
-- **(E1) In the active pool at `end(k)`** (owner decision: "if the extender is in the active pool it is
-  counted").
+- **(E1) In the active pool at `end(k)`** (owner decision: an extender in the active pool is counted).
   - At the epoch's end boundary (the timestamp of its end block, which the ledger already pins), the
     extender's record, signed by `n`'s root key, is active and unrevoked: `network_extender.active` with no
     `revoke_time`.
@@ -2205,7 +2205,7 @@ builder, about 9–12 working days. Sidecar's per‑customer extender switch bel
 is not counted here. vault2 and `STSettlement2` do not change: they commit only `(root, total, leafCount,
 ledgerHash)`.
 
-**Rollout to `E_x = 8`.** The owner moved the start from epoch 6 to epoch 8, while a new validator release
+**Rollout to `E_x = 8`** (the plan; the signed entry starts the pool with epoch 9)**.** The owner moved the start from epoch 6 to epoch 8, while a new validator release
 goes out to partners.
 
 *The dates.* The blocks fix each boundary. The clock times are estimates, the same ones the mainnet timeline
@@ -2287,7 +2287,7 @@ Epoch 9's window runs from 12‑04 18:25Z to 12‑11 18:25Z.
   validator and `snclaim`, and `cli/amendment` signs it (`mainnet/SETTLEMENT-AMENDMENTS.md`). For example:
 
   ```
-  UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
+  UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 9, intra-platform and intra-network extenders, units egress prefix, free and paid, zeta 1, half by unit half by relay bytes
   ```
 
 - **The fallback.** Configuration is used only if the signing cannot happen before epoch 8 starts: the same
@@ -2342,40 +2342,39 @@ split on 2026‑11‑16).** The question numbers are those of the first draft.
    reachability.
 8. **Liveness (Q5).** An extender in the active pool is counted, with no uptime threshold and no minimum
    age. The test is E1's: active at `end(k)`.
-9. **The cap (Q8).** `ζ = 1`: `Z` enters as at most the epoch's eligible provider usage, so extenders take
-   at most half a pool. The owner: "all miners can be both providers and extenders".
+9. **The cap (Q8).** `ζ = 1`: `Z` enters as at most the epoch's eligible provider usage, so extenders take at
+   most half a pool. The owner's reason is that every miner can be a provider and an extender.
 10. **Verification (Q9).** Validators do not check extenders: not every extender address can be revealed
     at once, by design. There is no REACH message and no sampling. The census is operator‑attested and
     published as unit labels of its own; validators recompute the arithmetic only.
-11. **The start (Q12).** Epoch 8, while a new validator release goes out to partners. This replaces the
-    earlier "epoch 6, ideally". The owner did not choose the mechanism separately. The draft's signed amendment
-    entry, which epoch 8 leaves time for, fixes `E_x` (§8.6.7).
+11. **The start (Q12).** Epoch 8, while a new validator release goes out to partners. This replaces the earlier
+    wish for epoch 6. The owner did not choose the mechanism separately. The draft's signed amendment entry,
+    which epoch 8 leaves time for, fixes `E_x` (§8.6.7).
 12. **The manufactured‑traffic bound (23:10Z).** Option A: a network's intra traffic counts only up to what
     its plan's data allowance funds.
     - All intra‑network and intra‑platform traffic counts against the network's data balance, free plan or
       paid, through ordinary escrow.
     - This ends the free no‑escrow treatment of same‑network contracts.
-13. **One balance, no separate limit (23:25Z).** "All traffic shares the same network transfer balance." The
-    only bound on a network's contribution to `Z` is its one transfer balance. The rest is the accepted risk
-    of §8.6.3.
-14. **Friends‑and‑family contracts escrow (23:25Z).** They reserve escrow from the sender's (dialing
-    network's) transfer balance, as public contracts do, which closes the unmetered route to provider credit.
-    Nothing else changes for them. As the owner confirmed on 2026‑11‑10, "all traffic counts as paid
-    traffic": their bytes count as provider usage like any other, paid or free, and only the sender's
-    balance now pays for the data.
+13. **One balance, no separate limit (23:25Z).** All of a network's traffic draws on one transfer balance. The
+    only bound on a network's contribution to `Z` is its one transfer balance. The rest is the accepted risk of
+    §8.6.3.
+14. **Friends‑and‑family contracts escrow (23:25Z).** They reserve escrow from the sender's (dialing network's)
+    transfer balance, as public contracts do, which closes the unmetered route to provider credit. Nothing else
+    changes for them. As the owner confirmed on 2026‑11‑10, all traffic counts as paid traffic: their bytes
+    count as provider usage like any other, paid or free, and only the sender's balance now pays for the data.
 15. **Billing as soon as possible (23:25Z).** The billing change goes live as soon as it deploys, before
     `E_x`. Contracts opened before the deploy close unfunded, and the extender pool still starts at epoch 8
     (§8.6.7). It went live on 2026‑11‑11 (§8.6.7, step 0).
-16. **Extenders count as one of `n_c` (Q7, 2026‑11‑11).** The owner: "extenders count for one of n in payout
-    weighting for contracts". Q7 asked whether extender‑carried platform contracts should stay with their
-    extender (J3) or move into the even split. They do neither whole (§8.6.2):
+16. **Extenders count as one of `n_c` (Q7, 2026‑11‑11).** The owner's decision covers the payout weighting of
+    contracts. Q7 asked whether extender‑carried platform contracts should stay with their extender (J3) or move
+    into the even split. They do neither whole (§8.6.2):
     - On every contract, each extender party is one of the contract's `n_c` hops and keeps its even share as
       provider usage (J3), unless it is on the origin's network.
     - `n_c` counts every hop once, less the origin, platform endpoints and same‑network participants
       included. Their shares, and only theirs, are `z_c`, so a platform endpoint's share joins `Z` and no
       share passes to another hop.
     - No byte is credited twice: each share of a contract goes to a provider row or to `z_c`, never both.
-    - It takes effect with the amendment, from `E_x = 8`. Before `E_x` nothing changes.
+    - It takes effect with the amendment, from `E_x = 9`. Before `E_x` nothing changes.
 17. **Half by unit, half by relay bytes (2026‑11‑16).** The owner approved §8.6.3's S4 hybrid when two networks
     of one fork build held 3,033 of the 3,370 units with an active extender while carrying 12–31% of the
     extenders' hop credit:
@@ -2416,8 +2415,8 @@ and role, so the first miner to reach a thin country earns far more than one mor
   derived at execution, and the registration burns one UID (§14).
 - **Its funding.** It takes `s_ctf · μ · ŵ_n` (§8.5): a tenth of the providers' share, divided across NOs by
   each validator's own pool weights. No validator measures anything for it.
-- **Its settlement.** It settles exactly like the provider pool (§8.3): a close within 1,200 blocks of the
-  epoch's end, a root committed by NO `n`'s root signer, auditor approval before the next epoch ends, the
+- **Its settlement.** It settles exactly like the provider pool (§8.3): a close within the root window
+  (14,400 blocks of the epoch's end from epoch 12, 1,200 before), a root committed by NO `n`'s root signer, auditor approval before the next epoch ends, the
   14,400‑block window with its challenges and demands, and cumulative, permissionless claims that never expire.
   Its ledger keeps v2's accounts, sum tree and claim proofs, and lists each covered epoch's census, awards, pots
   and pending awards where the provider pool lists provider rows (`CAPTURETHEFLAG.md` §5).
@@ -2456,21 +2455,24 @@ and role, so the first miner to reach a thin country earns far more than one mor
   a provider and an extender (§8.6.8, decision 9).
 - **The census and its commitment.** Right after the end boundary, the server builds epoch `k`'s **census**:
   one row per candidate (role, its own country, unit, unit family, client id), sorted, with per‑country
-  counts of the miners each rule excluded. It holds no coldkeys and no addresses. Within 600 blocks of
-  `end(k)`, NO `n`'s root signer commits `censusHash = sha256(census header)` with
+  counts of the miners each rule excluded. It holds no coldkeys and no addresses. Within half
+  the root window (600 blocks, and 7,200 from epoch 12) of `end(k)`, NO `n`'s root signer commits `censusHash = sha256(census header)` with
   `commitCtfCensus(k, n, censusHash)`, once per epoch, so the candidates are fixed on chain before any
   randomness for the draw exists. No census can be committed while the v1 coordinator is paused, so a pause
   across that window means no draw for the epoch.
-- **The draw.** A drand round published after the commitment seeds it:
+- **The draw.** A drand round published after the commitment, mixed with the operator's draw secret, seeds it:
 
   ```
   ρ_k      = the first drand quicknet round whose time is ≥ ts(B_k) + 60 s        B_k = the commitment's block
-  σ_k      = keccak256("urnetwork/ctf-draw/v1" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k)
+  σ_k      = keccak256("urnetwork/ctf-draw/v2" ‖ chain_id ‖ netuid ‖ pool_id ‖ k ‖ censusHash ‖ rand_k ‖ secret_k)
   winners  = in each country and role, the min(5, units) units with the smallest keccak256(σ_k ‖ role ‖ country ‖ unit)
   member   = in each winning unit, the candidate with the smallest keccak256(σ_k ‖ role ‖ unit ‖ client_id)
   ```
 
-  `rand_k` is the round's randomness, verified against quicknet's public key. Candidates with an active fleet
+  `rand_k` is the round's randomness, verified against quicknet's public key, and `secret_k` the operator's 32‑byte
+  draw secret, which the census header names by its sha256 and the root publishes. This is the draw of an amendment
+  entry of version 3 ([`CAPTURETHEFLAG-DRAW-MIX.md`](CAPTURETHEFLAG-DRAW-MIX.md)); under version 2 the seed has no
+  secret, and its domain is `urnetwork/ctf-draw/v1`. Candidates with an active fleet
   binding at either boundary are left out first. Taking the smallest tickets draws a uniformly random set of
   up to five units. Block producers cannot bias drand, and a second commitment is refused. An operator that
   withholds its commitment gets no draw, and so does a committed census that is not canonical: everything then
@@ -2530,9 +2532,10 @@ takes 2.45 α in its first epoch (`CAPTURETHEFLAG.md` §6).
 - **One decision.** Each validator decides whether to weight the CTF pools. The release has a setting
   (`ctf: support | off`), and its sample configuration sets `support`. A validator set to `off` treats the CTF
   channel as empty (§8.5, rule 3).
-- **Yuma decides what is paid.** Each CTF UID's incentive is the κ‑stake‑weighted median of the validators'
-  weights for it, so a CTF pool is paid only while validators holding more than half of the active stake
-  support it. Validators that support CTF while consensus does not have their CTF weight clipped, and those
+- **Yuma decides what is paid.** Each CTF UID's incentive is the stake‑weighted mean of the validators' weights
+  for it, each clipped at their κ‑stake‑weighted median. So a CTF pool is paid only while validators holding more
+  than half of the active stake support it, and it gets its full share only while the others support it too.
+  Validators that support CTF while consensus does not have their CTF weight clipped, and those
   that do not while consensus does are clipped where they overweight the pool or head. Either way the gap is
   about 1/100 of the row, so the vtrust cost is small. Partner
   validators need nothing for epoch 8: until a release of theirs supports CTF, Yuma clips their weights by
@@ -3956,7 +3959,7 @@ starts at least two days after the last one passes.
   snapshotted TTL+grace into carry (§8.2–8.3, §11.2). Version 2 replaces them with accounts that never
   expire.
 
-*Terms of §8.6 (amendment approved 2026‑11‑10, Q7 decided 2026‑11‑11; in effect from `E_x = 8`):*
+*Terms of §8.6 (amendment approved 2026‑11‑10, Q7 decided 2026‑11‑11; in effect from `E_x = 9`):*
 
 - **Extender** — a relay a provider runs on TCP and UDP 443 and a DNS carrier. It forwards only to its NO's
   own api and connect hosts, so a client that cannot reach the platform directly can reach it through one
@@ -4010,8 +4013,8 @@ starts at least two days after the last one passes.
   operator‑attested and published as unit labels of its own, never addresses. A share row is the 57‑byte row
   that gives one eligible extender its bytes in the epoch's allocation: its unit's `Z'/M`, split among the
   unit's extenders.
-- **`E_x`** (§8.6.7) — the amendment's activation epoch: epoch 8, by the owner's decision. It is fixed by
-  a signed amendment entry, which must be signed before epoch 8 starts, and later changes go by entry too. It
+- **`E_x`** (§8.6.7) — the amendment's activation epoch: epoch 9, at block 9,650,428. The plan of 2026‑11‑10
+  was epoch 8. It is fixed by a signed amendment entry, signed before its first epoch starts, and later changes go by entry too. It
   must be a future epoch whose provider rows no root has built yet, and earlier epochs keep their fixed
   inputs.
 
@@ -4029,7 +4032,8 @@ starts at least two days after the last one passes.
   of the pot carried into its country and role, and the rest keeps carrying.
 - **CTF census** — the NO's per‑epoch, operator‑attested list of its CTF candidates: role, country, unit label
   and client id, with exclusion counts but no coldkeys or addresses. Its hash is committed on chain
-  (`commitCtfCensus`) within 600 blocks of the epoch's end, before the drand round that seeds the draw exists.
+  (`commitCtfCensus`) within half the root window of the epoch's end (600 blocks, and 7,200 from epoch 12),
+  before the drand round that seeds the draw exists.
 - **Draw / ticket** — in each country and role, the up to five units with the smallest tickets win. Tickets are
   keyed by a seed from the first drand quicknet round at least 60 s after the census commitment, and a unit
   holds one ticket per role, whatever its size.

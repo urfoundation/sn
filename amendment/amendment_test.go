@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"math/big"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,18 +99,54 @@ func TestTheDesignLinesParse(t *testing.T) {
 			}
 		}
 	}
-	// And they are the lines the design documents give, the carry contract aside.
-	for document, line := range map[string]string{
-		"../WHITEPAPER.md":     extenderLine,
-		"../CAPTURETHEFLAG.md": strings.Replace(ctfLine, testCarry, "0x<carry contract>", 1),
-	} {
-		raw, err := os.ReadFile(document)
+	// And they are the lines the design documents give.
+	documentGives(t, "../WHITEPAPER.md", extenderLine)
+	documentGives(t, "../CAPTURETHEFLAG.md", ctfLine)
+	// The extender pool's entry is signed, so these documents give its first epoch too.
+	signed, err := os.ReadFile("../amendments.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := ParseFile(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, entry := range file.Entries() {
+		if entry.Kind() != KindExtenders {
+			continue
+		}
+		line, err := entry.Line()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(raw), line) {
-			t.Fatalf("%s does not give the line %q", document, line)
+		found = true
+		for _, document := range []string{"../WHITEPAPER.md", "../CAPTURETHEFLAG.md"} {
+			if raw, err := os.ReadFile(document); err != nil || !strings.Contains(string(raw), line) {
+				t.Fatalf("%s does not give the signed line %q: %v", document, line, err)
+			}
 		}
+	}
+	if !found {
+		t.Fatal("amendments.yml has no extender pool entry")
+	}
+}
+
+// documentGives checks that a design document gives line, with whatever first epoch
+// the document states and the carry contract left open.
+func documentGives(t *testing.T, document, line string) {
+	t.Helper()
+	raw, err := os.ReadFile(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after, ok := strings.Cut(strings.Replace(line, testCarry, "0x<carry contract>", 1), ", from epoch ")
+	_, after, comma := strings.Cut(after, ",")
+	if !ok || !comma {
+		t.Fatalf("%q names no first epoch", line)
+	}
+	if !regexp.MustCompile(regexp.QuoteMeta(before) + ", from epoch [1-9][0-9]*," + regexp.QuoteMeta(after)).Match(raw) {
+		t.Fatalf("%s does not give the line %q", document, line)
 	}
 }
 
