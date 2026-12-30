@@ -93,7 +93,7 @@ Merkle claim. A fleet is matched to its UID by a **signed `client_id`s → hotke
 with deregistration churn running that tournament. Both tiers share **one** mechanism's 256-UID metagraph
 (§14); a governance split **θ** sets how much of the providers' share of the 41% miner emission flows to
 the head vs. the pools (§8.4–8.5). On SN25 that share, the **momentum** `μ`, is 1/10 at launch, and the
-native treasury multisig `ur‑reserve` receives the rest (§8.5). From epoch 8 (`E_c`) three fixed shares
+native treasury multisig `ur‑reserve` receives the rest (§8.5). From epoch 13 (`E_c`) three fixed shares
 replace θ: the pools take 4/10, the head 5/10 (the pools' while no fleet is weighted), and 1/10 funds the NOs'
 **capture the flag** pools, split by their pools' weights: a per‑country auction that pays miners for being
 present in every country (§8.5, §8.7).
@@ -220,7 +220,7 @@ Money flows in three coupled channels, all in α:
    distinct routable egress-IP count**, as their own native UIDs), and `1−θ` to the NO pools above. On SN25
    that share, the **momentum** `μ`, is 1/10 at launch: the signed treasury policy has validators weight
    the other 9/10 to two recipient UIDs of `ur‑reserve`, a native treasury multisig separate from the
-   buyback reserve (§8.5). From `E_c` (epoch 8) a tenth of the providers' share instead funds the NOs'
+   buyback reserve (§8.5). From `E_c` (epoch 13) a tenth of the providers' share instead funds the NOs'
    **capture the flag** pools, each NO's second vault‑owned UID, split by their pools' weights, and the pools
    and the head share the rest 4 : 5 (§8.5, §8.7). Validator emission (41%) flows **natively** to the independent validators
    ∝ stake × vtrust.
@@ -1222,7 +1222,7 @@ the **momentum**, is the providers' share of the native miner allocation: on SN2
 pinned by the signed treasury policy, which has validators weight `ur‑reserve`'s recipient UIDs for the
 other `1 − μ` (§8.5); without a treasury policy (testnet) `μ = 1`. With no head fleet weighted, θ cedes and
 the pools share `μ` whole. At about 1 α per block, one pool, a weighted head and θ = 3/10, that is
-0.41 × 50,400 × 1/10 × 7/10 ≈ 1,446 α per epoch. From the capture the flag start epoch `E_c` (epoch 8)
+0.41 × 50,400 × 1/10 × 7/10 ≈ 1,446 α per epoch. From the capture the flag start epoch `E_c` (epoch 13)
 the factor `(1−θ)` is the pool share of §8.5's three‑way split, 4/10, or 9/10 while no head fleet is
 weighted, and NO `n`'s CTF pool UID accrues `0.41 · E_epoch · μ · 1/10 · ŵ_n` beside it (§8.7). Demand (implied
 usage) anchors `ŵ_n` to revenue‑backed usage (§7); the consensus‑measured `Q_n` modulates it — a NO with
@@ -1462,8 +1462,8 @@ faces the deregistration tournament of §8.4. Changing `μ` takes a newly signed
 without a treasury policy (testnet) `μ = 1`. At θ = 3/10, one pool and one head fleet, the row (pool, head,
 the two recipients) is [7/100, 3/100, 9/20, 9/20], u16 [10194, 4369, 65535, 65535].
 
-**From `E_c`: three shares replace θ (capture the flag, §8.7).** From the CTF start epoch `E_c` (epoch 8, the
-owner's decision of 2026‑11‑11) the providers' share splits three ways. Of `μ`, the provider pools take
+**From `E_c`: three shares replace θ (capture the flag, §8.7).** From the CTF start epoch `E_c` (epoch 13,
+fixed by the signed amendment entry) the providers' share splits three ways. Of `μ`, the provider pools take
 **4/10**, the CTF pools **1/10** and the top‑level miners **5/10**:
 
 ```
@@ -1496,7 +1496,7 @@ named in it, as above: with the head at 5/100, under about 1/14,563 of the head 
 share funded the pool with 1,195.84 α, all of `μ`. At that scale the CTF pools get about 119.58 α an epoch, the
 pool about 478.34 α and the head about 597.92 α. Without a weighted fleet, the pool gets about 1,076.26 α.
 
-The three shares are fixed by the signed amendment entry v2 (§8.7.5), not by a successor policy, whose new hash
+The three shares are fixed by the signed amendment entry v3 (§8.7.5), not by a successor policy, whose new hash
 would leave every payout consent outside the new epochs' domain. Changing them takes a later signed entry. The
 nominal head share rises from θ = 3/10 (policy v1) to 5/10, and the nominal pool share falls from 7/10 to 4/10.
 While a fleet is weighted, these are the shares that pool and head get; without one, the head's share goes to
@@ -2393,6 +2393,10 @@ split on 2026‑11‑16).** The question numbers are those of the first draft.
 
 > **Amendment decided by the owner on 2026‑11‑11.** Capture the flag (CTF) takes effect from epoch 8
 > (`E_c = 8`), the extender pool's first epoch too, once the signed amendment entry v2 is published (§8.7.5).
+> *Update, 2026‑12‑31:* it starts with epoch 13 (`E_c = 13`, block 9,852,028, about 2027‑01‑01), by an amendment
+> entry of version 3, whose draw also takes the operator's secret and whose awards are capped at 5 α
+> ([`CAPTURETHEFLAG-DRAW-MIX.md`](CAPTURETHEFLAG-DRAW-MIX.md)). The lines, blocks and dates of epoch 8 in this section
+> are those of the first plan.
 > From `E_c` it amends §8.5's split and adds a second settlement v2 pool per network operator, with its own UID
 > (§14). vault2, the provider pool's ledger and the extender pool do not change. This section summarizes the
 > design, and `CAPTURETHEFLAG.md` gives it in full, with its formats, amounts, attacks, evidence and deployment
@@ -3549,7 +3553,7 @@ re-registers its hotkey through `registerPoolUid`, paying the burn.
 | Reserve hotkey | — | the owner‑validator hotkey, fixed when the reserve sink is created (an immutable of `STReserveSink`) | the buyback reserve's staking target (§7.4); run its delegate **take = 0** so reserve yield compounds whole |
 | `φ` / `ω` / effort‑claim deadline / dispute window | — | — | **out of scope** — parked bounty design (§9.3/§13.6, D29) |
 | **Head share** | `θ` | governance; start ~0.3, ramp | fraction of the providers' share `μ` of the 41% miner emission to top-level miners; `1−θ` to pools — **the load-bearing new dial** (§8.5); from `E_c` the three shares below replace it |
-| **Capture the flag shares** (from `E_c`) | `s_pool` / `s_ctf` / `s_head` | **4/10 / 1/10 / 5/10** of `μ` | fixed by the signed amendment entry v2, not by the policy; CTF gets exactly 1/10 when its channel is non‑empty, and while no head fleet is weighted the head's share goes to the pools only (§8.5, §8.7) |
+| **Capture the flag shares** (from `E_c`) | `s_pool` / `s_ctf` / `s_head` | **4/10 / 1/10 / 5/10** of `μ` | fixed by the signed amendment entry v3, not by the policy; CTF gets exactly 1/10 when its channel is non‑empty, and while no head fleet is weighted the head's share goes to the pools only (§8.5, §8.7) |
 | **CTF slots** (from `E_c`) | `S` | 5 provider and 5 extender slots in each of the 249 ISO 3166‑1 countries: **2,490** | each worth the epoch's fresh CTF funding ÷ 2,490; candidates present for at least half of the epoch; one ticket per /29 or /48 unit; drawn on the first drand quicknet round at least 60 s after the census commitment; unwon slots carry, and each winner takes its slot and a fifth of its pot (§8.7) |
 | **Momentum** (provider share) | `μ` | 1/10 on SN25 at launch, pinned by the signed treasury policy | the providers' share of the native miner allocation; `1 − μ` goes in equal parts to `ur‑reserve`'s recipient UIDs 170 and 250, and the whole row when no provider has weight; changing it takes a newly signed treasury policy (§8.5) |
 | Coverage weighting | — | (parked bounty design only) | up‑weights under‑sampled / weak providers (§9.3) — not in v1 (D29) |
@@ -4042,9 +4046,9 @@ starts at least two days after the last one passes.
 - **Carry contract (`STCtfCarry`)** — the immutable, ownerless contract, one per CTF pool, to whose account
   each root pays the pots and pending awards. After the root finalizes, anyone calls its `recycle`, which claims
   that account and returns the α to the CTF pool hotkey for the next close; `recycledFor` records each return.
-- **`E_c`** (§8.7.5) — capture the flag's first epoch: epoch 8, by the owner's decision, which is the extender
-  pool's `E_x` too. It is fixed, with the shares and the CTF parameters, by the signed amendment entry v2,
-  which must be signed before epoch 8 starts.
+- **`E_c`** (§8.7.5) — capture the flag's first epoch: epoch 13. The owner first decided epoch 8 (2026‑11‑11) and
+  later moved the start. It is fixed, with the shares and the CTF parameters, by the signed amendment entry v3,
+  which must be signed before epoch 13 starts.
 
 ---
 

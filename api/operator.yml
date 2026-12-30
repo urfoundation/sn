@@ -667,11 +667,11 @@ components:
       name: epoch
       in: path
       required: true
-      description: The epoch, at or after the pool's first epoch (8 for operator 1).
+      description: The epoch, at or after the pool's first epoch (13 for operator 1).
       schema:
         type: integer
         minimum: 0
-      example: 9
+      example: 13
     Role:
       name: role
       in: query

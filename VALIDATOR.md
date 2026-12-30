@@ -1129,7 +1129,7 @@ apply signed-policy max_weight_limit_u16   # v453 native getter remains 65535/no
 commit / reveal w                          # commit-reveal ON: the score / θ signal is subjective, anti-copy
 ```
 
-From capture the flag's start epoch `E_c` (epoch 8 on SN25) a third channel joins these
+From capture the flag's start epoch `E_c` (epoch 13 on SN25) a third channel joins these
 two, and capture the flag's shares replace θ (§11.5).
 
 Runtime v453 retains `MaxWeightsLimit` storage but its effective getter is
