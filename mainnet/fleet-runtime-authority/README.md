@@ -21,9 +21,10 @@ says how one comes to exist.
 | `node-subtensor` 602/3/1, `:code` `0x2100c33536a3970b725ffea30b93234c13348884b5276fba01dd61fb1942ec67`, source `2b776f21` | [`runtime-602.json`](runtime-602.json) | `6e68768296018c75a16f9ad10a5f2bc7932fff502ec3ba6a4da2825199020b20` | 2026-12-23 |
 | `node-subtensor` 603/3/1, `:code` `0x7cedc4921cd7e2e6c88de0fb8a9d0ea43236f0a6b6cb8d5969c8724e273d698d`, source `8f13c444` | [`runtime-603.json`](runtime-603.json) | `0385d7a82aef6bb5c2913939db8177a4a12db0d9a74a062e9797e6a215b65a83` | 2026-12-29 |
 | `node-subtensor` 604/3/1, `:code` `0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf`, source `c8bd005c` | [`runtime-604.json`](runtime-604.json) | `535609568acb29dffe397606c217e6b1928e5f8a82b88f3585a40ace502f01ea` | 2026-12-30 |
+| Catalog of `node-subtensor` 604/3/1, `:code` `0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf`, source `c8bd005c`, and 607/3/1, `:code` `0xb6434495131bfea122ee0ce11023128fddeda0a35a18b4a143563376e0fdfbce`, source `f28fe2cc` | [`catalog-604-607.json`](catalog-604-607.json) | `def9b880a637ab8d15bad413d0c417251e9999165597c13cb7a1ecdcd434e9d5` | 2026-12-30 |
 
 Fetch the current document's exact bytes with
-`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-604.json`,
+`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/catalog-604-607.json`,
 check them with `shasum -a 256 fleet-runtime-authority.json`, and compare the digest with
 its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. A
 document works only while the chain runs a runtime it lists. Finney never ran 500: it
@@ -32,12 +33,14 @@ the same day, to 506 at block 9,729,425 on 2026-12-15, to 507 at block 9,730,747
 the same evening, to 508 at block 9,737,440 on 2026-12-16, to 509 at block 9,750,433
 on 2026-12-18, to 600 at block 9,751,811 the same evening, to 601 at block 9,773,892 on
 2026-12-21, to 602 at block 9,781,144 on 2026-12-22, to 603 at block 9,816,432 on
-2026-12-27 and to 604 at block 9,830,527 on 2026-12-29. `runtime-604.json` lists 604,
-which Finney runs, so fleet commands that use it work. Public provider releases from `v2026.12.17-1127213230` on work with it, register
+2026-12-27, to 604 at block 9,830,527 on 2026-12-29, and to 607 at block 9,834,222 on
+2026-12-30. `catalog-604-607.json` lists 607, which Finney runs, so fleet commands that
+use it work, and 604, so they can still read what was sent under it. It doesn't list 606,
+which ran for 140 blocks in between: for a block of 606 the commands refuse. Public provider releases from `v2026.12.17-1127213230` on work with it, register
 and publish included: mainnet fleet commands check the runtime against this document, not
-against the program's own list of runtimes, to which `e208bba4` adds 604 for validators
-and the api. The releases of November 22 and 28 can't sign `register` or `publish` under
-604. Finney ran
+against the program's own list of runtimes, to which `3523b6a7` adds 606 and 607 for
+validators and the api. The releases of November 22 and 28 can't sign `register` or `publish` under
+604 or 607. Finney ran
 507 (`runtime-507.json`; source `c105acbe`, the v507 tag and release published at 23:34Z
 on 2026-12-15, after the 22:21Z enactment, which carries `32715a64`, set_children
 refusing an empty childkey update below the stake threshold, beside the spec version
@@ -57,8 +60,11 @@ published at 19:56:15Z on 2026-12-27, before the 20:00:36Z enactment) until bloc
 so fleet commands refused while it ran them. Upstream published the v604 tag and release
 (`c8bd005c`, which the release names) at 19:21:47Z on 2026-12-29, after the 18:59:36Z
 enactment. The document's source is the tag's commit; the release's `subtensor.wasm` is
-`:code`, and an independent srtool rebuild of `c8bd005c` reproduces it. The documents above it stay
-here, but they no longer work: Finney runs none of their runtimes. When Finney upgrades
+`:code`, and an independent srtool rebuild of `c8bd005c` reproduces it. 607's source is
+`f28fe2cc`, which upstream tagged v607; `91c0a68b`, its merge into upstream's `main`, has
+the same tree. Finney serves the release's `:code`, and an independent srtool rebuild of
+that tree reproduces it. The documents above the catalog
+stay here, but they no longer work: Finney runs none of their runtimes. When Finney upgrades
 to a runtime no published document lists, mainnet fleet commands refuse until one that
 lists it is published here.
 
