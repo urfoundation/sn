@@ -3,7 +3,7 @@
 December 31, 2026. All times are UTC estimates from block numbers at 12 seconds per block, as on the mainnet timeline,
 and can move by a few minutes. Finalized chain state governs.
 
-Capture the flag starts with SN25 settlement epoch 13, which starts at block 9,852,028, about January 1, 2027 at 18:40.
+Capture the flag starts with SN25 settlement epoch 13, which starts at block 9,852,028, about January 1, 2027 at 22:26.
 It replaces the dates of the [notice of November 11](2026-11-11-capture-the-flag.md), whose start the
 [notice of December 1](2026-12-01-epoch-7-root-and-epoch-8-zero-price.md) postponed. Two things changed since that
 notice: the draw mixes in a secret of the operator's own, and each award is capped at 5 α.
@@ -112,11 +112,11 @@ pool account it never expires. URnetwork does not touch and is not responsible f
 
 | Step | Block | About |
 | --- | --- | --- |
-| Epoch 12 | 9,801,628 to 9,852,027 | December 25, 18:40 to January 1, 18:40 |
-| Epoch 13 starts; presence counts from here | 9,852,028 | January 1, 18:40 |
-| Epoch 13 ends | 9,902,428 | January 8, 18:40 |
-| Its list committed by, at the latest; the draw follows | 9,909,628 | January 9, 18:40 |
-| Its root committed by, at the latest, with the provider pool's | 9,916,828 | January 10, 18:40 |
+| Epoch 12 | 9,801,628 to 9,852,027 | December 25, 18:40 to January 1, 22:26 |
+| Epoch 13 starts; presence counts from here | 9,852,028 | January 1, 22:26 |
+| Epoch 13 ends | 9,902,428 | January 8, 22:26 |
+| Its list committed by, at the latest; the draw follows | 9,909,628 | January 9, 22:26 |
+| Its root committed by, at the latest, with the provider pool's | 9,916,828 | January 10, 22:26 |
 | Its claims open, after the validator's approval and the 14,400-block challenge period | | January 10 to 12 |
 
 Since epoch 12, a root can be committed up to 14,400 blocks after its epoch's end, and the operator's list up to half

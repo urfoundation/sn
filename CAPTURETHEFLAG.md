@@ -1491,7 +1491,7 @@ extenders compete from the first CTF epoch. CTF's extender conditions use E1 and
 census, whose shadow runs in epochs 6 and 7 exercise them.
 
 *Update, 2026‑12‑09.* Capture the flag did not start with epoch 8; its first epoch is announced once its pool
-is registered. (*Update, 2026‑12‑31:* it is epoch 13, at block 9,852,028, about 2027‑01‑01 at 18:40 UTC.) Where this plan says the entry v2, read the entry v3, with `award cap 5 alpha` (§2.4; §12.1,
+is registered. (*Update, 2026‑12‑31:* it is epoch 13, at block 9,852,028, about 2027‑01‑01 at 22:26 UTC.) Where this plan says the entry v2, read the entry v3, with `award cap 5 alpha` (§2.4; §12.1,
 items 31 to 36). Before it is signed:
 
 - the server, validator and `snclaim` releases that read version 3 are out, since a reader that predates it
