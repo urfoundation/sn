@@ -20,9 +20,10 @@ says how one comes to exist.
 | `node-subtensor` 600/3/1, `:code` `0x334855c0480954ea8f29ec080bf073fc6df55448b8a37c581de2983472f18a27`, source `e51a5410` | [`runtime-600.json`](runtime-600.json) | `b7eafed4b6e3c4d5059312b072e2f25638a1a61b51073d094dd122ae7b22a3df` | 2026-12-18 |
 | `node-subtensor` 602/3/1, `:code` `0x2100c33536a3970b725ffea30b93234c13348884b5276fba01dd61fb1942ec67`, source `2b776f21` | [`runtime-602.json`](runtime-602.json) | `6e68768296018c75a16f9ad10a5f2bc7932fff502ec3ba6a4da2825199020b20` | 2026-12-23 |
 | `node-subtensor` 603/3/1, `:code` `0x7cedc4921cd7e2e6c88de0fb8a9d0ea43236f0a6b6cb8d5969c8724e273d698d`, source `8f13c444` | [`runtime-603.json`](runtime-603.json) | `0385d7a82aef6bb5c2913939db8177a4a12db0d9a74a062e9797e6a215b65a83` | 2026-12-29 |
+| `node-subtensor` 604/3/1, `:code` `0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf`, source `c8bd005c` | [`runtime-604.json`](runtime-604.json) | `535609568acb29dffe397606c217e6b1928e5f8a82b88f3585a40ace502f01ea` | 2026-12-30 |
 
 Fetch the current document's exact bytes with
-`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-603.json`,
+`curl -fsSL -o fleet-runtime-authority.json https://raw.githubusercontent.com/urfoundation/sn/main/mainnet/fleet-runtime-authority/runtime-604.json`,
 check them with `shasum -a 256 fleet-runtime-authority.json`, and compare the digest with
 its row above and with the one on ur.xyz's miner docs and ur.io's Top 200 page. A
 document works only while the chain runs a runtime it lists. Finney never ran 500: it
@@ -30,13 +31,13 @@ went from 499 to 501 at block 9,693,957 on 2026-12-10 and to 502 at block 9,695,
 the same day, to 506 at block 9,729,425 on 2026-12-15, to 507 at block 9,730,747
 the same evening, to 508 at block 9,737,440 on 2026-12-16, to 509 at block 9,750,433
 on 2026-12-18, to 600 at block 9,751,811 the same evening, to 601 at block 9,773,892 on
-2026-12-21, to 602 at block 9,781,144 on 2026-12-22 and to 603 at block 9,816,432 on
-2026-12-27. `runtime-603.json` lists 603, which Finney runs, so fleet commands that use
-it work. Public provider releases from `v2026.12.17-1127213230` on work with it, register
+2026-12-21, to 602 at block 9,781,144 on 2026-12-22, to 603 at block 9,816,432 on
+2026-12-27 and to 604 at block 9,830,527 on 2026-12-29. `runtime-604.json` lists 604,
+which Finney runs, so fleet commands that use it work. Public provider releases from `v2026.12.17-1127213230` on work with it, register
 and publish included: mainnet fleet commands check the runtime against this document, not
-against the program's own list of runtimes, to which `c5f845dc` adds 603 for validators
+against the program's own list of runtimes, to which `e208bba4` adds 604 for validators
 and the api. The releases of November 22 and 28 can't sign `register` or `publish` under
-603. Finney ran
+604. Finney ran
 507 (`runtime-507.json`; source `c105acbe`, the v507 tag and release published at 23:34Z
 on 2026-12-15, after the 22:21Z enactment, which carries `32715a64`, set_children
 refusing an empty childkey update below the stake threshold, beside the spec version
@@ -50,12 +51,13 @@ block 9,773,891, and 601 (source `26b0fa55`, `:code`
 `0xa98bc8fce22ffcf5217bc9dffb6a459369be1e0fc29be14467c75121b2c2bf7c`) until block
 9,781,143, and 602 (`runtime-602.json`; source `2b776f21`, the v602 tag and release
 published at 21:37:57Z on 2026-12-22, before the 22:23:00Z enactment) until block
-9,816,431. No document lists 509 or 601: Finney had moved on before one was published,
-so fleet commands refused while it ran them. Upstream published the v603 tag and release
-(`8f13c444`, which its `upgrade-manifest.json`, `pending-release.json` and srtool digest
-name) at 19:56:15Z on 2026-12-27, before the 20:00:36Z enactment. The document's source is the
-tag's commit; the release's `subtensor.wasm` is `:code`, and an independent srtool
-rebuild of `8f13c444` reproduces it. The documents above it stay
+9,816,431, and 603 (`runtime-603.json`; source `8f13c444`, the v603 tag and release
+published at 19:56:15Z on 2026-12-27, before the 20:00:36Z enactment) until block
+9,830,526. No document lists 509 or 601: Finney had moved on before one was published,
+so fleet commands refused while it ran them. Upstream published the v604 tag and release
+(`c8bd005c`, which the release names) at 19:21:47Z on 2026-12-29, after the 18:59:36Z
+enactment. The document's source is the tag's commit; the release's `subtensor.wasm` is
+`:code`, and an independent srtool rebuild of `c8bd005c` reproduces it. The documents above it stay
 here, but they no longer work: Finney runs none of their runtimes. When Finney upgrades
 to a runtime no published document lists, mainnet fleet commands refuse until one that
 lists it is published here.
