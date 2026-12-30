@@ -1,0 +1,52 @@
+{
+  "schema": "urnetwork-mainnet-fleet-runtime-authority-v2",
+  "native_chain": "Bittensor",
+  "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "evm_chain_id": 964,
+  "netuid": 25,
+  "coordinator": "0xc18925925e2b7bb9059b7d696b8c92762ae86406",
+  "runtime_catalog": [
+    {
+      "runtime_source_commit": "c8bd005c7df37d4144a8d11881c51f6cfd2392d1",
+      "runtime_review_sha256": "92de0bb3fb6097ea6e94d9c84eab978fb92c9ca98a7958a87303f5d14a16e553",
+      "runtime_version": {
+        "specName": "node-subtensor",
+        "specVersion": 604,
+        "transactionVersion": 3,
+        "stateVersion": 1
+      },
+      "runtime_code_hash": "0xd64f4d424435dc3fe6938f9ffaea60394fc3f2aff4640241715c7f7e143dbcaf",
+      "runtime_metadata_hash": "0x9712e9fb77f3f698741ff9375618b8c902249ec74148cd7b08e9944e309a5e29",
+      "purposes": [
+        "fleet-registration-read-v1",
+        "fleet-registration-write-v1",
+        "fleet-commitment-read-v1",
+        "fleet-commitment-write-v1",
+        "fleet-dispatch-read-v1",
+        "fleet-frontier-read-v1",
+        "fleet-frontier-write-v1"
+      ]
+    },
+    {
+      "runtime_source_commit": "f28fe2cc5b6354987f56e90626a4657fb78a03fa",
+      "runtime_review_sha256": "c10008e41f710d1a06cd6c2a0d2fb996785829b5037f17cb2e827b069cee9b47",
+      "runtime_version": {
+        "specName": "node-subtensor",
+        "specVersion": 607,
+        "transactionVersion": 3,
+        "stateVersion": 1
+      },
+      "runtime_code_hash": "0xb6434495131bfea122ee0ce11023128fddeda0a35a18b4a143563376e0fdfbce",
+      "runtime_metadata_hash": "0xb839b6c415f7e28855b4c354aab020e3cc7ba51c0ff90b0fb8a054298364e89f",
+      "purposes": [
+        "fleet-registration-read-v1",
+        "fleet-registration-write-v1",
+        "fleet-commitment-read-v1",
+        "fleet-commitment-write-v1",
+        "fleet-dispatch-read-v1",
+        "fleet-frontier-read-v1",
+        "fleet-frontier-write-v1"
+      ]
+    }
+  ]
+}
