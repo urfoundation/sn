@@ -83,11 +83,6 @@ live_modules=(
 # - sdk/egress is a program of its own, published as an image and a package.
 # - sdk/packaging builds and publishes the language packages around sdk/cgo.
 # - sdk/tools/regionorder writes a generated table of the SDK.
-# - server/connect/sim-latency/baseline is a separate dataset. Its module
-#   boundary keeps preserved analysis inputs out of executable server packages.
-#   Its prelaunch-cold-r9-2026-10-25/principal-reproduction module is part of
-#   that dataset.
-# - server/tools/competition-* are standalone competition tools.
 # - sidecar/cli builds the ur binary, which the sidecar's own release publishes.
 # - sidecar/goapp/testdata/notes is the example app that goapp's tests build.
 # - sidecar/mlsinterop holds the differential MLS and git test peers.
@@ -100,12 +95,6 @@ non_release_modules=(
   sdk/egress
   sdk/packaging
   sdk/tools/regionorder
-  server/connect/sim-latency/baseline
-  server/connect/sim-latency/baseline/prelaunch-cold-r9-2026-10-25/principal-reproduction
-  server/tools/competition-census-memory-projector
-  server/tools/competition-qa-capacity-guard
-  server/tools/competition-qualification-index
-  server/tools/competition-worker-image-archive
   sidecar/cli
   sidecar/goapp/testdata/notes
   sidecar/mlsinterop

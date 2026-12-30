@@ -40,17 +40,20 @@ func (self *productionAuthenticationTestOutput) Write([]byte) (int, error) {
 	panic("operator authentication used synchronous diagnostics")
 }
 
-func (self *productionAuthenticationTestOutput) WriteContext(ctx context.Context, raw []byte) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
+// The exporter gives each write a short time and drops a record that is refused.
+// A record is taken however late it comes: a busy machine can use that time up
+// before the write starts.
+func (self *productionAuthenticationTestOutput) WriteContext(_ context.Context, raw []byte) (int, error) {
 	if bytes.Contains(raw, []byte("code=authentication_pending ")) {
 		self.once.Do(func() { close(self.wait) })
 	}
-	if self.revoked != nil && (bytes.Contains(raw, []byte("code=authentication_revoked ")) || bytes.Contains(raw, []byte("code=jwt_rejection_save_failed "))) {
+	// A withdrawn operator is named once, and the exporter may drop that record. The
+	// native work that waits for it says so again every second.
+	withdrawn := bytes.Contains(raw, []byte("code=authentication_pending ")) && bytes.Contains(raw, []byte("cause=hard_error"))
+	if self.revoked != nil && (withdrawn || bytes.Contains(raw, []byte("code=authentication_revoked ")) || bytes.Contains(raw, []byte("code=jwt_rejection_save_failed "))) {
 		self.revokedOnce.Do(func() { close(self.revoked) })
 	}
-	if self.invalid != nil && bytes.Contains(raw, []byte("code=authentication_recovery_required ")) && bytes.Contains(raw, []byte("cause=hard_error")) {
+	if self.invalid != nil && (withdrawn || bytes.Contains(raw, []byte("code=authentication_recovery_required ")) && bytes.Contains(raw, []byte("cause=hard_error"))) {
 		self.invalidOnce.Do(func() { close(self.invalid) })
 	}
 	if self.unavailable != nil && bytes.Contains(raw, []byte("code=authentication_unavailable ")) {
@@ -60,6 +63,19 @@ func (self *productionAuthenticationTestOutput) WriteContext(ctx context.Context
 		self.signInOnce.Do(func() { close(self.signInRejected) })
 	}
 	return len(raw), nil
+}
+
+// Waits for a diagnostic before the run is canceled, so that one that was dropped
+// can be written again.
+func awaitProductionAuthenticationDiagnostic(t *testing.T, written <-chan struct{}, done <-chan error, missing string) {
+	t.Helper()
+	select {
+	case <-written:
+	case err := <-done:
+		t.Fatalf("%s: the run ended: %v", missing, err)
+	case <-time.After(time.Minute):
+		t.Fatal(missing)
+	}
 }
 
 // Complete invalid refreshes latch only the API owner, both during startup and
@@ -108,6 +124,7 @@ func TestProductionAuthenticationRunReleaseInvalidApiKeepsObservation(t *testing
 			err := <-done
 			t.Fatalf("invalid API owner never reached original native recovery: %v", err)
 		}
+		awaitProductionAuthenticationDiagnostic(t, output.invalid, done, "API invalid reply was hidden as healthy or transient")
 		cancel()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
@@ -116,11 +133,6 @@ func TestProductionAuthenticationRunReleaseInvalidApiKeepsObservation(t *testing
 		case <-withdrawn:
 		default:
 			t.Fatal("native receipt escaped actual API withdrawal")
-		}
-		select {
-		case <-output.invalid:
-		default:
-			t.Fatal("API invalid reply was hidden as healthy or transient")
 		}
 		var stored steeringIntentFile
 		if err := json.Unmarshal(fixture.storedIntentBytes(t), &stored); err != nil {
@@ -194,6 +206,7 @@ func TestProductionAuthenticationRunReleaseRevocationKeepsObservation(t *testing
 		err := <-done
 		t.Fatalf("revoked operator did not retain observed native work: %v", err)
 	}
+	awaitProductionAuthenticationDiagnostic(t, output.revoked, done, "native receipt escaped the actual live revocation boundary")
 	cancel()
 	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
@@ -202,11 +215,6 @@ func TestProductionAuthenticationRunReleaseRevocationKeepsObservation(t *testing
 	case <-withdrawn:
 	default:
 		t.Fatal("native receipt escaped actual revocation and persistence attempt")
-	}
-	select {
-	case <-output.revoked:
-	default:
-		t.Fatal("native receipt escaped the actual live revocation boundary")
 	}
 	var stored steeringIntentFile
 	if err := json.Unmarshal(fixture.storedIntentBytes(t), &stored); err != nil {

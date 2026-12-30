@@ -2,7 +2,8 @@
 
 **Status:** approved 2026-11-17 ~20:15Z ("Approve, ride 11-27"): the
 recommendations of §9 items 1-8 and 12, built on branches for the validator
-release before 2026-11-27 18:28Z. Not live. Items 9 (UID 210), 10 (the seven
+release before 2026-11-27 18:28Z. Live from epoch 8's first block, 9,600,028,
+on 2026-11-27. Items 9 (UID 210), 10 (the seven
 fleets) and 11 (board precision) stay open. On 2026-11-17 ~19:45Z the owner chose
 "durable fix only": no stopgap admissions and no limit raise in the meantime.
 

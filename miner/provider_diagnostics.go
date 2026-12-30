@@ -52,6 +52,8 @@ const (
 	providerProxyUdpEnabled
 	// a proxy slot carries tcp only: its proxy carries no udp now
 	providerProxyUdpTcpOnly
+	// every slot's client was signed out (signed_out_provider.go)
+	providerSignedOut
 )
 
 // The guidance of a rejected or no longer renewable network sign-in. The
@@ -221,6 +223,8 @@ func (self *providerDiagnostics) observeGuided(event providerDiagnosticEvent, pr
 		code = "proxy_udp_enabled"
 	case providerProxyUdpTcpOnly:
 		code = "proxy_udp_tcp_only"
+	case providerSignedOut:
+		domain, code = "authentication", "signed_out"
 	}
 	if event != providerExtenderObserved {
 		extender = nil
@@ -231,6 +235,9 @@ func (self *providerDiagnostics) observeGuided(event providerDiagnosticEvent, pr
 	guidance := ""
 	if event == providerStartupRecoveryRequired {
 		guidance = "Check proxy slots and restore original provider custody. Known new work: --allow-client-registration. Verified original legacy key/JWT: --adopt-legacy-provider-key. See miner/PROVIDER-REGISTRATION.md."
+	}
+	if event == providerSignedOut {
+		guidance = signedOutProviderStartText + " (For an operator of provide --all-operators: `provider auth --operator=<domain>`.)"
 	}
 	if event == providerWorkCaptureRequired {
 		guidance = "Restore the reviewed whole-work profile, original provider identity and private outbox. Supply --whole-work-capture and --whole-work-capture-sha256. See miner/PROVIDER-WHOLE-WORK.md."

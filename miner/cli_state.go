@@ -11,6 +11,7 @@ import (
 
 	gojwt "github.com/golang-jwt/jwt/v5"
 
+	"github.com/urfoundation/sn/clientauth"
 	"github.com/urfoundation/sn/operatorlist"
 )
 
@@ -232,7 +233,10 @@ type minerDevice struct {
 	hasHistory bool
 	// registered: the network gave some slot of this device a client
 	registered bool
-	clientId   string
+	// signedOut: every slot's client was signed out, so no start uses this
+	// identity again (signed_out_provider.go)
+	signedOut bool
+	clientId  string
 }
 
 func readMinerDevice() minerDevice {
@@ -261,6 +265,9 @@ func readMinerDeviceIn(dir string) minerDevice {
 		if strings.HasSuffix(name, ".jwt") {
 			device.registered = true
 		}
+	}
+	if signedOut, err := clientauth.SignedOutProvider(filepath.Join(dir, "jwt")); err == nil {
+		device.signedOut = signedOut
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, ".provider.jwt")); err == nil {
 		device.clientId = unverifiedJwtString(strings.TrimSpace(string(raw)), "client_id")

@@ -123,6 +123,9 @@ type fakeBlock struct {
 	pruned     bool
 }
 
+// Nodes of release v604 and later refuse a state_queryStorageAt with more keys.
+const maxStorageKeys = 1000
+
 type fakeChain struct {
 	t         *testing.T
 	head      string
@@ -238,6 +241,9 @@ func (self *fakeChain) call(ctx context.Context, result any, method string, para
 		keys, _ := params[0].([]string)
 		if at(1) != self.head {
 			return errors.New("storage read away from the head")
+		}
+		if len(keys) > maxStorageKeys {
+			return fmt.Errorf("too many keys: %d, at most %d", len(keys), maxStorageKeys)
 		}
 		changes := [][2]*string{}
 		for _, key := range keys {
