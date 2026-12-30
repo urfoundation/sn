@@ -14,8 +14,8 @@ The upstream module occupies about 5.5 MiB on disk. This import omits upstream
 occupy about 4.5 MiB with the local tests. `UPSTREAM.sha256` records the original
 bytes of every imported file. The owned runtime changes are in
 `gethrpc/client.go`, `gethrpc/handler.go`, `gethrpc/http.go`,
-`gethrpc/http_response.go`, `gethrpc/subscription.go`, `scale/codec.go`,
-`scale/limits.go` and `types/metadataV14.go`; `UPSTREAM.patch` records them,
+`gethrpc/http_response.go`, `gethrpc/subscription.go`, `gethrpc/websocket.go`,
+`scale/codec.go`, `scale/limits.go` and `types/metadataV14.go`; `UPSTREAM.patch` records them,
 including the new admission files. Reversing that patch
 in a temporary copy makes every entry in `UPSTREAM.sha256` match. The root
 Apache 2.0 license and the gethrpc LGPLv3 `COPYING`, `COPYING.LESSER`, and `AUTHORS`
@@ -118,6 +118,12 @@ publication; non-success status bodies are never read or copied to diagnostics.
 Trailing JSON, late read/close/cancellation errors, foreign single IDs and
 missing/duplicate/foreign/excess batch IDs refuse the complete response without
 partial publication. Notifications do not acquire a response-channel owner.
+
+A websocket client has the same cap for each message it reads. Upstream gives
+it the 5 MiB limit on a server's requests, but `chain_getBlock` of a block that
+carries a runtime upgrade is larger, so a scan of such blocks stopped there. A
+websocket server's limit on requests is unchanged. `websocket_response_test.go`
+and SN's `TestReceiptScanPassesRuntimeUpgradeBlockOverWebsocket` cover both.
 
 Configured CRV4 allowlisted metadata reads and mainnet discovery already had
 separate finite admission. This shared boundary closes direct/unmarked native

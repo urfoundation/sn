@@ -58,6 +58,9 @@ func providePreflight(opts docopt.Opts, start bool, in *os.File, out io.Writer, 
 	if allow, _ := opts.Bool("--allow-client-registration"); !start || allow || device.registered {
 		return true
 	}
+	if signedOutProviderStart(device, cliIsTerminal(in) && cliIsTerminal(out), stderr) {
+		return false
+	}
 	if device.hasHistory {
 		// an earlier first start made the key but never got a client;
 		// only a person who sees this finishes it without the flag
@@ -87,6 +90,16 @@ func providePreflight(opts docopt.Opts, start bool, in *os.File, out io.Writer, 
 	}
 	// a signed-in device that never registered registers by itself
 	// (clientauth ProviderClientKeyOptions.SelfRegister)
+	return true
+}
+
+// Whether a person's start can only fail because the device was signed out. A
+// service starts all the same: its next restart after a sign-in registers.
+func signedOutProviderStart(device minerDevice, terminal bool, stderr io.Writer) bool {
+	if !device.signedOut || !terminal {
+		return false
+	}
+	writeCliError(stderr, signedOutProviderStartText)
 	return true
 }
 
@@ -258,6 +271,12 @@ func (self *startTerminalUi) finish(err error, interrupted bool) {
 	switch {
 	case interrupted:
 		fmt.Fprintln(self.out, "\nStopped.")
+	case readMinerDevice().signedOut:
+		// signed out while it ran, or since the check before the start
+		if err != nil {
+			fmt.Fprintf(self.log, "provider start: the miner stopped: %v\n", err)
+		}
+		fmt.Fprintf(self.out, "\n%s %s\n", cliRed(self.out, "✗"), signedOutProviderStartText)
 	case err != nil:
 		fmt.Fprintf(self.log, "provider start: the miner stopped: %v\n", err)
 		if strings.Contains(err.Error(), "requires recovery") || strings.Contains(err.Error(), "requires_explicit_recovery") || strings.Contains(err.Error(), "retained history") {

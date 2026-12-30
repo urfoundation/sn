@@ -32,6 +32,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -782,6 +783,47 @@ func TestCustodyDetRemoveRefusedByANonSharingHolder(t *testing.T) {
 	}
 	if raw, err := store.read("client.jwt"); err != nil || string(raw) != "original" {
 		t.Fatalf("a refused removal changed the leaf: %q %v", raw, err)
+	}
+}
+
+// Setting an entry aside waits for a holder as a removal does, and a holder
+// that stays leaves the entry where it was. A directory moves whole.
+//
+// Regression caught: a move that opens the entry once, so that a reader's
+// brief hold leaves a signed-out identity half moved.
+func TestCustodyDetSetAsideUnderANonSharingHolder(t *testing.T) {
+	store := openTestStore(t, newRegistrationStorePath(t))
+	if err := store.write("client.jwt", []byte("original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(store.path, "client.jwt.wallet-consent"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := store.setAsideDirectory("set-aside")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	holder := detHoldWithoutShareDelete(t, filepath.Join(store.path, "client.jwt"))
+	if err := store.moveLeaf("client.jwt", directory); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		t.Fatalf("move under a holder that stays: %v, want a sharing violation", err)
+	}
+	if raw, err := store.read("client.jwt"); err != nil || string(raw) != "original" {
+		t.Fatalf("a refused move changed the leaf: %q %v", raw, err)
+	}
+	// the holder lets go while the move waits
+	released := make(chan error, 1)
+	time.AfterFunc(50*time.Millisecond, func() { released <- windows.CloseHandle(holder) })
+	for _, name := range []string{"client.jwt", "client.jwt.wallet-consent"} {
+		if err := store.moveLeaf(name, directory); err != nil {
+			t.Fatalf("move of %s: %v", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(store.path, "set-aside", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-released; err != nil {
+		t.Fatal(err)
 	}
 }
 

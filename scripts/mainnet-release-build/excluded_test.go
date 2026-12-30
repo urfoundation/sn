@@ -36,7 +36,7 @@ func TestReleaseBuildRefusesExcludedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool := excludedModule{Directory: filepath.Join(workspace, "server", "tools", "competition-qualification-index"), Path: "competitionqualificationindex"}
+	tool := excludedModule{Directory: filepath.Join(workspace, "server", "tools", "synthetic-tool"), Path: "synthetic-tool.example"}
 	excluded := []excludedModule{tool}
 	clean := []buildModule{
 		{Path: "github.com/urnetwork/server", Directory: filepath.Join(workspace, "server")},
@@ -88,16 +88,16 @@ func TestReleaseBuildReadsExcludedModuleDeclarations(t *testing.T) {
 	if identities, err := releaseExcludedModuleIdentities(config); err != nil || len(identities) != 0 {
 		t.Fatalf("empty workspace identified %+v: %v", identities, err)
 	}
-	directory := filepath.Join(workspace, "server", "tools", "competition-qa-capacity-guard")
+	directory := filepath.Join(workspace, "connect", "vlessinterop")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := filepath.Join(directory, "go.mod")
-	if err := os.WriteFile(manifest, []byte("// A standalone tool.\nmodule operator-capacity-guard.example/tests // its own module\n\ngo 1.27\n"), 0o600); err != nil {
+	if err := os.WriteFile(manifest, []byte("// A standalone tool.\nmodule synthetic-tool.example/tests // its own module\n\ngo 1.27\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities, err := releaseExcludedModuleIdentities(config)
-	if err != nil || !slices.Equal(identities, []excludedModule{{Directory: directory, Path: "operator-capacity-guard.example/tests"}}) {
+	if err != nil || !slices.Equal(identities, []excludedModule{{Directory: directory, Path: "synthetic-tool.example/tests"}}) {
 		t.Fatalf("excluded module identities %+v: %v", identities, err)
 	}
 	if err := os.WriteFile(manifest, []byte("module \"example.invalid/quoted\"\n"), 0o600); err != nil {

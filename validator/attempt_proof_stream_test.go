@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Proof bytes are independent fixture expectations, never read back from the
@@ -357,15 +358,22 @@ func TestDiskAttemptProofProjectionWarmCursorRejectsSameLengthRewrite(t *testing
 		if err := os.WriteFile(store.path, corrupt, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(store.path, before.ModTime(), before.ModTime()); err != nil {
-			t.Fatal(err)
-		}
-		after, err := os.Stat(store.path)
-		if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-			t.Fatalf("rewrite did not preserve inode/size/mtime: %v", err)
-		}
-		if attemptLedgerSameFileState(before, after) {
-			t.Fatal("filesystem did not establish changed native write-state")
+		// A filesystem's clock may move only every few milliseconds, and until it does
+		// the rewrite has the change time of the write before it.
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			if err := os.Chtimes(store.path, before.ModTime(), before.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(store.path)
+			if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+				t.Fatalf("rewrite did not preserve inode/size/mtime: %v", err)
+			}
+			if !attemptLedgerSameFileState(before, after) {
+				break
+			}
+			if deadline.Before(time.Now()) {
+				t.Fatal("filesystem did not establish changed native write-state")
+			}
 		}
 		if extend {
 			for _, record := range fixture.recordTs[8:] {

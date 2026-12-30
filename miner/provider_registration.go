@@ -104,10 +104,17 @@ func providerRegistrationRetryCause(err error, depth int, budget *minerReadCause
 }
 
 // A registration the server refused for its network sign-in (a 401 on the
-// request that carried the token) needs a new sign-in, not custody recovery.
-func providerAuthenticationRecoveryEvent(err error) providerDiagnosticEvent {
+// request that carried the token) needs a new sign-in, not custody recovery,
+// and so does a provider that was signed out in every slot.
+func providerAuthenticationRecoveryEvent(err error, networkJwtPath string) providerDiagnosticEvent {
 	if clientauth.IsNetworkCredentialRejected(err) {
 		return providerNetworkSignInRejected
+	}
+	var refused *clientauth.RegistrationRefusedError
+	if errors.As(err, &refused) && refused.Code == "client_revoked" {
+		if signedOut, err := clientauth.SignedOutProvider(networkJwtPath); err == nil && signedOut {
+			return providerSignedOut
+		}
 	}
 	return providerStartupRecoveryRequired
 }

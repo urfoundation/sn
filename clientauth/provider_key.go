@@ -1,7 +1,9 @@
 // Provider key custody precedes client allocation and spans all proxy workers.
 // A missing retained key is recovery work, never a request for a new identity,
 // except on a signed-in device that never sent a registration, which
-// registers by itself (ProviderClientKeyOptions.SelfRegister).
+// registers by itself (ProviderClientKeyOptions.SelfRegister). A device whose
+// signed-out identity a person's sign-in set aside is such a device again
+// (SetAsideSignedOutProvider).
 package clientauth
 
 import (
@@ -52,7 +54,9 @@ type ProviderClientKeyOwner struct {
 // stopped before any request finishes the same way. Everything else keeps its
 // refusal: no sign-in, client history without its key, a key that differs
 // from its marker, a request already sent and unsafe custody. Like
-// AllowCreate, it is exclusive with legacy adoption.
+// AllowCreate, it is exclusive with legacy adoption. A signed-out identity
+// keeps its refusal too; only once a person's sign-in moved the whole of it
+// aside does the directory hold no provider file and register here.
 type ProviderClientKeyOptions struct {
 	AllowCreate    bool
 	AdoptLegacyKey bool
@@ -302,7 +306,9 @@ func (self *ProviderClientKeyOwner) PersistClientJwt(clientPath, token string) (
 }
 
 // A confirmed rejection is sticky in original provider custody. It never reads
-// a replacement directory's bootstrap or uses fresh login as creation authority.
+// a replacement directory's bootstrap or uses fresh login as creation
+// authority. The one way on is a person's sign-in, which moves the rejected
+// identity aside whole (SetAsideSignedOutProvider); the client stays rejected.
 func (self *ProviderClientKeyOwner) RejectClientJwt(clientPath string) (returnErr error) {
 	if self == nil || self.store == nil || !providerClientCredentialName(filepath.Base(clientPath)) {
 		return errors.New("provider rejection lacks owned credential custody")

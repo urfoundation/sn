@@ -616,10 +616,10 @@ func TestStartNetworkTokenRenewalRenewsOverTheApi(t *testing.T) {
 
 func TestProviderAuthenticationRecoveryEventNamesARejectedSignIn(t *testing.T) {
 	rejected := fmt.Errorf("provider client identity requires recovery: %w", &clientauth.NetworkCredentialRejectedError{})
-	if providerAuthenticationRecoveryEvent(rejected) != providerNetworkSignInRejected {
+	if providerAuthenticationRecoveryEvent(rejected, "") != providerNetworkSignInRejected {
 		t.Fatal("a rejected sign-in was reported as custody recovery")
 	}
-	if providerAuthenticationRecoveryEvent(errors.New("custody")) != providerStartupRecoveryRequired {
+	if providerAuthenticationRecoveryEvent(errors.New("custody"), "") != providerStartupRecoveryRequired {
 		t.Fatal("custody recovery lost its event")
 	}
 	sink := &providerDiagnosticRecorder{records: make(chan []byte, 8)}

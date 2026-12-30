@@ -606,11 +606,14 @@ func auth(opts docopt.Opts) error {
 			return fmt.Errorf("network token was not written: %w", err)
 		}
 		fmt.Printf("Jwt written to %s\n", jwtPath)
-		if cliIsTerminal(os.Stdout) {
-			signIn := readMinerSignIn()
-			if signIn.networkName != "" {
-				fmt.Printf("Signed in to network %q.\n", signIn.networkName)
-			}
+		terminal := cliIsTerminal(os.Stdout)
+		if signIn := readMinerSignIn(); terminal && signIn.networkName != "" {
+			fmt.Printf("Signed in to network %q.\n", signIn.networkName)
+		}
+		if err := setAsideSignedOutProvider(opts, jwtPath, os.Stdout); err != nil {
+			return err
+		}
+		if terminal {
 			fmt.Println("Next: provider start")
 		}
 	}
@@ -1090,7 +1093,7 @@ func (self providerRunSettings) run(parent context.Context, writer io.Writer) (r
 		byClientJwt, clientId, err := authenticateProvider(proxyCtx, api, networkJwtPath, clientJwtPath, keyOwner, providerRegistrationSlot(proxySettings), allowRegistration, self.registrationRetry, output, index)
 		if err != nil {
 			if proxyCtx.Err() == nil {
-				output.observe(providerAuthenticationRecoveryEvent(err), index, true, err, 0, nil)
+				output.observe(providerAuthenticationRecoveryEvent(err, networkJwtPath), index, true, err, 0, nil)
 			}
 			return err
 		}
