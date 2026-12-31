@@ -10,6 +10,14 @@
 // restored from an older backup, an unfinished intent, a very long gap or an expired
 // approval still holds for a person.
 //
+// A chain that stops while an intent is pending can end it: resumed under a later
+// runtime, it refuses the signed bytes for good, and by then native epochs have
+// passed. That failed intent stays the newest retained decision, which the next one
+// follows, but it was never public. Its gap has an edge too, when the intent is
+// proved never to have been in a block and the chain still shows the applied intent
+// before it as the hotkey's last public decision. Only this owner proves that, so a
+// pinned edge still needs an applied predecessor.
+//
 // Recorded edges live beside the intent history they describe, in the v2 bridge wire,
 // and join any pinned edges at the next start. The process restarts to admit one, so
 // every check that reads a bridge sees exactly what a pinned file would have given it.
@@ -59,10 +67,17 @@ func (self *productionNativeGapEdgeRecorded) Error() string {
 
 // The whole rule, on facts the caller has read: empty when an edge may be recorded.
 func releaseNativeGapOwnEdgeRefusal(plainProduction bool, current *SteeringIntent, nativeEpoch uint64, approved func(uint64) bool, observed *crv4.FinalizedCommitment) string {
+	return releaseNativeGapOwnEdgeRefusalAfter(plainProduction, current, current, nativeEpoch, approved, observed)
+}
+
+// public is the last decision of this history that was in a block: current
+// itself, or the applied intent before failed ones that never were. The edge
+// starts at current, the slot must still hold public.
+func releaseNativeGapOwnEdgeRefusalAfter(plainProduction bool, current, public *SteeringIntent, nativeEpoch uint64, approved func(uint64) bool, observed *crv4.FinalizedCommitment) string {
 	if !plainProduction || approved == nil {
 		return nativeGapEdgeNotPlainProduction
 	}
-	if current == nil || current.Status != "applied" || current.Prepared == nil || current.Prepared.SourceCommitment == nil || current.FinalizedBlock == 0 {
+	if current == nil || current.Status != "applied" && !productionPendingNeverIncluded(current) || public == nil || public.Status != "applied" || public.Prepared == nil || public.Prepared.SourceCommitment == nil || public.FinalizedBlock == 0 {
 		return nativeGapEdgePredecessorStatus
 	}
 	if nativeEpoch <= current.SubnetEpoch+1 || nativeEpoch-current.SubnetEpoch > releaseNativeGapOwnEdgeMaximumEpochs {
@@ -72,11 +87,37 @@ func releaseNativeGapOwnEdgeRefusal(plainProduction bool, current *SteeringInten
 		return nativeGapEdgeApprovalWindow
 	}
 	// No later decision of this hotkey is public: the slot still holds exactly
-	// this intent's commitment, written at exactly its finalized block.
-	if observed == nil || current.Prepared.SourceCommitment.Hash != releaseHex32(observed.Hash) || current.FinalizedBlock != observed.CommitmentBlock {
+	// that intent's commitment, written at exactly its finalized block. The
+	// weight fallback sets weights only and never writes this slot.
+	if observed == nil || public.Prepared.SourceCommitment.Hash != releaseHex32(observed.Hash) || public.FinalizedBlock != observed.CommitmentBlock {
 		return nativeGapEdgeSourceSlot
 	}
 	return ""
+}
+
+// The last decision that was in a block, for a history that ends with current:
+// current itself unless it is proved never to have been in one, else the first
+// intent before it that is not. Nil when none did, or when another entry has current's
+// epoch and artifact, which an edge could not tell apart at the next start.
+func releaseNativeGapPublicDecision(history []SteeringIntent) *SteeringIntent {
+	if len(history) == 0 {
+		return nil
+	}
+	last := len(history) - 1
+	current := &history[last]
+	if !productionPendingNeverIncluded(current) {
+		return current
+	}
+	for index := last - 1; index >= 0; index-- {
+		intent := &history[index]
+		if intent.SubnetEpoch == current.SubnetEpoch && intent.MeasurementArtifactHash == current.MeasurementArtifactHash {
+			return nil
+		}
+		if !productionPendingNeverIncluded(intent) {
+			return intent
+		}
+	}
+	return nil
 }
 
 // The rule after a signed restore. A stale restore's slot holds a later
@@ -113,6 +154,7 @@ func readReleaseNativeGapOwnEdges(stateDir string) (*ReleaseNativeGapBridge, err
 	if err != nil {
 		return nil, fmt.Errorf("native gap own edges: %w", err)
 	}
+	bridge.recorded = slices.Clone(bridge.edges)
 	return bridge, nil
 }
 
@@ -179,7 +221,7 @@ func mergeReleaseNativeGapBridges(pinned, own *ReleaseNativeGapBridge) (*Release
 		}
 		merged = append(merged, edge)
 	}
-	return &ReleaseNativeGapBridge{Schema: ReleaseNativeGapBridgeEdgesSchema, ChainID: pinned.ChainID, DeploymentID: pinned.DeploymentID, ValidatorID: pinned.ValidatorID, edges: slices.Clone(merged)}, nil
+	return &ReleaseNativeGapBridge{Schema: ReleaseNativeGapBridgeEdgesSchema, ChainID: pinned.ChainID, DeploymentID: pinned.DeploymentID, ValidatorID: pinned.ValidatorID, edges: slices.Clone(merged), recorded: slices.Clone(own.recorded)}, nil
 }
 
 // Records this gap's edge when the rule admits it. A slot that cannot be read
@@ -189,6 +231,22 @@ func (self *ReleaseSteerer) recordNativeGapEdge(ctx context.Context, current *St
 	if hold == nil {
 		return nil
 	}
+	public := current
+	if productionPendingNeverIncluded(current) {
+		history, err := self.intents.authenticatedIntentsV2(ctx)
+		if err != nil {
+			return hold.attemptFailed(err)
+		}
+		if len(history) == 0 || history[len(history)-1].VectorHash != current.VectorHash {
+			return hold.attemptFailed(errors.New("the retained intent changed while its native gap was held"))
+		}
+		public = releaseNativeGapPublicDecision(history)
+	}
+	return self.recordNativeGapEdgeAfter(ctx, current, public, hold, nativeHash)
+}
+
+// The same with the history's last public decision already read.
+func (self *ReleaseSteerer) recordNativeGapEdgeAfter(ctx context.Context, current, public *SteeringIntent, hold *productionNativeGapHold, nativeHash types.Hash) error {
 	plain := isOwnerRecycleProductionConfig(self.cfg) && self.cfg.historyAdoptionV2 == nil && !self.cfg.ProvisionalDeferClosedNativeInput && self.runtimeV2 != nil && self.runtimeV2.history != nil && !self.runtimeV2.history.retainedStartup
 	var approved func(uint64) bool
 	if plain {
@@ -202,7 +260,12 @@ func (self *ReleaseSteerer) recordNativeGapEdge(ctx context.Context, current *St
 	if err != nil {
 		return hold.attemptFailed(err)
 	}
-	hold.edgeRefused = releaseNativeGapOwnEdgeRefusalRestored(plain, current, hold.nativeEpoch, approved, observed, self.restoreReceipt)
+	if public == current {
+		hold.edgeRefused = releaseNativeGapOwnEdgeRefusalRestored(plain, current, hold.nativeEpoch, approved, observed, self.restoreReceipt)
+	} else {
+		// A restore receipt names a finalized decision, so it admits no edge here.
+		hold.edgeRefused = releaseNativeGapOwnEdgeRefusalAfter(plain, current, public, hold.nativeEpoch, approved, observed)
+	}
 	if hold.edgeRefused != "" {
 		return nil
 	}
