@@ -94,7 +94,7 @@ func (self *ReleaseSteerer) reconcileProductionPendingV2(ctx context.Context, cu
 		return false, err
 	}
 	if nonce > current.Prepared.AccountNonce {
-		cause := fmt.Errorf("steering nonce %d was consumed by a different finalized extrinsic by scanned block %d", current.Prepared.AccountNonce, number)
+		cause := productionPendingNonceSpent(current.Prepared.AccountNonce, number)
 		return false, self.intents.markFailedV2(ctx, current.VectorHash, cause)
 	}
 	if nonce < current.Prepared.AccountNonce {
@@ -137,8 +137,7 @@ func (self *ReleaseSteerer) reconcileProductionPendingV2(ctx context.Context, cu
 			return false, err
 		}
 		if boundaryRuntime.SpecName == signedRuntime.SpecName && boundaryRuntime.SpecVersion > signedRuntime.SpecVersion {
-			cause := fmt.Errorf("steering bytes signed under runtime %s/%d were not included through block %d, whose runtime %s/%d rejects their signed spec version",
-				signedRuntime.SpecName, signedRuntime.SpecVersion, number, boundaryRuntime.SpecName, boundaryRuntime.SpecVersion)
+			cause := productionPendingRuntimeReplaced(signedRuntime.SpecName, uint64(signedRuntime.SpecVersion), number, boundaryRuntime.SpecName, uint64(boundaryRuntime.SpecVersion))
 			return false, self.intents.markFailedV2(ctx, current.VectorHash, cause)
 		}
 	}

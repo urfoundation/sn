@@ -307,6 +307,7 @@ func (self *IntentStore) readV2(ctx context.Context) (result *releaseIntentV2Rea
 	startup := releaseStartupVerifiedFrom(ctx)
 	if digestible {
 		reusable = self.v2.verified.reusablePrefix(authority, digests)
+		anchor = self.v2.verified.optionsAnchor(reusable)
 		// A new store, as at startup or after a failed startup attempt, keeps
 		// the prefix this process or an accepted predecessor completely
 		// verified, under the same reuse rules. Its last entry rebuilds only

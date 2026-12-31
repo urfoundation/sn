@@ -97,7 +97,8 @@ func releaseIntentV2EntryDigests(all []*SteeringIntent) ([][32]byte, bool) {
 // memoized entry (the current intent) changed, and none otherwise. A
 // truncation, a change before the last memoized entry or a different authority
 // starts again from complete verification. The entry before the first one
-// verified again must still have its options for the lineage replay.
+// verified again needs its options for the lineage replay; optionsAnchor names
+// it when the memo lacks them, and missing options never discard a verdict.
 func (self *releaseIntentV2VerifiedHistory) reusablePrefix(authority releaseIntentV2VerifiedAuthority, digests [][32]byte) int {
 	if self == nil || self.authority != authority || len(self.digests) == 0 || len(digests) < len(self.digests) {
 		return 0
@@ -109,10 +110,22 @@ func (self *releaseIntentV2VerifiedHistory) reusablePrefix(authority releaseInte
 	if matched < len(self.digests)-1 {
 		return 0
 	}
-	if _, found := self.options[matched-1]; matched == 0 || !found {
-		return 0
-	}
 	return matched
+}
+
+// The last of reusable leading entries when the memo holds no options for it,
+// else -1. A store that resumed a predecessor's verified prefix rebuilt only
+// its last entry's options, so once that entry changes, the one before it has
+// none. The read rebuilds them from the retained entry, as the resuming read
+// did, instead of verifying the whole history again at the origins.
+func (self *releaseIntentV2VerifiedHistory) optionsAnchor(reusable int) int {
+	if self == nil || reusable <= 0 {
+		return -1
+	}
+	if _, found := self.options[reusable-1]; found {
+		return -1
+	}
+	return reusable - 1
 }
 
 func (self *releaseIntentV2VerifiedHistory) optionsAt(index int) (ReleaseMeasurementV2Options, bool) {
