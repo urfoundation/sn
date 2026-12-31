@@ -12,15 +12,15 @@ notice: the draw mixes in a secret of the operator's own, and each award is capp
 
 - **The pool is registered.** The governance Safe's operation through the 72-hour public timelock upgraded the
   settlement v2 contract and registered the network operator's capture the flag pool, pool 4,294,967,297, from
-  epoch 13, at block FILL(registration block) (FILL(registration transaction)). It holds SN25 UID FILL(uid).
-- **The carry contract is created,** at FILL(carry address) (FILL(carry creation transaction)). It is immutable and
+  epoch 13, at block 9,843,735 (`0xd2982ab6f04d5718a42372443187accd98530b6b21e8a52c7af0fc9301068011`). It holds SN25 UID 189.
+- **The carry contract is created,** at `0x39cE74B2DD7f7140020949bf306d59D2B0f20c69` (`0xa6f52be052b8ea48013d2b09f85bc3c013614a798cfeb25958c05f89b9449260`). It is immutable and
   has no owner. Each root pays the epoch's pots to it, and anyone can trigger it to move them straight back onto the
   capture the flag pool, so the pots wait in the pool for winners.
 - **The amendment entry is signed.** The subnet owner signed the settlement amendment entry, version 3, that starts
   capture the flag with epoch 13, and it is published at https://ur.xyz/amendments.yml:
 
   ```
-  UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 13, capture the flag, ctf pool 4294967297, carry FILL(carry address), shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
+  UR settlement amendment v3: chain 964, sn 25, no 1, from epoch 13, capture the flag, ctf pool 4294967297, carry 0x39cE74B2DD7f7140020949bf306d59D2B0f20c69, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census mixed with operator secret committed in census, award cap 5 alpha
   ```
 
 ## What capture the flag is
