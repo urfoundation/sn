@@ -131,7 +131,7 @@ every slot carries forward into its country's pot, and the first winners are dra
 **Miners:** nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the
 payout wallet they already use.
 
-**Validators:** run an sn build that contains commit 601d9c02, from sn main or a later release. It admits
+**Validators:** run an sn build that contains commit 3eb0575b, from sn main or a later release. It admits
 Bittensor's runtime 607, reads the version 3 entry and weights the capture the flag pool unless your configuration
 sets `ctf: off`. The release v2026.12.22-1131888770 doesn't admit any runtime after 602. For the planned 15%, you
 will need a newer release, which the mainnet timeline will name, and your own treasury approval signed for 15%.
