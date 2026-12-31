@@ -90,13 +90,27 @@ func TestIntentV2VerifiedHistoryReusesOnlyAnUnchangedPrefix(t *testing.T) {
 			t.Fatalf("%s: reusable prefix %d, want %d", test.name, got, test.want)
 		}
 	}
-	// Reuse needs the predecessor's options for the lineage it replays next.
+	// A start leaves options for the current intent alone. Once that one
+	// changes, its predecessor keeps the verdict and names the entry whose
+	// options the read rebuilds for the lineage it replays next.
 	withoutPredecessor := intentV2VerifiedHistoryTestMemo(t, authority, base, 4)
-	if got := withoutPredecessor.verified.reusablePrefix(authority, intentV2VerifiedHistoryTestDigests(t, lastChanged)); got != 0 {
-		t.Fatalf("changed current reused a prefix without its predecessor's options: %d", got)
+	if got := withoutPredecessor.verified.reusablePrefix(authority, intentV2VerifiedHistoryTestDigests(t, lastChanged)); got != 4 {
+		t.Fatalf("a changed current discarded the verdicts before it: %d", got)
+	}
+	if got := withoutPredecessor.verified.optionsAnchor(4); got != 3 {
+		t.Fatalf("the predecessor without options is not rebuilt: %d", got)
 	}
 	if got := withoutPredecessor.verified.reusablePrefix(authority, intentV2VerifiedHistoryTestDigests(t, appended)); got != 5 {
 		t.Fatalf("appended successor lost its memoized predecessor: %d", got)
+	}
+	if got := withoutPredecessor.verified.optionsAnchor(5); got != -1 {
+		t.Fatalf("memoized options were rebuilt: %d", got)
+	}
+	if got := owner.verified.optionsAnchor(4); got != -1 {
+		t.Fatalf("a memoized predecessor's options were rebuilt: %d", got)
+	}
+	if owner.verified.optionsAnchor(0) != -1 || (*releaseIntentV2VerifiedHistory)(nil).optionsAnchor(0) != -1 {
+		t.Fatal("nothing reused still named an entry to rebuild")
 	}
 	// One memoized entry that changes has nothing left to reuse.
 	single := intentV2VerifiedHistoryTestMemo(t, authority, base[:1], 0)

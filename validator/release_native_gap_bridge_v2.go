@@ -49,6 +49,10 @@ type ReleaseNativeGapBridge struct {
 	FirstNativeEpoch uint64 `json:"first_native_epoch"`
 
 	edges []ReleaseNativeGapBridgeEdge // v2 only, in history order
+	// The edges this validator recorded itself, after the chain proved what
+	// their predecessor stands for. No wire carries this: a pinned file's edges
+	// never have it.
+	recorded []ReleaseNativeGapBridgeEdge
 }
 
 // One admitted forward step, with the same meaning as the v1 fields.
@@ -196,6 +200,7 @@ func (self *ReleaseNativeGapBridge) edgeList() []ReleaseNativeGapBridgeEdge {
 func (self *ReleaseNativeGapBridge) clone() ReleaseNativeGapBridge {
 	owned := *self
 	owned.edges = slices.Clone(self.edges)
+	owned.recorded = slices.Clone(self.recorded)
 	return owned
 }
 
@@ -254,7 +259,7 @@ func (self *ReleaseNativeGapBridge) matchHistory(ctx context.Context, all []*Ste
 		if found < after {
 			return nil, fmt.Errorf("native gap bridge edge from native epoch %d is out of retained history order", edge.LastNativeEpoch)
 		}
-		if all[found].Status != "applied" {
+		if !self.startsAt(edge, all[found]) {
 			return nil, fmt.Errorf("native gap bridge predecessor at native epoch %d is %q, not applied", edge.LastNativeEpoch, all[found].Status)
 		}
 		crossed := found+1 < len(all)
@@ -270,14 +275,26 @@ func (self *ReleaseNativeGapBridge) matchHistory(ctx context.Context, all []*Ste
 	return owner, ctx.Err()
 }
 
+// Whether edge starts at intent. Every edge may start at its applied intent;
+// one this validator recorded itself may also start at an intent that failed
+// and is proved never to have been in a block.
+func (self *ReleaseNativeGapBridge) startsAt(edge ReleaseNativeGapBridgeEdge, intent *SteeringIntent) bool {
+	if intent == nil || intent.SubnetEpoch != edge.LastNativeEpoch || intent.MeasurementArtifactHash != edge.LastArtifactHash {
+		return false
+	}
+	return intent.Status == "applied" || productionPendingNeverIncluded(intent) && slices.ContainsFunc(self.recorded, func(own ReleaseNativeGapBridgeEdge) bool {
+		return own.LastNativeEpoch == edge.LastNativeEpoch && own.LastArtifactHash == edge.LastArtifactHash
+	})
+}
+
 // The listed intent edges. Retries, consecutive successors and any unlisted
 // gap use the ordinary successor rules.
 func (self *releaseNativeGapBridgeV2) allowsIntentEdge(previous, current *SteeringIntent) bool {
-	if self == nil || previous == nil || current == nil || previous.Status != "applied" {
+	if self == nil || previous == nil || current == nil {
 		return false
 	}
 	for _, edge := range self.bridge.edgeList() {
-		if previous.SubnetEpoch == edge.LastNativeEpoch && previous.MeasurementArtifactHash == edge.LastArtifactHash && current.SubnetEpoch >= edge.FirstNativeEpoch {
+		if self.bridge.startsAt(edge, previous) && current.SubnetEpoch >= edge.FirstNativeEpoch {
 			return true
 		}
 	}
