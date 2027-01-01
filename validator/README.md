@@ -62,8 +62,11 @@ make -C sn/validator build GOOS_ARCH=linux/amd64 VALIDATOR_VERSION="$(git -C sn 
 sudo install -m 0755 sn/validator/build/linux/amd64/validator /usr/local/bin/validator
 ```
 
-Build a tagged commit of `sn` for production. Build the other repositories at
-their own main branches, or at the commits a release lists.
+Build a tagged commit of `sn` for production, v2027 or newer. Bittensor has run
+runtime 608 since December 31, 2026, and no tag before v2027 admits it: a
+validator built from an older tag sets no weights. Until there is a v2027 tag,
+build `sn` main. Build the other repositories at their own main branches, or at
+the commits a release lists.
 
 ## Set up
 

@@ -5,8 +5,6 @@ import (
 	"os"
 	"slices"
 	"testing"
-
-	"github.com/centrifuge/go-substrate-rpc-client/v4/types"
 )
 
 // catalog-604-607.json, the fleet runtime authority for Finney's runtimes 604 and
@@ -15,7 +13,13 @@ import (
 // too), and lists only purposes whose consumed items that runtime's exact metadata
 // carries.
 func TestRuntime604And607FleetCatalogEntriesMatchTheReviewedRuntimes(t *testing.T) {
-	raw, err := os.ReadFile("../mainnet/fleet-runtime-authority/catalog-604-607.json")
+	requireFleetCatalogRuntimes(t, "catalog-604-607.json", runtime604TestRuntime, runtime607TestRuntime)
+}
+
+// The published catalog lists exactly these reviewed runtimes, in this order.
+func requireFleetCatalogRuntimes(t *testing.T, name string, runtimes ...runtime502TestRuntime) {
+	t.Helper()
+	raw, err := os.ReadFile("../mainnet/fleet-runtime-authority/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,14 +34,6 @@ func TestRuntime604And607FleetCatalogEntriesMatchTheReviewedRuntimes(t *testing.
 	if err := json.Unmarshal(raw, &catalog); err != nil {
 		t.Fatal(err)
 	}
-	runtimes := []struct {
-		identity   RuntimeVersionIdentity
-		code, hash string
-		metadata   *types.Metadata
-	}{
-		{runtime604TestIdentity, runtime604TestCodeHash, runtime604TestMetadataHash, runtime604TestRuntime.metadata(t)},
-		{runtime607TestIdentity, runtime607TestCodeHash, runtime607TestMetadataHash, runtime607TestRuntime.metadata(t)},
-	}
 	if len(catalog.RuntimeCatalog) != len(runtimes) {
 		t.Fatalf("the catalog lists %d runtimes, want %d", len(catalog.RuntimeCatalog), len(runtimes))
 	}
@@ -50,8 +46,9 @@ func TestRuntime604And607FleetCatalogEntriesMatchTheReviewedRuntimes(t *testing.
 		if !slices.Equal(entry.Purposes, every) {
 			t.Fatalf("runtime %d lists purposes %v, want every fleet purpose %v", runtime.identity.SpecVersion, entry.Purposes, every)
 		}
+		metadata := runtime.metadata(t)
 		for _, purpose := range entry.Purposes {
-			if err := ValidateFleetRuntimeMetadata(runtime.metadata, purpose); err != nil {
+			if err := ValidateFleetRuntimeMetadata(metadata, purpose); err != nil {
 				t.Fatalf("runtime %d fleet purpose %s differs: %v", runtime.identity.SpecVersion, purpose, err)
 			}
 		}
