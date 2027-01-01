@@ -269,6 +269,9 @@ if [[ "$discovered_modules" != "$expected_modules" ]]; then
   exit 1
 fi
 
+echo 'verify the substrate import and its upstream patch' >&2
+"$sn_repo/scripts/check-substrate-import.sh" >&2
+
 for module in "${live_modules[@]}"; do
   echo "verify tidy Go module: $module" >&2
   (

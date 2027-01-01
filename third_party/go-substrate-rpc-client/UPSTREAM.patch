@@ -748,11 +748,12 @@ index d972244d..3a313311 100644
  
  // ClientSubscription is a subscription established through the Client's Subscribe or
 diff --git a/go.mod b/go.mod
-index 6abb578d..71a589b7 100644
+index 6abb578d..6b3559ee 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -3,8 +3,6 @@ module github.com/centrifuge/go-substrate-rpc-client/v4
- go 1.21
+-go 1.21
++go 1.27.5
  
  require (
 -	github.com/btcsuite/btcutil v1.0.3-0.20201208143702-a53e38424cce
