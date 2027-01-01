@@ -46,8 +46,10 @@ type queuedSink struct {
 }
 
 // The writer has started on its own thread before admission returns, so an
-// interrupt never races the device's thread binding.
-func newQueuedSink(device blockingDevice) (*queuedSink, error) {
+// interrupt never races the device's thread binding. The result is the
+// interface an admission holds, so a device that cannot start leaves no sink: a
+// nil *queuedSink in it would be a non-nil sink.
+func newQueuedSink(device blockingDevice) (ownedSink, error) {
 	self := &queuedSink{device: device, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	started := make(chan error, 1)
 	go self.run(started)

@@ -5,7 +5,7 @@ Prepared 2026-10-11. This is the plan of record for version 2. It supersedes
 [VERSION2-REVIEW-RESPONSE.md](VERSION2-REVIEW-RESPONSE.md), resolves the meta
 review ([VERSION2-REVIEW-RESPONSE-META.md](VERSION2-REVIEW-RESPONSE-META.md),
 A1-A6) and records the owner decisions of 2026-10-11. §19, an addendum of
-2026-11-11, adds capture the flag's second pool per operator from epoch 8
+2026-11-11, adds capture the flag's second pool per operator, from epoch 13
 ([CAPTURETHEFLAG.md](CAPTURETHEFLAG.md)).
 
 Two rules govern every choice:
@@ -472,30 +472,143 @@ operator's blob store, served publicly and retained by the validator. The
 objects are:
 
 - **Header** (JSON, at most 256 KiB). `ledgerHash = sha256(header bytes)` is
-  committed on chain:
+  committed on chain, whichever schema the header names:
 
   ```
-  {"schema":"urnetwork-payout-ledger-v2","no_id":N,"epoch":E,
-   "epochs":[{"epoch":K,"providers":["sha256:…",…] | null},…],
+  {"schema":"urnetwork-payout-ledger-v3","no_id":N,"epoch":E,
+   "epochs":[{"epoch":K,"providers":["sha256:…",…] | null,
+              "recovery":[{"epoch":S,"amount":A,"providers":["sha256:…",…] | null},…],
+              "extenders":{"bytes":Z,"census":["sha256:…",…],"relay":["sha256:…",…],"rows":["sha256:…",…]}},…],
    "accounts":["sha256:…",…]}
   ```
 
-- **Provider chunks**: 57-byte rows (§6.2), globally sorted by `client_id`,
-  131,072 rows per chunk except the last. `providers: []` means no rows.
+  An entry of `epochs` has `recovery` and `extenders` only when the epoch has
+  such a component (below).
+- **Provider chunks**: 57-byte rows (§6.2), globally sorted by `client_id`.
+  `providers: []` means no rows.
+- **Census, relay and share-row chunks** of an extender component (below).
 - **Account chunks**: 48-byte rows `coldkey(32) ‖ cumulative(16)` in account
-  order, 131,072 rows per chunk except the last.
+  order.
+
+Every chunk of a list has 131,072 rows except the last, which has 1 to
+131,072. An empty list has no chunks and is written `[]`. All integers in rows
+are unsigned big-endian.
+
+**Schema.** A header names `urnetwork-payout-ledger-v3` exactly when at least
+one entry of its `epochs` has an `extenders` component. Every other header
+names `urnetwork-payout-ledger-v2`. Nothing else differs between the two: the
+other keys, the canonical form, the accounts, the sum tree and the hash rule
+are the same.
+
+**Recovery components.** `recovery` lists funding of earlier epochs that
+reached the pool with epoch `K`'s funding (§16). Each component names its
+source epoch `S`, the amount `A > 0` in rao, and the provider rows of epoch `S`,
+or `null` when the operator declares those unrecoverable. The source epochs are
+below `K`, ascending and distinct, and the amounts sum to at most `f_K`. Either
+schema can have them.
+
+**Extender components.** `extenders` is in the entry of each covered epoch from
+the extender pool's first epoch on, unless that entry has `providers: null`,
+and in no other entry. The first epoch is the one in the signed settlement
+amendment for the extender pool, version 1 in `https://ur.xyz/amendments.yml`.
+If an operator has several entries of version 1, the smallest first epoch
+counts: every such entry has the same terms, so a later one changes nothing.
+For operator 1 on SN25 it is epoch 9. The component has these keys:
+
+- `bytes` is `Z`, the epoch's extender pool bytes, before the cap below. A
+  contract's bytes are split evenly over the hops that carried it. `Z` sums the
+  shares that no provider earns: those of the operator's own platform endpoints,
+  and those of hops on the network that pays for the contract. Only contracts
+  paid from a data balance count, and none of the operator's declared
+  measurement or test traffic.
+- `census` lists chunks of 98-byte rows, one row for each extender the operator
+  knew in the epoch, eligible or not, sorted by `client_id`, then
+  `extender_id`:
+
+  | Field | Bytes |
+  | --- | --- |
+  | `extender_id` | 16 |
+  | `client_id` of the extender's provider | 16 |
+  | `coldkey` (zero without a wallet; may be zero on a row that is not eligible) | 32 |
+  | `unit`, a label of the address block (zero when not active) | 32 |
+  | `unit_family` (0 none, 4 IPv4, 6 IPv6) | 1 |
+  | `flags` | 1 |
+
+  | Flag | Set when |
+  | --- | --- |
+  | active `0x01` | at the epoch's end, the extender's record is active and not revoked, and at least one of its addresses is active |
+  | gated `0x02` | the extender is on a network of the operator's own permanent fleet |
+  | canary `0x04` | it is one of the operator's test extenders |
+  | declared own `0x08` | it is on another network that the operator controls: one that it declares, or one with a test extender of its own |
+  | revoked `0x10` | its record was revoked by the epoch's end |
+  | duplicate `0x20` | it shares its provider's `client_id`, an active IPv4 address or an active IPv6 /64 with other active extenders, directly or through others, and is not the first of them by `client_id`, then `extender_id` |
+  | head-bound `0x40` | its provider's `client_id` has an active fleet binding at the epoch's start or end boundary |
+
+  A row is eligible when its flags are exactly `0x01` and its `coldkey` is not
+  zero.
+- `relay` lists chunks of 24-byte rows `client_id(16) ‖ relay_bytes(8)`, sorted
+  by `client_id` and unique. Each has `relay_bytes > 0` and the `client_id` of
+  a census row.
+- `rows` lists the share rows: 57-byte rows like provider rows, with
+  `head_excluded = 0`, sorted by `client_id`. There is one for each eligible
+  extender with a share above zero.
+
+In the census, both ids are nonzero, no `extender_id` repeats, and no other flag
+bit is set. A row has a unit and a family of 4 or 6 exactly when it is active,
+and one unit has one family. No row is both active and revoked, and only an
+active row is a duplicate. Of one client's active rows, every one after the
+first is a duplicate. A client's rows that name a coldkey name the same one.
+
+The share rows follow from the rest of the entry. Let `W` be the `usage_bytes`
+summed over the epoch's eligible provider rows, `r` the relay bytes of an
+eligible extender's client (0 without a relay row), and `R` the sum of `r` over
+the eligible extenders.
+
+1. `Z' = min(Z, W)`, or 0 when no census row is eligible.
+2. `Z_r = floor(Z' / 2)` when `R > 0`, else 0. `Z_u = Z' − Z_r`.
+3. **By unit.** Sort the `M` units that hold an eligible extender ascending.
+   Unit `j`, from 0, gets `z_j = floor(Z_u / M)`, plus 1 when `j < Z_u mod M`.
+   Within it, sort its `m` eligible extenders by `client_id`. Extender `i`,
+   from 0, gets `floor(z_j / m)`, plus 1 when `i < z_j mod m`.
+4. **By relay bytes.** Each eligible extender gets `floor(Z_r·r / R)`. The bytes
+   left over go one each to the largest remainders `Z_r·r mod R`, ties going to
+   the lower `client_id`. With `R = 0` there is no such part.
+5. An extender's `usage_bytes` is the sum of its two parts, and its `coldkey` is
+   the one in its census row. The share rows sum to `Z'`.
+
+`R` and `W + Z'` are below 2^64; a root with more is refused.
+
+The census and the relay rows are attested by the operator, as the provider
+rows are (§6.2). One flag is not: the validator checks head-bound against the
+chain. The full rule for `Z` and for eligible extenders is §8.6.2 of the white
+paper, WHITEPAPER.md beside this document in
+`https://github.com/urfoundation/sn`. No check of a root needs it.
+
+**How the components allocate.** For each covered epoch `K` of the walk (§6.4):
+
+- Each recovery component whose rows have `ΣW > 0` allocates its amount `A` from
+  those rows (§6.3). The walk then goes on with `f_K` less these amounts in
+  place of `f_K`. The amount of any other component stays in `f_K`.
+- The share rows count as eligible rows beside the epoch's provider rows, so a
+  coldkey with both has one `W_c`.
+
+An extender component and the rows of a recovery component are fixed inputs,
+like the epoch's provider rows (§6.4).
 
 **Canonical form.** A header is canonical only if decoding it with unknown
 fields refused, then re-encoding it, reproduces the bytes exactly. The rules:
 
 - compact JSON with no whitespace and no trailing newline;
-- keys in the order shown, all present;
-- `null` only for `providers`;
-- integers as JSON numbers;
+- keys in the order shown, all present, except `recovery` and `extenders`. An
+  entry without such a component leaves the key out: it never has
+  `"recovery":[]`, and neither key is ever `null`;
+- `null` only for `providers`, of an entry or of a recovery component;
+- integers as JSON numbers, in decimal digits only, below 2^64;
 - chunk references as `sha256:` followed by 64 lowercase hex digits.
 
 Everything else a verifier needs it reads from chain: boundaries, block
-hashes, funding, the previous root and the pending root.
+hashes, funding, the previous root and the pending root. Only the extender
+pool's first epoch comes from the signed amendment.
 
 **Writing objects.** The operator writes every object with put-if-absent
 under its sha256 (`server/startifact/artifact.go:109-153`). Objects are not
@@ -574,7 +687,9 @@ root `F_k`, any of the pool's, named by its index `k`, at an index `i` below
 | --- | --- |
 | Header | at most 256 KiB, at most 96 covered epochs, about 3,500 chunk references |
 | Account chunks | 6 MiB each |
-| Provider chunks | about 7.1 MiB each |
+| Provider and share-row chunks | about 7.1 MiB each |
+| Census chunks | about 12.3 MiB each |
+| Relay chunks | 3 MiB each |
 | Accounts at 1M | 48 MB (about 46 MiB, 8 chunks) |
 | Provider rows at 1M, per covered epoch with rows | 57 MB (about 54 MiB, 8 chunks) |
 
@@ -1995,7 +2110,7 @@ These tracks run in parallel. Dependencies are noted.
 
 Capture the flag ([CAPTURETHEFLAG.md](CAPTURETHEFLAG.md); `WHITEPAPER.md`
 §8.7) gives each operator a second vault2 pool, its CTF pool, from the CTF
-start epoch `E_c = 8`, the owner's decision of 2026-11-11. Of the providers'
+start epoch `E_c = 13` (the first plan of 2026-11-11 was epoch 8). Of the providers'
 share of emission, the provider pools then take 4/10, the CTF pools 1/10
 and the top-level miners 5/10, and the head's share goes to the provider
 pools while no top-level miner is weighted (`WHITEPAPER.md` §8.5). Two
@@ -2024,8 +2139,8 @@ on 2026-11-12.
   `approvalCount`, `hasApproved`, `settlementAt` and `assignSurplus`. The
   new calls take the operator id `n`: `registerCtfPool`, `commitCtfCensus`,
   `ctfCensus`, `ctfSettlementAt` and `ctfPoolId`.
-- **Lifecycle.** §5, unchanged. Anyone may close the CTF pool within 1,200
-  blocks of the epoch's end, and the server closes it with the provider
+- **Lifecycle.** §5, unchanged. Anyone may close the CTF pool within the
+  root window (14,400 blocks of the epoch's end from epoch 12, 1,200 before), and the server closes it with the provider
   pool. Operator `n`'s root signer commits its root, the auditors approve it
   before `end(e+1)`, and it finalizes once 14,400 blocks have passed with no
   open demand. Challenges, demands and claims work exactly as for the
@@ -2092,7 +2207,7 @@ O means owner, the `TimelockController`, and R the root signer of
 | `registerCtfPool(noId, maximumBurnRao, firstEpoch)` | O, payable | `registerOperatorPool`'s checks (the v1 operator active now, `firstEpoch > currentEpoch()`, the cadence check), and `noId < 2^32` (`NoIdOutOfRange`) with `noId`'s provider pool registered in vault2 (`UnknownPool`). Derives the pool hotkey `keccak256(abi.encode(proxy, 2^32 + noId, block.number, blockhash(block.number − 1)))`, refusing a zero parent hash (`BlockHashUnavailable`), calls `vault.registerPool(2^32 + noId, hotkey, maximumBurnRao, firstEpoch)` with `msg.value`, and refunds vault2's burn surplus to the caller, the timelock on mainnet. vault2 emits `PoolRegistered` and refuses a second registration (`InvalidConfiguration`) |
 | `registerOperatorPool(noId, hotkey, maximumBurnRao, firstEpoch)` | O, payable | As §7.2, and refuses `noId >= 2^32` (`NoIdOutOfRange`), so no provider pool can take a CTF pool's id |
 | `commitDistribution(e, noId, prevRootCount, commitment)` | R, not paused | As §7.2, except that for a pool id `noId >= 2^32` the caller must be the root signer of `operatorAt(noId − 2^32, e)` |
-| `commitCtfCensus(epoch, noId, censusHash)` | R, not paused | Records `censusHash`, the sha256 of the epoch's census header, once per `(noId, epoch)`. Requires operator `noId`'s CTF pool registered with `epoch >= firstEpoch` (`UnknownPool`, `InvalidEpoch`), a block in `[end(epoch), end(epoch) + rootCommitWindowBlocks / 2]`, 600 blocks on mainnet (`InvalidWindow`), a nonzero hash (`InvalidCensusHash`) and none committed yet (`CensusAlreadyCommitted`). Emits `CtfCensusCommitted` with the block |
+| `commitCtfCensus(epoch, noId, censusHash)` | R, not paused | Records `censusHash`, the sha256 of the epoch's census header, once per `(noId, epoch)`. Requires operator `noId`'s CTF pool registered with `epoch >= firstEpoch` (`UnknownPool`, `InvalidEpoch`), a block in `[end(epoch), end(epoch) + rootCommitWindowBlocks / 2]`, on mainnet 600 blocks, and 7,200 from epoch 12 (`InvalidWindow`), a nonzero hash (`InvalidCensusHash`) and none committed yet (`CensusAlreadyCommitted`). Emits `CtfCensusCommitted` with the block |
 | `ctfCensus(noId, epoch)` | view | `(censusHash, blockNumber)`; zeros while none is committed |
 | `ctfSettlementAt(noId, epoch)` | view | `(vault, hotkey, firstEpoch)` once vault2 holds pool `2^32 + noId` and `epoch >= firstEpoch`; otherwise zeros, also for `noId >= 2^32` |
 | `ctfPoolId(noId)` | pure | `2^32 + noId`; reverts `NoIdOutOfRange` for `noId >= 2^32` |
@@ -2293,7 +2408,8 @@ epoch whose carry is back.
 
 - **Server** (CAPTURETHEFLAG.md §11.1). A quarter-hour presence sampler for
   providers and extenders; the census at the end boundary, committed with
-  `commitCtfCensus` within 600 blocks, its objects published first and
+  `commitCtfCensus` within half the root window (600 blocks, and 7,200 from
+  epoch 12), its objects published first and
   kept; the wait for the drand round; the draw and the build (`ctf.Build`);
   the commit and finalize with the provider pool; then `recycle`.
   `GET /sn/ledger/account` (§8.3) serves both pools, and each entry gains
@@ -2402,7 +2518,7 @@ As §15 is for phase A, this is the acceptance list for the CTF pool.
 | CS-3 to CS-7 | the same | `registerCtfPool`: the owner registers pool `2^32 + 1` under the derived hotkey and passes the refund back exactly; its checks, the cadence among them; a second registration refused; the hotkey unique per operator in a block and changing with the block and its parent's hash, a zero parent hash refused; the CTF and provider pools kept apart |
 | CS-8 | the same | `registerOperatorPool` refuses an id from 2^32 |
 | CS-9, CS-10 | the same | The CTF pool's root signer is its operator's, of the epoch's operator version; close, commit, approval, finalization and claims run unchanged |
-| CS-11 to CS-15 | the same | The census: committed once in `[end(k), end(k) + 600]` by the root signer of `operatorAt(n, k)`, active or not; a registered CTF pool, an epoch from its first, an id below 2^32 and a nonzero hash; pause stops it and the window does not wait; each operator's census is its own |
+| CS-11 to CS-15 | the same | The census: committed once within half the root window of `end(k)` by the root signer of `operatorAt(n, k)`, active or not; a registered CTF pool, an epoch from its first, an id below 2^32 and a nonzero hash; pause stops it and the window does not wait; each operator's census is its own |
 | CS-16 | the same | `ctfSettlementAt` from the CTF pool's first epoch, zeros otherwise; `settlementAt` answers the CTF pool as a v2 pool |
 | CT-1 to CT-6 | `evm/test/V2SettlementCtfTimelock.t.sol` | Through OpenZeppelin 5.6.1's `TimelockController`: the folded call scheduled with the burn as its value and executed after the delay, the surplus returning to the timelock; a funded timelock paying the value, so any key executes with none; an execution the runtime refuses, as for a hotkey registered first, leaving the operation ready for a later block; no value, no execution; a first epoch already started refused; the registration not schedulable on its own |
 | CC-1 to CC-21 | `evm/test/V2CtfCarry.t.sol` | The carry, on a mock with runtime 486's staking-hotkey rules: what it reads at creation, its own coldkey, its seed, opt-outs and auto-stake destination; the recycle cycle and the cumulative carry account; claims made by others not repeated; only its own account, vault2's and the runtime's refusals reverting the whole recycle, the move checks and the reentrancy guard; at most four rao of rounding a cycle; donations; the epoch a return is recorded for; no other way out; registration collateral; the runtime's refusals of its own moves; a full griefing attempt on its list, before and after creation, which fails where it blocks a coldkey without a residual; coldkey swaps into it; root's sweep of the residual and `seed()`; a lowered residual; swap reservations; vault2's own list held full; a list past 256 entries |

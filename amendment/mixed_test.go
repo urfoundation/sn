@@ -4,7 +4,6 @@ package amendment
 // (CAPTURETHEFLAG-DRAW-MIX.md).
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -53,16 +52,9 @@ func TestTheMixedLineParses(t *testing.T) {
 	if v2 := mustParse(t, ctfLine); v2.Ctf.MixedDraw || v2.Ctf.AwardCapRao != 0 {
 		t.Fatalf("%+v", v2.Ctf)
 	}
-	// And it is the line the design documents give, the carry contract aside.
-	for _, document := range []string{"../CAPTURETHEFLAG-DRAW-MIX.md", "../CAPTURETHEFLAG.md"} {
-		raw, err := os.ReadFile(document)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(raw), strings.Replace(ctfMixedLine, testCarry, "0x<carry contract>", 1)) {
-			t.Fatalf("%s does not give the line", document)
-		}
-	}
+	// And it is the line the design documents give.
+	documentGives(t, "../CAPTURETHEFLAG-DRAW-MIX.md", ctfMixedLine)
+	documentGives(t, "../CAPTURETHEFLAG.md", ctfMixedLine)
 }
 
 // Every operator, epoch and cap a version 3 line can state reads back as written,

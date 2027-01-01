@@ -20,10 +20,10 @@ type Rules struct {
 	// randomness and the secret together. A committed census of the other
 	// schema gives no draw.
 	Mixed bool
-	// AwardCap, when not zero, is the most one winner takes from one draw,
-	// its slot amount and its pot share together, in rao: the slot amount
-	// first, then the pot share up to what is left. What the cap holds back
-	// stays in the winner's pot and carries.
+	// AwardCap, when not zero, is the most one award takes, in rao. An award
+	// is one win in one country and role: its slot amount first, then its pot
+	// share up to what is left. What the cap holds back stays in the winner's
+	// pot and carries.
 	AwardCap uint256.Int
 }
 
