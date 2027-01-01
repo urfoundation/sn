@@ -500,7 +500,7 @@ func releaseGateSdkLedgerV2Group(t *testing.T) releaseEvidenceV2GateGroup {
 	packages := ". ./sn/evm ./sn/merkle"
 	return releaseEvidenceV2GateGroup{
 		phase: "sdk", variable: "sdk_ledger_v2_tests",
-		alternatives: "SnLedger|BuildTestLedgerTreeMatchesTheVectors|SnChainSettingsVault2Address|Ledger|PackLedger|DecodeLedger|EthCallFrom|TransactionReceiptLogs",
+		alternatives: "SnLedger|BuildTestLedgerTreeMatchesTheVectors|SnChainSettingsVault2Address|Ledger|PackLedger|DecodeLedger|CallFollowsNoRedirect|EthCallFrom|TransactionReceiptLogs",
 		packages:     strings.Fields(packages),
 		sources: map[string][]string{
 			".":           releaseEvidenceV2GateSources(t, []string{"../../sdk/sn_ledger*_test.go"}),

@@ -1993,9 +1993,9 @@ func TestReleaseSourceFreezeRequiresGvisorProvenance(t *testing.T) {
 // SN and the server compile the sidecar checkout through their local
 // replacements of the sidecar module and its smtpproof module, so the freeze
 // holds it to every repository's provenance: present, clean, the reviewed
-// origin and published on origin/main. It verifies those two modules, the
-// go-smtp fork and the mox subset tidy, and only inventories the ur binary's
-// and the test peers'.
+// origin and published on origin/main. It verifies those two modules and the
+// third_party ones a release builds from tidy, and only inventories the ur
+// binary's and the test peers'.
 func TestReleaseSourceFreezeRequiresSidecarProvenance(t *testing.T) {
 	workspace := releaseSourceFreezeFixture(t)
 	sidecarRoot := filepath.Join(workspace, "sidecar")
@@ -2016,8 +2016,11 @@ func TestReleaseSourceFreezeRequiresSidecarProvenance(t *testing.T) {
 	for _, match := range regexp.MustCompile(`(?m)^verify tidy Go module: (sidecar.*)$`).FindAllStringSubmatch(stderr.String(), -1) {
 		verified = append(verified, match[1])
 	}
-	if !slices.Equal(verified, []string{"sidecar", "sidecar/smtpproof", "sidecar/third_party/go-smtp", "sidecar/third_party/mox"}) {
-		t.Fatalf("source freeze verified %q of the sidecar's modules tidy, want the module, smtpproof, go-smtp and mox", verified)
+	live := slices.DeleteFunc(slices.Clone(releaseSourceFreezeLiveModules), func(module string) bool {
+		return module != "sidecar" && !strings.HasPrefix(module, "sidecar/")
+	})
+	if !slices.Equal(verified, live) {
+		t.Fatalf("source freeze verified %q of the sidecar's modules tidy, want %q", verified, live)
 	}
 	run := func(want string) {
 		t.Helper()
