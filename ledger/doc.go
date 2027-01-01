@@ -30,7 +30,7 @@
 // urnetwork-payout-ledger-v3 (SchemaV3); a header without one keeps v2's
 // bytes exactly:
 //
-//	{"epoch":K,"providers":[…],"extenders":{"bytes":Z,"census":["sha256:…",…],"rows":["sha256:…",…]}}
+//	{"epoch":K,"providers":[…],"extenders":{"bytes":Z,"census":["sha256:…",…],"relay":["sha256:…",…],"rows":["sha256:…",…]}}
 //
 // The header lists chunks:
 //
@@ -43,6 +43,9 @@
 //     (CensusRow), extender_id(16) ‖ client_id(16) ‖ coldkey(32) ‖ unit(32)
 //     ‖ unit_family(1) ‖ flags(1), sorted by client id and extender id, one
 //     per extender of the operator known in the epoch, eligible or not;
+//   - an extender component's relay chunks: RelayRowBytes-byte rows
+//     (RelayRow), client_id(16) ‖ relay_bytes(8), sorted by client id, one per
+//     census client that relayed in the epoch. "relay": [] when none did;
 //   - an extender component's share rows: ProviderRowBytes-byte rows like
 //     provider rows, one per eligible extender with a positive share, sorted
 //     by client id, head_excluded 0. "rows": [] when none is eligible or Z

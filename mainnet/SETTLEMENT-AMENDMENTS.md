@@ -41,6 +41,9 @@ UR settlement amendment v1: chain 964, sn 25, no 1, from epoch 8, intra-platform
 UR settlement amendment v2: chain 964, sn 25, no 1, from epoch 8, capture the flag, ctf pool 4294967297, carry <the carry contract's address>, shares pool 4/10 ctf 1/10 head 5/10, head cedes to pool, slots 5 providers 5 extenders, countries iso 3166-1 249, presence half epoch, units egress prefix, draw drand quicknet 60s after census
 ```
 
+**The extender pool was signed from epoch 9.** The version 1 line above shows epoch 8, as first planned. The signed
+entry, published in [amendments.yml](../amendments.yml), is the same line with `from epoch 9`.
+
 Only the chain, sn, operator, first epoch and carry contract can vary. Every other term is fixed by the owner's
 decisions, and the tool refuses a line that differs from them in any character.
 

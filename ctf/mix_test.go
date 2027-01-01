@@ -3,8 +3,8 @@ package ctf
 // Tests of the mixed draw and the award cap (CAPTURETHEFLAG-DRAW-MIX.md): a
 // party that can forge drand's rounds cannot choose a draw's winner without
 // the operator's draw secret, an auditor reproduces a mixed draw from the
-// published objects alone, and no winner takes more than the award cap from
-// one draw.
+// published objects alone, and no award, one win in one country and role, is
+// more than the award cap.
 
 import (
 	"bytes"
