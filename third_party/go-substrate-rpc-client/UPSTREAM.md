@@ -21,16 +21,18 @@ in a temporary copy makes every entry in `UPSTREAM.sha256` match. The root
 Apache 2.0 license and the gethrpc LGPLv3 `COPYING`, `COPYING.LESSER`, and `AUTHORS`
 files are retained without changes.
 
-`go.mod` and `go.sum` are upstream's after `go mod tidy`. The release gate's
+The local manifests use Go 1.27.5 in place of upstream's Go 1.21 and include
+the result of `go mod tidy`. The release gate's
 source freeze verifies every live module with `go mod tidy -diff`, and this
 module is live: SN's and the server's release commands link it. Without
 upstream's tests the import uses `davecgh/go-spew` only indirectly and no
 longer uses `btcsuite/btcutil`, `StackExchange/wmi`, `go-ole/go-ole`,
 `shirou/gopsutil`, `tklauser/go-sysconf` or `tklauser/numcpus`. Tidy drops
-those six requirements and 41 checksum lines; it adds no requirement and
-changes no version. `UPSTREAM.patch` records both files, so its reversal still
-restores upstream's manifests. SN's and the server's release commands are
-byte-identical with either pair of manifests.
+those six requirements and 41 checksum lines. Dependency versions stay the
+same. `UPSTREAM.patch` records both files, so its reversal still
+restores upstream's manifests. Run `scripts/check-substrate-import.sh` from
+the repository root to check both directions of the patch and all 212
+original files. The source freeze runs the same check.
 
 The transport can observe a read disconnect before the current write reports
 completion. Upstream exempts that request from disconnect cancellation because
