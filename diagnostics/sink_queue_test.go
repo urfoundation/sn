@@ -74,6 +74,31 @@ func (self *stalledDevice) close() error {
 	return nil
 }
 
+// A device whose writer cannot start.
+type refusedDevice struct{ stalledDevice }
+
+var errDeviceRefused = errors.New("the device's writer cannot start")
+
+func (self *refusedDevice) begin() error { return errDeviceRefused }
+
+// An admission closes every sink it holds beside an error, so a device that
+// cannot start leaves none, and is released once.
+func TestQueuedSinkStartFailureHasNoSink(t *testing.T) {
+	device := &refusedDevice{}
+	var sink ownedSink
+	var err error
+	sink, err = newQueuedSink(device)
+	if !errors.Is(err, errDeviceRefused) {
+		t.Fatalf("the start failed with %v, expected the device's error", err)
+	}
+	if sink != nil {
+		t.Fatalf("the refused device came back as a non-nil %T beside its error", sink)
+	}
+	if !device.closed {
+		t.Fatal("the refused device was not released")
+	}
+}
+
 func TestQueuedSinkDeliversInOrder(t *testing.T) {
 	device := newStalledDevice(false)
 	sink, err := newQueuedSink(device)
@@ -115,8 +140,8 @@ func TestQueuedSinkNeverWaitsAndCountsOverflow(t *testing.T) {
 		t.Fatal("write waited on the device", elapsed)
 	}
 	// One record is in the stalled write; the queue holds queuedRecords more.
-	if accepted != queuedRecords+1 || sink.droppedCount() != 3 {
-		t.Fatal("unexpected admission", accepted, sink.droppedCount())
+	if accepted != queuedRecords+1 || sink.(*queuedSink).droppedCount() != 3 {
+		t.Fatal("unexpected admission", accepted, sink.(*queuedSink).droppedCount())
 	}
 	close(device.release)
 	if err := sink.Close(); err != nil {
@@ -147,8 +172,8 @@ func TestQueuedSinkCloseInterruptsBlockedWrite(t *testing.T) {
 	if !device.closed || device.output.Len() != 0 {
 		t.Fatal("device not joined before release", device.closed, device.output.String())
 	}
-	if sink.droppedCount() != 2 {
-		t.Fatal("aborted records not counted", sink.droppedCount())
+	if sink.(*queuedSink).droppedCount() != 2 {
+		t.Fatal("aborted records not counted", sink.(*queuedSink).droppedCount())
 	}
 	if _, err := sink.WriteContext(context.Background(), []byte("late\n")); err == nil {
 		t.Fatal("closed sink accepted a record")
