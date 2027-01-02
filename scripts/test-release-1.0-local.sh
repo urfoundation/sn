@@ -853,7 +853,7 @@ release_phase_sdk() {
   # CL-2 and CL-4 (VERSION2-FINAL.md §11, §15.7): the settlement v2 balances
   # the apps show, in every account state and beside the v1 claims, and the
   # v2 claims with their vault2 bindings and ledger proofs.
-  sdk_ledger_v2_tests='^Test(SnLedger|BuildTestLedgerTreeMatchesTheVectors|SnChainSettingsVault2Address|Ledger|PackLedger|DecodeLedger|EthCallFrom|TransactionReceiptLogs|ClaimBatcherReleaseCode$|SnChainSettingsClaimBatcherAddress$|Vault2Pools$)'
+  sdk_ledger_v2_tests='^Test(SnLedger|BuildTestLedgerTreeMatchesTheVectors|SnChainSettingsVault2Address|Ledger|PackLedger|DecodeLedger|CallFollowsNoRedirect|EthCallFrom|TransactionReceiptLogs|ClaimBatcherReleaseCode$|SnChainSettingsClaimBatcherAddress$|Vault2Pools$)'
   go test . ./sn/evm ./sn/merkle -run "$sdk_ledger_v2_tests" -count=1
   go test -race . ./sn/evm ./sn/merkle -run "$sdk_ledger_v2_tests" -count=1
   # The SDK's contracts with the sibling checkouts, which these tests read:
