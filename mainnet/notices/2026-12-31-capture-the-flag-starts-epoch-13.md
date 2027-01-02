@@ -131,10 +131,12 @@ every slot carries forward into its country's pot, and the first winners are dra
 **Miners:** nothing. Keep your miner online in its country. Eligible providers and extenders are entered with the
 payout wallet they already use.
 
-**Validators:** run an sn build that contains commit 3eb0575b, from sn main or a later release. It admits
-Bittensor's runtime 607, reads the version 3 entry and weights the capture the flag pool unless your configuration
-sets `ctf: off`. The release v2026.12.22-1131888770 doesn't admit any runtime after 602. For the planned 15%, you
-will need a newer release, which the mainnet timeline will name, and your own treasury approval signed for 15%.
+**Validators** (updated January 1, 2027): run an sn build that contains commit e23a5e77, from sn main or a later
+release. It admits Bittensor's runtime 608, which Finney has run since block 9,844,527 (December 31, 21:26). It reads
+the version 3 entry. It weights the capture the flag pool unless your configuration sets `ctf: off`. For the planned
+15%, you will need a newer release, which the mainnet timeline will name, and your own treasury approval signed for
+15%. Earlier builds don't admit 608 and set no weights on it: neither commit 3eb0575b, which this notice named before,
+nor the release v2026.12.22-1131888770.
 
 Every country's slots and pots are at [ur.xyz/ctf](https://ur.xyz/ctf), which counts down to the start. The milestones
 are on the [mainnet timeline](https://ur.xyz/mainnet#capture-the-flag-starts). The design is
